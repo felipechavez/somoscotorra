@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SomosCotorra.Api/SomosCotorra.Api.csproj" />
+    <Project Path="src/SomosCotorra.Gateway/SomosCotorra.Gateway.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SomosCotorra.Api.Tests/SomosCotorra.Api.Tests.csproj" />
+    <Project Path="tests/SomosCotorra.Gateway.Tests/SomosCotorra.Gateway.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -2,7 +2,7 @@
 
 Aplicación tipo Discord para una comunidad privada: chat de texto, voz y pantalla compartida. Arquitectura y fases en [plan-arquitectura-y-fases.md](plan-arquitectura-y-fases.md).
 
-Estado: Fases 1 y 2 completas (API, infraestructura y cliente web con chat) y Fase 3 completa: backend (voz con LiveKit: tokens, estado visible por webhooks y revocación) y cliente web de voz. La pantalla compartida (Fase 4) también está completa en backend y cliente web. La Fase 6 (producción) está hecha: despliegue en un VPS con Caddy (TLS automático y TURN/TLS en 443), forwarded headers y logs JSON por configuración, métricas Prometheus/Grafana y copias de seguridad con restauración; guía en [infra/PRODUCCION.md](infra/PRODUCCION.md). Fase 6: CSP y CI hechos (CI en `.github/workflows/ci.yml`: build/test de la API, build/lint/test de web, escáner de fugas, tests de hooks y build de imágenes; sin e2e), API gateway propio con YARP (`api/src/Nexora.Gateway`: Caddy → gateway → API, límite global por IP, IP real, logs sin tokens y métricas) y moderación hecha en backend y en el cliente web (vetar, vetados, registro y silencio, desconexión y corte de pantalla en la voz); cifrado de extremo a extremo de la voz y la pantalla hecho (contraseña por canal, ver «Cifrado de extremo a extremo»); bots descartados por el usuario. Fase 5 (escritorio): la app de Tauri v2 está hecha (`desktop/`: push-to-talk global, bandeja, notificaciones nativas, inicio con Windows; ver «Escritorio»); falta el auto-update.
+Estado: Fases 1 y 2 completas (API, infraestructura y cliente web con chat) y Fase 3 completa: backend (voz con LiveKit: tokens, estado visible por webhooks y revocación) y cliente web de voz. La pantalla compartida (Fase 4) también está completa en backend y cliente web. La Fase 6 (producción) está hecha: despliegue en un VPS con Caddy (TLS automático y TURN/TLS en 443), forwarded headers y logs JSON por configuración, métricas Prometheus/Grafana y copias de seguridad con restauración; guía en [infra/PRODUCCION.md](infra/PRODUCCION.md). Fase 6: CSP y CI hechos (CI en `.github/workflows/ci.yml`: build/test de la API, build/lint/test de web, escáner de fugas, tests de hooks y build de imágenes; sin e2e), API gateway propio con YARP (`api/src/SomosCotorra.Gateway`: Caddy → gateway → API, límite global por IP, IP real, logs sin tokens y métricas) y moderación hecha en backend y en el cliente web (vetar, vetados, registro y silencio, desconexión y corte de pantalla en la voz); cifrado de extremo a extremo de la voz y la pantalla hecho (contraseña por canal, ver «Cifrado de extremo a extremo»); bots descartados por el usuario. Fase 5 (escritorio): la app de Tauri v2 está hecha (`desktop/`: push-to-talk global, bandeja, notificaciones nativas, inicio con Windows; ver «Escritorio»); falta el auto-update.
 
 ## Requisitos
 
@@ -110,7 +110,7 @@ Todas las rutas exigen sesión (401 sin ella). Una contraseña actual errónea s
 
 **Claim `sst` y validación del JWT.** El access token lleva `sst` (hash del `SecurityStamp`) y, en cada petición, la API lo compara con la base de datos: si falta, no coincide o la cuenta está borrada, responde 401. Por eso cambiar la contraseña, cerrar todas las sesiones o borrar la cuenta invalidan al instante los access tokens anteriores, y SignalR cierra las conexiones de la instancia local en el acto y las de otras instancias en la siguiente reconciliación. El refresh de una cuenta borrada falla.
 
-**Migraciones.** `dotnet-ef` está fijado en `dotnet-tools.json` (raíz): `dotnet tool restore` y después, por ejemplo, `dotnet ef migrations add <Nombre> --project api/src/Nexora.Api`.
+**Migraciones.** `dotnet-ef` está fijado en `dotnet-tools.json` (raíz): `dotnet tool restore` y después, por ejemplo, `dotnet ef migrations add <Nombre> --project api/src/SomosCotorra.Api`.
 
 ## API sin contenedor
 
@@ -136,20 +136,20 @@ Database__MigrateOnStartup=true     # aplica las migraciones al arrancar
 Opcionales de producción (desactivados por defecto; el compose de producción ya los cablea): `ForwardedHeaders__Enabled`, `ForwardedHeaders__KnownProxies__0` y `ForwardedHeaders__KnownNetworks__0` (proxy de confianza para la IP real del cliente), `Metrics__Enabled`, `Metrics__Port` (9464, puerto interno; la API no arranca si coincide con uno de `Metrics__PublicPorts`, por defecto 8080) y `Logging__Console__FormatterName=json` (logs JSON).
 
 ```
-dotnet run --project api/src/Nexora.Api
+dotnet run --project api/src/SomosCotorra.Api
 ```
 
-La API queda en http://localhost:5282. Para pasar por el gateway como en el compose, levanta además `dotnet run --project api/src/Nexora.Gateway` (http://localhost:5280, destino `http://localhost:5282/` en `appsettings.Development.json`) y apunta el cliente web a él con `VITE_API_TARGET=http://localhost:5280`.
+La API queda en http://localhost:5282. Para pasar por el gateway como en el compose, levanta además `dotnet run --project api/src/SomosCotorra.Gateway` (http://localhost:5280, destino `http://localhost:5282/` en `appsettings.Development.json`) y apunta el cliente web a él con `VITE_API_TARGET=http://localhost:5280`.
 
-**API gateway.** `api/src/Nexora.Gateway` es un proxy inverso propio (.NET 10 con YARP) delante de la API: reenvía `/api/*`, `/hubs/*` (SignalR) y `/health`, y responde 404 al resto (también al webhook de LiveKit). Aplica un límite global por IP (600 peticiones por 60 s por defecto: `RateLimiting__GlobalPermitLimit`, `RateLimiting__GlobalWindowSeconds` y `RateLimiting__Enabled`), resuelve la IP real con `ForwardedHeaders__*` (mismo contrato que la API; solo detrás de un proxy de confianza), responde 502/504 con ProblemDetails si la API no responde, no registra URL con query ni tokens, y expone `/metrics` (`Metrics__*`) solo por un puerto interno. Su destino es `ReverseProxy__Clusters__api__Destinations__primary__Address` (obligatorio; URL `http` o `https`). Su salud propia es `GET /healthz`. En producción la cadena es Caddy → gateway → API (ver [infra/PRODUCCION.md](infra/PRODUCCION.md)).
+**API gateway.** `api/src/SomosCotorra.Gateway` es un proxy inverso propio (.NET 10 con YARP) delante de la API: reenvía `/api/*`, `/hubs/*` (SignalR) y `/health`, y responde 404 al resto (también al webhook de LiveKit). Aplica un límite global por IP (600 peticiones por 60 s por defecto: `RateLimiting__GlobalPermitLimit`, `RateLimiting__GlobalWindowSeconds` y `RateLimiting__Enabled`), resuelve la IP real con `ForwardedHeaders__*` (mismo contrato que la API; solo detrás de un proxy de confianza), responde 502/504 con ProblemDetails si la API no responde, no registra URL con query ni tokens, y expone `/metrics` (`Metrics__*`) solo por un puerto interno. Su destino es `ReverseProxy__Clusters__api__Destinations__primary__Address` (obligatorio; URL `http` o `https`). Su salud propia es `GET /healthz`. En producción la cadena es Caddy → gateway → API (ver [infra/PRODUCCION.md](infra/PRODUCCION.md)).
 
 ## Pruebas
 
 ```
-dotnet test api/Nexora.slnx
+dotnet test api/SomosCotorra.slnx
 ```
 
-Las pruebas usan TUnit sobre Microsoft.Testing.Platform, activado por el `global.json` de la raíz (lanza `dotnet test` desde el repositorio). Para ejecutar una sola clase: `dotnet test api/Nexora.slnx --treenode-filter "/*/*/<Clase>/*"`. El proyecto del gateway (`api/tests/Nexora.Gateway.Tests`) no necesita Docker (usa un backend falso propio y un Kestrel real); para solo sus pruebas: `dotnet test api/tests/Nexora.Gateway.Tests/Nexora.Gateway.Tests.csproj`, o una clase con `--treenode-filter "/*/*/RoutingTests/*"`.
+Las pruebas usan TUnit sobre Microsoft.Testing.Platform, activado por el `global.json` de la raíz (lanza `dotnet test` desde el repositorio). Para ejecutar una sola clase: `dotnet test api/SomosCotorra.slnx --treenode-filter "/*/*/<Clase>/*"`. El proyecto del gateway (`api/tests/SomosCotorra.Gateway.Tests`) no necesita Docker (usa un backend falso propio y un Kestrel real); para solo sus pruebas: `dotnet test api/tests/SomosCotorra.Gateway.Tests/SomosCotorra.Gateway.Tests.csproj`, o una clase con `--treenode-filter "/*/*/RoutingTests/*"`.
 
 Usan PostgreSQL, Redis, MinIO y LiveKit reales con Testcontainers (las mismas imágenes que el compose), así que Docker debe estar en marcha. La prueba con LiveKit real (`LiveKitRealTests`) además levanta el CLI oficial de LiveKit (`livekit/livekit-cli`, fijado por digest) como participante WebRTC y un túnel de Testcontainers (`testcontainers/sshd`) para recibir los webhooks en el equipo de pruebas; no hay un cliente WebRTC razonable en .NET y el audio en navegador se verifica en las e2e del cliente web (`web/e2e/voz.spec.ts`).
 

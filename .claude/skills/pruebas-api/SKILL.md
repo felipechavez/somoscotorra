@@ -11,9 +11,9 @@ Todo código nuevo o modificado de la API lleva pruebas de seis categorías: 1 c
 
 ## Comandos de `api/`
 
-- Compilar: `dotnet build api/Nexora.slnx`.
-- Probar: `dotnet test api/Nexora.slnx`. Las pruebas usan TUnit sobre Microsoft.Testing.Platform (activado por el `global.json` de la raíz, así que `dotnet test` se lanza desde el repositorio).
-- Para una clase: `dotnet test api/Nexora.slnx --treenode-filter "/*/*/<Clase>/*"`.
-- Gateway (`api/src/Nexora.Gateway`): sus pruebas están en `api/tests/Nexora.Gateway.Tests` y **no necesitan Docker** (backend falso propio, Kestrel real y proveedor de log de prueba; sin Testcontainers). Solo ellas: `dotnet test api/tests/Nexora.Gateway.Tests/Nexora.Gateway.Tests.csproj`; una clase: añade `--treenode-filter "/*/*/<Clase>/*"` (p. ej. `RoutingTests`, `SignalRTests`, `RateLimitingTests`). Las seis categorías también aplican al gateway.
+- Compilar: `dotnet build api/SomosCotorra.slnx`.
+- Probar: `dotnet test api/SomosCotorra.slnx`. Las pruebas usan TUnit sobre Microsoft.Testing.Platform (activado por el `global.json` de la raíz, así que `dotnet test` se lanza desde el repositorio).
+- Para una clase: `dotnet test api/SomosCotorra.slnx --treenode-filter "/*/*/<Clase>/*"`.
+- Gateway (`api/src/SomosCotorra.Gateway`): sus pruebas están en `api/tests/SomosCotorra.Gateway.Tests` y **no necesitan Docker** (backend falso propio, Kestrel real y proveedor de log de prueba; sin Testcontainers). Solo ellas: `dotnet test api/tests/SomosCotorra.Gateway.Tests/SomosCotorra.Gateway.Tests.csproj`; una clase: añade `--treenode-filter "/*/*/<Clase>/*"` (p. ej. `RoutingTests`, `SignalRTests`, `RateLimitingTests`). Las seis categorías también aplican al gateway.
 - Usan Testcontainers (PostgreSQL, Redis, MinIO y LiveKit): necesitan Docker en marcha.
-- Migraciones: `dotnet-ef` va fijado en `dotnet-tools.json` (raíz); `dotnet tool restore` y luego `dotnet ef migrations add <Nombre> --project api/src/Nexora.Api`.
+- Migraciones: `dotnet-ef` va fijado en `dotnet-tools.json` (raíz); `dotnet tool restore` y luego `dotnet ef migrations add <Nombre> --project api/src/SomosCotorra.Api`.
