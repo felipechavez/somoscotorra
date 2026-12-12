@@ -76,7 +76,7 @@ http:// {
 	# Solo micrófono, pantalla compartida y cámara para el propio origen; el resto de funciones sensibles, desactivadas.
 	header Permissions-Policy "microphone=(self), display-capture=(self), camera=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), accelerometer=(), gyroscope=(), magnetometer=(), clipboard-read=()"
 
-	# El webhook de LiveKit solo lo llama LiveKit por la red interna de Docker (http://api:8080).
+	# El webhook de LiveKit solo lo llama LiveKit por la red interna de Docker (directo a http://api:8080, sin pasar por el gateway).
 	@webhook path /api/livekit/webhook /api/livekit/webhook/*
 	handle @webhook {
 		respond 404
@@ -89,10 +89,11 @@ http:// {
 		respond 404
 	}
 
-	# API, hub de SignalR (WebSocket, lo gestiona reverse_proxy) y /health.
+	# API, hub de SignalR (WebSocket, lo gestiona reverse_proxy) y /health, por el gateway (que aplica el límite global
+	# por IP y reenvía a la API). Caddy envía X-Forwarded-For con la IP del cliente: el gateway confía solo en Caddy.
 	@backend path /api/* /hubs/* /health
 	handle @backend {
-		reverse_proxy api:8080
+		reverse_proxy gateway:8080
 	}
 
 	# Releases de la app de escritorio (auto-update de Tauri): latest.json y los instaladores firmados, desde un directorio del

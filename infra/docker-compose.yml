@@ -31,13 +31,36 @@ services:
       LiveKit__ApiKey: ${LIVEKIT_API_KEY:?definelo-en-infra-env}
       LiveKit__ApiSecret: ${LIVEKIT_API_SECRET:?definelo-en-infra-env}
     ports:
-      - "127.0.0.1:8080:8080"
+      # Acceso directo a la API (depuración y pruebas). El tráfico del cliente web va por el gateway (8080).
+      - "127.0.0.1:8081:8080"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 15s
+    restart: unless-stopped
+
+  # Puerta de entrada: reenvía /api, /hubs y /health a la API y aplica el límite global por IP. Sin forwarded headers
+  # en local (el cliente es Vite o curl, sin proxy delante). El webhook de LiveKit va directo a api:8080, no por aquí.
+  gateway:
+    build:
+      context: ../api
+      dockerfile: gateway.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      ReverseProxy__Clusters__api__Destinations__primary__Address: http://api:8080/
+      RateLimiting__Enabled: ${RATE_LIMITING_ENABLED:-true}
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\r\n\r\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
   postgres:

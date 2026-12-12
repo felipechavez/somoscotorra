@@ -2,7 +2,7 @@
 # Guía: infra/PRODUCCION.md. Las variables salen de infra/.env (copia de infra/env.prod.example).
 #
 # Solo se publican al host: 80/tcp y 443/tcp (Caddy), 7881/tcp y 7882/udp (RTC de LiveKit) y 3478/udp (TURN/UDP).
-# La API, PostgreSQL, Redis y MinIO solo son accesibles por la red interna de Docker (MinIO, además, a través de Caddy
+# El gateway, la API, PostgreSQL, Redis y MinIO solo son accesibles por la red interna de Docker (MinIO, además, a través de Caddy
 # en S3_DOMAIN para las URL prefirmadas).
 #
 # RTC de LiveKit en modo de un solo puerto (7881/tcp + 7882/udp) en lugar de un rango UDP: así Docker no tiene que
@@ -22,7 +22,7 @@ services:
       context: ..
       dockerfile: infra/caddy.Dockerfile
     depends_on:
-      api:
+      gateway:
         condition: service_healthy
       livekit:
         condition: service_healthy
@@ -38,7 +38,7 @@ services:
       - "443:443"
     networks:
       default:
-        # IP fija: es el único proxy en el que confía la API para X-Forwarded-For.
+        # IP fija: es el único proxy en el que confía el gateway para X-Forwarded-For.
         ipv4_address: 172.29.240.2
     volumes:
       - caddy-data:/data
@@ -72,9 +72,10 @@ services:
       Auth__CookieSecure: "true"
       RateLimiting__Enabled: "true"
       Database__MigrateOnStartup: "true"
-      # Detrás de Caddy: la IP del cliente llega en X-Forwarded-For. Solo se confía en la IP fija de Caddy.
+      # Detrás del gateway (que a su vez va detrás de Caddy): la IP del cliente llega en X-Forwarded-For, ya resuelta
+      # por el gateway. Solo se confía en la IP fija del gateway.
       ForwardedHeaders__Enabled: "true"
-      ForwardedHeaders__KnownProxies__0: 172.29.240.2
+      ForwardedHeaders__KnownProxies__0: 172.29.240.3
       Redis__ConnectionString: "redis:6379,password=${REDIS_PASSWORD:?definelo-en-infra-env}"
       S3__Endpoint: http://minio:9000
       # Host que ve el navegador (Caddy en S3_DOMAIN): las URL prefirmadas se firman para él.
@@ -102,6 +103,43 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Puerta de entrada de la API: Caddy -> gateway -> API. Reenvía /api, /hubs y /health, aplica el límite global por IP
+  # y no recibe ningún secreto. Confía solo en Caddy (IP fija) para la IP del cliente. El webhook de LiveKit no pasa por
+  # aquí: va directo a api:8080 por la red interna.
+  gateway:
+    build:
+      context: ../api
+      dockerfile: gateway.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      ReverseProxy__Clusters__api__Destinations__primary__Address: http://api:8080/
+      # Fijos en producción: no se pueden relajar desde infra/.env.
+      RateLimiting__Enabled: "true"
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownProxies__0: 172.29.240.2
+      # Logs del gateway en JSON (una línea por evento), para docker compose logs / jq.
+      Logging__Console__FormatterName: json
+      Logging__Console__FormatterOptions__UseUtcTimestamp: "true"
+      Logging__Console__FormatterOptions__TimestampFormat: "yyyy-MM-ddTHH:mm:ss.fffZ "
+      # Métricas: /metrics solo se sirve en el puerto interno 9464 (no se publica ni lo proxifica Caddy, que va al 8080).
+      ASPNETCORE_HTTP_PORTS: "8080;9464"
+      Metrics__Enabled: "true"
+      Metrics__Port: "9464"
+    networks:
+      default:
+        # IP fija: es el único proxy en el que confía la API para X-Forwarded-For.
+        ipv4_address: 172.29.240.3
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\r\n\r\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
     logging: *default-logging
 
@@ -240,9 +278,10 @@ networks:
   default:
     ipam:
       config:
-        # Subred fija para dar IP fija a Caddy. Los demás contenedores reciben IP de ip_range, así que ninguno puede
-        # quedarse con la de Caddy. Si la subred choca con otra del servidor, cámbiala aquí, en ipv4_address de Caddy
-        # y en ForwardedHeaders__KnownProxies__0.
+        # Subred fija para dar IP fija a Caddy (.2) y al gateway (.3). Los demás contenedores reciben IP de ip_range, así
+        # que ninguno puede quedarse con ellas. Si la subred choca con otra del servidor, cámbiala aquí, en ipv4_address
+        # de Caddy y del gateway y en los dos ForwardedHeaders__KnownProxies__0 (el del gateway apunta a Caddy y el de la
+        # API, al gateway).
         - subnet: 172.29.240.0/24
           ip_range: 172.29.240.128/25
 
