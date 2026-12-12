@@ -1,6 +1,7 @@
 # Despliegue en producción (un VPS)
 
-Stack de `infra/docker-compose.prod.yml`: Caddy (TLS automático y proxy), API, PostgreSQL, Redis, MinIO y LiveKit.
+Stack de `infra/docker-compose.prod.yml`: Caddy (TLS automático y proxy), gateway (puerta de entrada de la API), API,
+PostgreSQL, Redis, MinIO y LiveKit. Cadena de peticiones de la API: Caddy → gateway → API.
 Es independiente del compose de desarrollo.
 
 ## Requisitos
@@ -29,8 +30,8 @@ Abre solo estos puertos del VPS:
 | 7882 | UDP | LiveKit RTC (medios) |
 | 3478 | UDP | TURN/UDP |
 
-El RTC usa **un solo puerto UDP** (7882) en lugar de un rango: así Docker no publica miles de puertos. API,
-PostgreSQL, Redis y MinIO no se publican; el rango de relevo de TURN (30000-40000) tampoco hace falta, porque el
+El RTC usa **un solo puerto UDP** (7882) en lugar de un rango: así Docker no publica miles de puertos. Gateway,
+API, PostgreSQL, Redis y MinIO no se publican; el rango de relevo de TURN (30000-40000) tampoco hace falta, porque el
 par del relevo es el propio LiveKit.
 
 ## Configuración
@@ -47,15 +48,21 @@ Opcional: `NEXORA_DESKTOP_DIR` (ruta absoluta en el host) es el directorio de la
 «Cliente de escritorio: releases del auto-update». Por defecto, `infra/desktop-releases/` (ignorado por git; Docker lo crea vacío
 si no existe).
 
-La subred de Docker es `172.29.240.0/24` (Caddy en `172.29.240.2`, la única IP en la que la API confía para
-`X-Forwarded-For`). Si choca con otra red del servidor, cámbiala en el compose.
+La subred de Docker es `172.29.240.0/24`, con dos IP fijas: Caddy en `172.29.240.2` (la única en la que confía el
+gateway para `X-Forwarded-For`) y el gateway en `172.29.240.3` (la única en la que confía la API). Si choca con otra red
+del servidor, cámbiala en el compose: hay que tocar la subred, `ipv4_address` de Caddy y del gateway y los dos
+`ForwardedHeaders__KnownProxies__0` (el del gateway apunta a Caddy y el de la API, al gateway).
 
 IP real del cliente (la usa el límite de peticiones por IP): en el 443, layer4 de Caddy decide por SNI. El tráfico
 del dominio TURN va a LiveKit sin más. El resto se reenvía por loopback al Caddy HTTP (puerto interno 5443)
 anteponiendo PROXY protocol v2 con la IP del cliente, que el Caddy HTTP solo acepta desde `127.0.0.1`. El Caddy HTTP
-la escribe en `X-Forwarded-For` y la API, que confía solo en esa IP de Caddy, la aplica antes del limitador. Sin
-PROXY protocol, todos los clientes parecerían `127.0.0.1` y compartirían un único contador. El puerto 80 se publica
-directamente y ya ve la IP real.
+la escribe en `X-Forwarded-For`; el gateway, que confía solo en esa IP de Caddy (`172.29.240.2`), la aplica antes de su
+limitador y la reenvía a la API como único valor de `X-Forwarded-For`; la API, que confía solo en el gateway
+(`172.29.240.3`), la aplica antes del suyo. Sin PROXY protocol, o si se rompe cualquier eslabón de la cadena (otra IP
+de Caddy o del gateway, un `KnownProxies__0` equivocado), todos los clientes parecerían la IP de un proxy y
+**compartirían un único contador** (el de `/api/auth` y el global): los usuarios se bloquearían unos a otros. Tras tocar
+la red o los `KnownProxies`, comprueba la IP real (ver «Comprobaciones»). El puerto 80 se publica directamente y ya ve
+la IP real.
 
 ## Despliegue y actualización
 
@@ -71,7 +78,15 @@ La API aplica las migraciones al arrancar. No uses `down -v` en producción: bor
 ## Comprobaciones
 
 - `https://APP_DOMAIN/health` responde `{"status":"healthy"}`.
-- `https://APP_DOMAIN/api/livekit/webhook` responde 404 desde fuera (LiveKit lo llama por la red interna).
+- `https://APP_DOMAIN/api/livekit/webhook` responde 404 desde fuera (LiveKit lo llama directamente a `http://api:8080`
+  por la red interna, sin pasar por el gateway; el gateway y Caddy también lo responden 404).
+- `/healthz` no es alcanzable desde fuera: Caddy solo reenvía `/api/*`, `/hubs/*` y `/health`, así que
+  `https://APP_DOMAIN/healthz` cae en la alternativa SPA y devuelve el `index.html` del cliente, no el estado del
+  gateway. `/healthz` es el healthcheck interno del gateway y solo lo consulta Docker. `https://APP_DOMAIN/health` sí
+  llega a la API (a través del gateway).
+- IP real por la cadena: `docker compose -f infra/docker-compose.prod.yml ps` con `gateway` y `api` sanos y, desde dos
+  redes distintas, repetir peticiones a `https://APP_DOMAIN/api/auth/login` (con credenciales falsas) hasta el 429: el
+  bloqueo de una red no debe afectar a la otra.
 - Voz: entra a un canal de voz desde dos redes distintas.
 - TURN/TLS: `openssl s_client -connect TURN_DOMAIN:443 -servername TURN_DOMAIN` completa el handshake con un
   certificado válido. En una llamada desde una red que bloquee UDP, `chrome://webrtc-internals` debe mostrar
@@ -81,13 +96,17 @@ La API aplica las migraciones al arrancar. No uses `down -v` en producción: bor
 ## Logs
 
 Todos los servicios usan el driver `json-file` de Docker con rotación (10 MB x 5 archivos por contenedor, ancla
-`x-logging` del compose): los logs no llenan el disco. La API escribe en consola en **JSON**, una línea por evento
+`x-logging` del compose): los logs no llenan el disco. La API y el gateway escriben en consola en **JSON**, una línea por evento
 (`Timestamp` en UTC, `LogLevel`, `Category`, `Message` y `State` con los argumentos), configurado por variables de
 entorno del compose (`Logging__Console__FormatterName=json`). El log de peticiones de Hosting sigue desactivado
 porque la URL del hub lleva el JWT; los logs de la API identifican a los usuarios por ID y no incluyen correos,
-contraseñas, tokens ni contenido de mensajes.
+contraseñas, tokens ni contenido de mensajes. El gateway aplica la misma regla a Hosting y a YARP (Warning fijo: YARP
+registra a nivel Information la URL de destino con la query, que en el hub lleva el JWT); sus errores de reenvío
+(destino caído, tiempo agotado) siguen apareciendo como Warning, sin la query. No registra cabeceras ni cuerpos.
 
 ```
+docker compose -f infra/docker-compose.prod.yml logs -f gateway
+docker compose -f infra/docker-compose.prod.yml logs --no-log-prefix gateway | jq -c .
 docker compose -f infra/docker-compose.prod.yml logs -f api
 docker compose -f infra/docker-compose.prod.yml logs --since 1h api | grep '"LogLevel":"Error"'
 docker compose -f infra/docker-compose.prod.yml logs --no-log-prefix api | jq -c 'select(.LogLevel == "Warning" or .LogLevel == "Error")'
@@ -97,13 +116,14 @@ Al arrancar, el runtime puede escribir alguna línea que no es JSON (p. ej. avis
 
 ## Métricas (perfil `observabilidad`)
 
-La API sirve `/metrics` (formato Prometheus) **solo por el puerto interno 9464** (`Metrics__Enabled`, `Metrics__Port`
+La API y el gateway sirven `/metrics` (formato Prometheus) **solo por el puerto interno 9464** (`Metrics__Enabled`, `Metrics__Port`
 y `ASPNETCORE_HTTP_PORTS=8080;9464` en el compose). Ese puerto no se publica y Caddy solo apunta al 8080; además la
 API responde 404 a `/metrics` por el 8080 y Caddy lo responde 404 en `APP_DOMAIN`. LiveKit expone el suyo en el
 puerto interno 6789 (`prometheus.port`), tampoco publicado. Sin `Metrics__Enabled` la API no expone métricas
 (es el valor por defecto fuera de este compose). La API
 se niega a arrancar si `Metrics__Port` coincide con un puerto público (`Metrics__PublicPorts`, por defecto `8080`).
 
+Prometheus tiene un job por servicio (`api:9464`, `gateway:9464` y `livekit:6789`, en `infra/prometheus.yml`).
 Prometheus (retención 15 días o 5 GB) y Grafana no arrancan por defecto. Para activarlos, define
 `GRAFANA_ADMIN_PASSWORD` en `infra/.env` (compose no permite exigir una variable solo si el perfil está activo:
 si la dejas vacía, el contenedor de Grafana se niega a arrancar) y ejecuta:
@@ -144,9 +164,32 @@ Métricas disponibles (el nombre en Prometheus lleva `_` en lugar de `.`; las qu
 | API, límite de peticiones | `aspnetcore_rate_limiting_requests_total` (resultado y política), `aspnetcore_rate_limiting_active_request_leases` |
 | API, runtime de .NET | `dotnet_gc_*`, `dotnet_process_memory_working_set_bytes`, `dotnet_thread_pool_*`, `dotnet_exceptions_total` |
 | API, HTTP saliente | `http_client_*` (hacia LiveKit y MinIO; la etiqueta de IP es la del servicio interno, nunca la de un cliente) |
+| Gateway | `http_server_request_duration_seconds` (con `http_route` = plantilla de la ruta de YARP, p. ej. `/api/{**catch-all}`), `aspnetcore_rate_limiting_requests_total` (límite global), `kestrel_*`, `http_client_*` (hacia la API) y `dotnet_*` |
 | LiveKit | `livekit_*` (salas, participantes, paquetes, bytes, etc.) |
 
 Las etiquetas no llevan IDs de usuario ni IP de clientes, y la ruta es la plantilla (`/api/servers/{serverId}`), no la URL.
+
+## Gateway
+
+El gateway (`api/src/Nexora.Gateway`, YARP) es la puerta de entrada de la API: reenvía `/api/*`, `/hubs/*` (SignalR,
+incluidos WebSockets) y `/health`, y responde 404 a todo lo demás (incluido `/api/livekit/webhook`). No recibe ningún
+secreto y no toca la autenticación: el JWT y las cookies llegan intactos a la API.
+
+- **Límite global por IP:** 600 peticiones por ventana de 60 s y por IP de cliente (`RateLimiting__GlobalPermitLimit` y
+  `RateLimiting__GlobalWindowSeconds`; ajustables en el servicio `gateway` del compose). El exceso recibe 429 con el
+  mismo ProblemDetails que la API. Se activa con `RateLimiting__Enabled`, fijo a `true` en producción (en local sigue
+  `RATE_LIMITING_ENABLED`, que también desactiva el de la API). `/healthz` queda fuera del límite. Los límites de la API
+  (`auth` por IP y los de por usuario) no cambian.
+- **Errores del destino:** si la API no responde, 502 («Servicio no disponible»); si agota el tiempo, 504. Durante
+  `restore.sh` (la API está parada) el gateway sigue sano (su healthcheck es `/healthz`) y responde 502 a `/api`, `/hubs`
+  y `/health`; al volver la API, vuelve todo.
+- **Métricas:** `gateway:9464/metrics` (job `gateway`), solo por el puerto interno.
+- **Escalado:** hay una sola instancia de la API y una del gateway. Varias instancias de la API (afinidad de sesión de
+  SignalR, contadores de límite compartidos) quedan fuera de alcance: los contadores del gateway son por instancia.
+- **Cloudflare u otro CDN delante:** el CDN no sirve para los medios: LiveKit y TURN necesitan llegar directamente al
+  VPS, así que deja `LIVEKIT_DOMAIN` y `TURN_DOMAIN` en **DNS only** (sin proxy). Si además se proxifica `APP_DOMAIN`,
+  el gateway vería la IP del CDN en lugar de la del cliente (la cadena de IP de confianza de esta guía no lo cubre) y
+  habría que adaptarla; esa configuración no está probada.
 
 ## Copias de seguridad y restauración
 

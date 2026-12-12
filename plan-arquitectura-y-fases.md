@@ -65,6 +65,7 @@ Regla: si los usuarios son mayoritariamente Windows → Tauri. Si necesitas macO
 ### Fase 6 – Producción — hecha
 - VPS con IP pública, dominio, TLS con Caddy; TURN/TLS en 443 por SNI y PROXY protocol
 - Rate limiting, forwarded headers, logs JSON, métricas (Prometheus/Grafana), backups y restauración, CSP y CI
+- API gateway propio con YARP delante de la API (Caddy → gateway → API): límite global por IP, IP real y métricas propias
 - Opcionales hechos: cifrado E2E con contraseña por canal y moderación (veto, silencio de servidor, desconectar, cortar pantalla, registro)
 - Bots: descartados
 - Puertos, configuración y operación en [infra/PRODUCCION.md](infra/PRODUCCION.md)
@@ -81,8 +82,8 @@ Regla: si los usuarios son mayoritariamente Windows → Tauri. Si necesitas macO
 Web primero (texto → voz → pantalla) con .NET + LiveKit, después producción (Fase 6) y, por último, el escritorio con Tauri (Fase 5), porque la app carga la web ya desplegada y su auto-update depende del servidor de producción.
 
 ## Próximo sprint
-- API gateway con YARP.
-- Poder agregar sonidos de entrada y salida de un miembro.
+- ~~API gateway con YARP.~~ Hecho (`api/src/Nexora.Gateway`, plan en `.claude/plans/005-api-gateway/`): proxy inverso propio en .NET 10 con YARP, en el mismo VPS entre Caddy y la API (Caddy → gateway → API). Reenvía `/api/*`, `/hubs/*` (SignalR) y `/health`; 404 al resto (incluido el webhook de LiveKit, que va directo a la API). Límite global por IP (600/60 s), IP real por forwarded headers (Caddy 172.29.240.2 → gateway 172.29.240.3 → API), 502/504 con ProblemDetails, logs sin tokens y métricas Prometheus en el puerto interno 9464. Sin cambios en la API ni en el contrato del cliente. Varias instancias de la API (afinidad de SignalR) quedan fuera de alcance.
+- ~~Poder agregar sonidos de entrada y salida de un miembro.~~ Hecho en el cliente web (`web/src/voice/sounds.ts`).
 
 ## Pendiente
 - Validación en el VPS real: Let's Encrypt, TURN/TLS desde fuera de la red, y los scripts de backup y restauración en Linux.
