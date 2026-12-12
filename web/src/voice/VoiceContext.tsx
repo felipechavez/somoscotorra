@@ -3,9 +3,11 @@ import { voiceApi } from "../api/client";
 import { installUpdate, onInstallUpdateRequested, onPushToTalk, onQuitRequested, onTrayToggleMute, quitApp, setTrayMuteState } from "../desktop";
 import { desktopSettings, useDesktopSettings } from "../desktop/settingsStore";
 import type { Server } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { useRealtimeEvent } from "../realtime/RealtimeContext";
 import { VoiceController, type VoiceSession, type VoiceTarget } from "./controller";
 import { PasswordDialog } from "./PasswordDialog";
+import { createVoiceSoundTracker, playVoiceSound } from "./sounds";
 import type { DeviceKind } from "./devices";
 import {
   applyVoiceSnapshot, applyVoiceState, emptyVoiceStates, removeVoiceChannel, type VoiceStates,
@@ -107,6 +109,30 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
     setTrayMuteState({ inCall, muted: mutedForTray });
   }, [inCall, mutedForTray]);
   useEffect(() => () => setTrayMuteState({ inCall: false, muted: false }), []);
+
+  // Sonidos de entrada y salida (propios y de los demás en el canal de la llamada).
+  const { user } = useAuth();
+  const selfId = user?.id;
+  const lastDeafened = useRef(false);
+  const outputIdRef = useRef("");
+  const soundTracker = useRef<ReturnType<typeof createVoiceSoundTracker> | null>(null);
+  const sessionChannelId = session?.channelId;
+  const sessionStatus = session?.status;
+  const sessionParticipants = sessionChannelId ? states[sessionChannelId]?.participants : undefined;
+  const sessionDeafened = session?.deafened;
+  const sessionOutputId = session?.outputId;
+  useEffect(() => {
+    // Sin sesión (salida propia) se aplica el último estado de ensordecido conocido.
+    if (sessionDeafened !== undefined) lastDeafened.current = sessionDeafened;
+    if (sessionOutputId !== undefined) outputIdRef.current = sessionOutputId;
+    soundTracker.current ??= createVoiceSoundTracker((s) => playVoiceSound(s, outputIdRef.current));
+    soundTracker.current(
+      sessionChannelId && sessionStatus ? { channelId: sessionChannelId, status: sessionStatus } : null,
+      sessionParticipants ?? null,
+      selfId,
+      lastDeafened.current,
+    );
+  }, [sessionChannelId, sessionStatus, sessionParticipants, selfId, sessionDeafened, sessionOutputId]);
 
   const loadServer = useCallback((serverId: string) => {
     const run = () => {

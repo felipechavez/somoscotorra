@@ -1,0 +1,79 @@
+import type { VoiceParticipant } from "../api/types";
+import type { VoiceStatus } from "./controller";
+
+export type VoiceSound = "join" | "leave";
+
+const SOURCES: Record<VoiceSound, string> = { join: "/sounds/entrada.wav", leave: "/sounds/salida.wav" };
+const VOLUME = 0.5;
+
+/**
+ * Reproduce un sonido de entrada o salida por el altavoz elegido en el panel de voz (`outputId`; vacío o
+ * `default` = el del sistema). Nunca lanza: un autoplay bloqueado, un fallo de `setSinkId` o de audio se ignoran.
+ */
+export function playVoiceSound(sound: VoiceSound, outputId?: string): void {
+  try {
+    const audio = new Audio(SOURCES[sound]);
+    audio.volume = VOLUME;
+    const start = () => void audio.play().catch(() => undefined);
+    const sink = (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId;
+    if (outputId && outputId !== "default" && typeof sink === "function") {
+      sink.call(audio, outputId).then(start, start);
+    } else start();
+  } catch {
+    // Sin soporte de audio: la llamada no depende de estos sonidos.
+  }
+}
+
+/** Sonidos que corresponden a pasar de una lista de participantes a otra, sin contar al usuario propio. */
+export function diffParticipants(
+  previous: readonly Pick<VoiceParticipant, "userId">[],
+  next: readonly Pick<VoiceParticipant, "userId">[],
+  selfId: string | undefined,
+): VoiceSound[] {
+  const before = new Set(previous.map((p) => p.userId));
+  const after = new Set(next.map((p) => p.userId));
+  const sounds: VoiceSound[] = [];
+  if ([...after].some((id) => id !== selfId && !before.has(id))) sounds.push("join");
+  if ([...before].some((id) => id !== selfId && !after.has(id))) sounds.push("leave");
+  return sounds;
+}
+
+export interface SoundSession {
+  channelId: string;
+  status: VoiceStatus;
+}
+
+/**
+ * Decide qué sonidos tocan según evolucionan la sesión propia y los participantes de su canal.
+ * - Propio: entrada al pasar a `connected` en un canal; salida al dejar de estar conectado o cambiar de canal.
+ * - Con `silenced` (ensordecido) no suena nada, pero la referencia se mantiene al día.
+ * - Si la lista del canal aún no se ha cargado (`participants` null) no hay referencia: la primera lista que llegue
+ *   la fija sin sonar (evita un `join` espurio por un snapshot tardío).
+ * - Ajenos: solo por diferencias entre listas mientras se está `connected`. El estado inicial al conectar y los
+ *   cambios durante la conexión solo actualizan la referencia, sin sonar. En una reconexión propia se conserva la
+ *   referencia y, al volver, suena solo la diferencia neta.
+ */
+export function createVoiceSoundTracker(play: (sound: VoiceSound) => void) {
+  let channelId: string | null = null; // canal en el que se estaba conectado
+  let baseline: readonly Pick<VoiceParticipant, "userId">[] | null = null;
+
+  return function update(
+    session: SoundSession | null,
+    participants: readonly Pick<VoiceParticipant, "userId">[] | null,
+    selfId: string | undefined,
+    silenced = false,
+  ): void {
+    const emit = (sound: VoiceSound) => {
+      if (!silenced) play(sound);
+    };
+    const connectedId = session && session.status === "connected" ? session.channelId : null;
+    if (channelId !== null && connectedId === null && session?.status === "reconnecting" && session.channelId === channelId) {
+      return; // reconexión propia: ni salida ni sonidos; al volver se compara con la lista previa
+    }
+    if (channelId !== null && connectedId !== channelId) emit("leave");
+    if (connectedId !== null && connectedId !== channelId) emit("join");
+    else if (connectedId !== null && baseline && participants) diffParticipants(baseline, participants, selfId).forEach(emit);
+    channelId = connectedId;
+    baseline = participants;
+  };
+}
