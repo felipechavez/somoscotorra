@@ -44,7 +44,7 @@ Rellena los dominios y los secretos (`openssl rand -hex 32` para cada uno). `LIV
 y `LIVEKIT_API_SECRET` y `JWT_SIGNING_KEY` necesitan 32 caracteres o más. `infra/.env` no se versiona. Cookie segura
 y límite de peticiones van fijos a `true` en el compose.
 
-Opcional: `NEXORA_DESKTOP_DIR` (ruta absoluta en el host) es el directorio de las releases de la app de escritorio; ver
+Opcional: `COTORRA_DESKTOP_DIR` (ruta absoluta en el host) es el directorio de las releases de la app de escritorio; ver
 «Cliente de escritorio: releases del auto-update». Por defecto, `infra/desktop-releases/` (ignorado por git; Docker lo crea vacío
 si no existe).
 
@@ -171,7 +171,7 @@ Las etiquetas no llevan IDs de usuario ni IP de clientes, y la ruta es la planti
 
 ## Gateway
 
-El gateway (`api/src/Nexora.Gateway`, YARP) es la puerta de entrada de la API: reenvía `/api/*`, `/hubs/*` (SignalR,
+El gateway (`api/src/SomosCotorra.Gateway`, YARP) es la puerta de entrada de la API: reenvía `/api/*`, `/hubs/*` (SignalR,
 incluidos WebSockets) y `/health`, y responde 404 a todo lo demás (incluido `/api/livekit/webhook`). No recibe ningún
 secreto y no toca la autenticación: el JWT y las cookies llegan intactos a la API.
 
@@ -201,14 +201,14 @@ chmod +x infra/backup.sh infra/restore.sh
 ```
 
 **Qué se copia.** PostgreSQL (`pg_dump` en formato custom, contiene usuarios, servidores, mensajes y metadatos de
-adjuntos) y los objetos del bucket de MinIO `nexora-attachments` (`mc mirror`, con la imagen `pgsty/mc`, un fork de terceros como el servidor MinIO del compose (`pgsty/minio`), porque MinIO dejó de publicar imágenes oficiales; fijada por
+adjuntos) y los objetos del bucket de MinIO `somoscotorra-attachments` (`mc mirror`, con la imagen `pgsty/mc`, un fork de terceros como el servidor MinIO del compose (`pgsty/minio`), porque MinIO dejó de publicar imágenes oficiales; fijada por
 versión y digest, ejecutada en la red de Docker del proyecto). **No se copian Redis ni LiveKit**: su estado es
 efímero (presencia, conexiones, estado de voz y salas activas) y se reconstruye solo; las claves de LiveKit y los
 secretos viven en `infra/.env`, que **sí debes guardar aparte** (gestor de contraseñas o similar): sin él la copia
 no sirve de nada. El tipo de contenido de los adjuntos se guarda en la base, no en el objeto, así que el espejo no
 pierde nada necesario.
 
-**Dónde quedan.** En `BACKUP_DIR` (por defecto `/var/backups/nexora`, fuera del repositorio; también se puede fijar en
+**Dónde quedan.** En `BACKUP_DIR` (por defecto `/var/backups/somoscotorra`, fuera del repositorio; también se puede fijar en
 `infra/.env`, ver `infra/env.prod.example`). Cada copia es un directorio con la fecha UTC como nombre
 (`AAAAMMDDTHHMMSSZ`) con `postgres.dump` y `minio/<bucket>/...`. Los archivos y directorios de la copia son 600/700 (el script fuerza los permisos tras el espejo de MinIO, que crea 644/755). La copia se
 construye en un directorio temporal y se renombra al terminar, así que nunca queda una copia a medias con nombre de
@@ -222,7 +222,7 @@ tener letras, números y `. _ ~ -` (lo que da `openssl rand -hex 32`).
 **Programarlas.** `crontab -e` del usuario que ejecuta Docker (diario a las 03:15; guarda la salida para revisarla):
 
 ```
-15 3 * * * cd /ruta/a/nexora && ./infra/backup.sh >> /var/log/nexora-backup.log 2>&1
+15 3 * * * cd /ruta/a/somoscotorra && ./infra/backup.sh >> /var/log/somoscotorra-backup.log 2>&1
 ```
 
 Cron no avisa por sí solo de los fallos: revisa el log o usa un servicio de monitorización de cron (p. ej. un
@@ -236,17 +236,17 @@ mensajes y adjuntos.
 **Restaurar** (sustituye los datos actuales de PostgreSQL y del bucket, y borra los objetos que no estén en la copia):
 
 ```
-ls /var/backups/nexora
+ls /var/backups/somoscotorra
 ./infra/restore.sh 20261207T031500Z        # pide escribir "restaurar"; --yes lo omite (uso no interactivo)
 ```
 
 El argumento es el nombre de la copia o la ruta de su directorio. Pasos del script:
 
 1. Valida la copia (`pg_restore --list` y los directorios de MinIO) **antes de tocar nada**; si falla, no cambia nada y la API sigue en marcha.
-2. Restaura PostgreSQL en una base nueva `nexora_restore` (`--single-transaction --exit-on-error`) con la API aún en marcha.
+2. Restaura PostgreSQL en una base nueva `somoscotorra_restore` (`--single-transaction --exit-on-error`) con la API aún en marcha.
    Si falla, descarta esa base temporal: la original queda intacta.
 3. Para la API, copia los objetos al bucket (`mc mirror --remove`) y, en una transacción, cierra conexiones y renombra la base
-   actual a `nexora_prev_<AAAAMMDDHHMMSS>` y la restaurada a `nexora`. La base queda **exactamente** como en la copia
+   actual a `somoscotorra_prev_<AAAAMMDDHHMMSS>` y la restaurada a `somoscotorra`. La base queda **exactamente** como en la copia
    (no sobreviven tablas ni migraciones posteriores a ella).
 4. Arranca la API y espera a que esté sana.
 
@@ -258,21 +258,21 @@ los buckets pueden estar parcialmente sustituidos** (uno espejado con `--remove`
 la original: **no arranques la API tal cual** (vería adjuntos y base de copias distintas). La recuperación correcta es
 repetir `restore.sh` con la **misma copia**; es idempotente.
 
-**Recursos.** Hace falta disco para la base temporal más la `nexora_prev_*` (hasta unas 3 veces el tamaño de la base
+**Recursos.** Hace falta disco para la base temporal más la `somoscotorra_prev_*` (hasta unas 3 veces el tamaño de la base
 mientras coexisten las tres). Además, la restauración en la temporal se hace con la API en marcha y compite con ella por
 CPU y E/S: ejecútala en horas de poco uso.
 
-La base anterior **se conserva** (`nexora_prev_*`) por seguridad y ocupa disco. Cuando compruebes que todo está bien, bórrala:
+La base anterior **se conserva** (`somoscotorra_prev_*`) por seguridad y ocupa disco. Cuando compruebes que todo está bien, bórrala:
 
 ```
-docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U nexora -d postgres -c '\l'
-docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U nexora -d postgres -c 'DROP DATABASE "nexora_prev_20261207031700"'
+docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U somoscotorra -d postgres -c '\l'
+docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U somoscotorra -d postgres -c 'DROP DATABASE "somoscotorra_prev_20261207031700"'
 ```
 
 Recuperación completa en un servidor nuevo: instala Docker, clona el repositorio, restaura `infra/.env`, copia el
 directorio de la copia al nuevo `BACKUP_DIR`, arranca el stack con `docker compose -f infra/docker-compose.prod.yml up -d --build`
 (la API crea el esquema y migra a la versión actual en una base vacía) y ejecuta `./infra/restore.sh <copia>`: la base
-restaurada, con el esquema de la copia, sustituye por completo a la recién creada (que queda como `nexora_prev_*`), y la
+restaurada, con el esquema de la copia, sustituye por completo a la recién creada (que queda como `somoscotorra_prev_*`), y la
 API vuelve a arrancar con su `Database__MigrateOnStartup`, que aplica las migraciones pendientes si la copia es más
 antigua que el código.
 
@@ -281,8 +281,54 @@ destruir los datos, `up`, `restore.sh --yes`; el usuario, el servidor y el objet
 copias antiguas y no toca nada fuera de `BACKUP_DIR`). **Repite la prueba en tu VPS** tras desplegar y de vez en cuando:
 una copia que nunca se ha restaurado no es una copia.
 
-Variables para probar los scripts con otro stack (no hacen falta en el VPS): `NEXORA_COMPOSE_FILES` (archivos separados
-por `:`), `NEXORA_ENV_FILE` y `NEXORA_PROJECT`.
+Variables para probar los scripts con otro stack (no hacen falta en el VPS): `COTORRA_COMPOSE_FILES` (archivos separados
+por `:`), `COTORRA_ENV_FILE` y `COTORRA_PROJECT`.
+
+## Cambio de nombre a Cotorra
+
+Los despliegues anteriores al cambio de marca usan otro nombre de proyecto de Compose, y de él derivan los volúmenes. El
+compose nuevo (`somoscotorra-prod`) crea **volúmenes vacíos** y no renombra nada: cambiar `POSTGRES_DB` o `POSTGRES_USER`
+sobre un volumen existente tampoco migra los datos. Para conservar usuarios, mensajes y adjuntos, pasa por una copia y una
+restauración. En los comandos, `<proyecto-anterior>` y `<bucket-anterior>` son los nombres que descubras en el paso 1.
+
+1. **Descubre el proyecto y el bucket anteriores.** `docker compose ls -a` muestra el proyecto en marcha y `docker volume ls`
+   los volúmenes (llevan el nombre del proyecto como prefijo). El bucket es el de `S3__Bucket` del compose anterior
+   (`docker compose -p <proyecto-anterior> exec -T api printenv S3__Bucket`).
+2. **Copia con la pila anterior en marcha**, indicando el proyecto y el bucket anteriores:
+
+   ```
+   COTORRA_PROJECT=<proyecto-anterior> BACKUP_BUCKETS=<bucket-anterior> ./infra/backup.sh
+   ```
+
+   Si el servidor aún tiene los scripts antiguos, usa los de la versión nueva del repositorio (conviven con la pila anterior
+   gracias a `COTORRA_PROJECT`). Si el `.env` anterior tiene `MINIO_ROOT_USER` con el valor anterior, no lo cambies todavía.
+3. **Renombra el bucket en la copia:** dentro del directorio de la copia (`BACKUP_DIR/<fecha>/minio/`), renombra la carpeta
+   `<bucket-anterior>` a `somoscotorra-attachments`. `restore.sh` restaura cada carpeta `minio/<bucket>` en el bucket del mismo
+   nombre.
+4. **Para la pila anterior sin borrar nada:**
+   `docker compose -p <proyecto-anterior> -f infra/docker-compose.prod.yml down` (**sin `-v`**).
+5. **Levanta la pila nueva:** actualiza el `.env` (`COTORRA_DESKTOP_DIR` en lugar de la variable anterior del directorio de
+   releases y, para el volumen nuevo de MinIO, `MINIO_ROOT_USER=somoscotorra`) y ejecuta
+   `docker compose -f infra/docker-compose.prod.yml up -d --build`. Crea volúmenes y certificados nuevos: Caddy pide los
+   certificados de nuevo (comprueba que los puertos 80 y 443 y el DNS siguen bien).
+6. **Restaura la copia:** `./infra/restore.sh <copia>`.
+7. **Comprueba:** `/health`, el inicio de sesión de un usuario existente, los mensajes antiguos, la descarga de un adjunto y la
+   entrada a un canal de voz.
+8. **Solo al final, borra los volúmenes de `<proyecto-anterior>`** (`docker volume ls` y `docker volume rm <volumen>`). Es
+   **irreversible**: no lo hagas hasta haber comprobado el paso 7 y conservar la copia del paso 2 fuera del servidor.
+
+**Efectos para los usuarios.** Las sesiones abiertas caducan (cambian la cookie de sesión, el emisor y la audiencia del JWT),
+así que todos tienen que iniciar sesión de nuevo. El estado efímero de Redis (presencia, estado de voz) se reconstruye con los
+latidos y la reconciliación. Mientras dura el cambio (pasos 4 a 6) el servicio está parado.
+
+**Variante local (desarrollo).** Para copiar y restaurar el compose de desarrollo en lugar del de producción:
+`COTORRA_COMPOSE_FILES=infra/docker-compose.yml`. Los datos de desarrollo suelen ser desechables: si lo son, basta con
+`docker compose -p <proyecto-anterior> -f infra/docker-compose.yml down -v` y levantar la pila nueva (esto sí borra los datos).
+
+**Si cambia el dominio.** Actualiza `APP_DOMAIN` y `TURN_DOMAIN` (y el resto de dominios) en `infra/.env` antes del paso 5 y
+apunta el DNS a la misma IP. Las apps de escritorio ya instaladas comprueban las actualizaciones en la URL con la que se
+compilaron: si el dominio cambia, hay que publicar una versión compilada con la URL nueva en la URL anterior mientras siga
+activa.
 
 ## Content-Security-Policy y Permissions-Policy
 
@@ -334,12 +380,12 @@ equipo local); no se recomienda salvo que el aviso moleste.
 
 ### Cliente de escritorio: releases del auto-update
 
-La app de escritorio comprueba `https://APP_DOMAIN/desktop/latest.json` (la URL sale de `NEXORA_APP_URL` al compilarla) y descarga
+La app de escritorio comprueba `https://APP_DOMAIN/desktop/latest.json` (la URL sale de `COTORRA_APP_URL` al compilarla) y descarga
 el instalador firmado que ese archivo indica. Caddy sirve `/desktop/*` desde `/srv/desktop`, que es el directorio del host
-`NEXORA_DESKTOP_DIR` montado **de solo lectura** (`infra/docker-compose.prod.yml`; el contenedor nunca escribe ahí):
+`COTORRA_DESKTOP_DIR` montado **de solo lectura** (`infra/docker-compose.prod.yml`; el contenedor nunca escribe ahí):
 
 - `/desktop/latest.json`: `Cache-Control: no-cache` (el updater debe ver siempre la última versión).
-- Cualquier otro archivo existente (`Nexora_<versión>_x64-setup.exe` y su `.sig`): `public, max-age=31536000, immutable`; el nombre
+- Cualquier otro archivo existente (`Cotorra_<versión>_x64-setup.exe` y su `.sig`): `public, max-age=31536000, immutable`; el nombre
   lleva la versión y no se reescribe. Un archivo que no existe da 404 sin cabecera de caché.
 - Sin listado de directorio (`/desktop/` y `/desktop` dan 404) y sin alternativa SPA: el bloque `handle @desktop` va antes del
   `handle` de la web y es independiente, así que no choca con `/assets/*` ni con las rutas del cliente. Los archivos ocultos
@@ -351,7 +397,7 @@ procedimiento completo (generar la clave de firma, compilar y firmar, generar `l
 [../desktop/README.md](../desktop/README.md#publicar-una-versión-auto-update). Resumen de lo que importa al operar:
 
 - La clave **privada** de firma nunca vive en el servidor ni en el repositorio: se firma en la máquina de compilación. Al servidor solo
-  llegan archivos ya firmados. Quien pueda escribir en `NEXORA_DESKTOP_DIR` no puede hacer que se instale nada sin esa clave (la
+  llegan archivos ya firmados. Quien pueda escribir en `COTORRA_DESKTOP_DIR` no puede hacer que se instale nada sin esa clave (la
   app verifica la firma con la clave pública fijada al compilar y que la versión firmada sea la anunciada), pero sí puede
   impedir actualizaciones: restringe el acceso a ese directorio.
 - **Perder la clave privada impide actualizar las instalaciones existentes** (solo aceptan paquetes firmados con la pública con la

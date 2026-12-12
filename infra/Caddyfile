@@ -96,10 +96,10 @@ http:// {
 		reverse_proxy gateway:8080
 	}
 
-	# Releases de la app de escritorio (auto-update de Tauri): latest.json y los instaladores firmados, desde un directorio del
-	# host montado de solo lectura en /srv/desktop (NEXORA_DESKTOP_DIR; ver infra/PRODUCCION.md). Va antes de la alternativa
+	# Releases de la app de escritorio (auto-update de Tauri): latest.json y los ejecutables portables firmados, desde un directorio del
+	# host montado de solo lectura en /srv/desktop (COTORRA_DESKTOP_DIR; ver infra/PRODUCCION.md). Va antes de la alternativa
 	# SPA y es un `handle` propio: lo que no exista aquí da 404 (nunca el index.html) y no hay listado de directorio (sin
-	# `browse`). latest.json no se cachea (el updater debe ver siempre la última versión); los instaladores llevan la versión
+	# `browse`). latest.json no se cachea (el updater debe ver siempre la última versión); los ejecutables portables llevan la versión
 	# en el nombre y no cambian: caché larga, y solo si existen (un 404 no se cachea).
 	@desktop path /desktop /desktop/*
 	handle @desktop {

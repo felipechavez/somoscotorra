@@ -7,7 +7,7 @@
 #
 # RTC de LiveKit en modo de un solo puerto (7881/tcp + 7882/udp) en lugar de un rango UDP: así Docker no tiene que
 # publicar miles de puertos (cada uno es una regla de proxy/NAT), con un rendimiento equivalente para este tamaño.
-name: nexora-prod
+name: somoscotorra-prod
 
 # Rotación de los logs de Docker (json-file): sin límite, los logs de un contenedor crecen hasta llenar el disco.
 x-logging: &default-logging
@@ -43,8 +43,8 @@ services:
     volumes:
       - caddy-data:/data
       - caddy-config:/config
-      # Releases de la app de escritorio (latest.json e instaladores firmados): solo lectura. Ver infra/PRODUCCION.md.
-      - ${NEXORA_DESKTOP_DIR:-./desktop-releases}:/srv/desktop:ro
+      # Releases de la app de escritorio (latest.json y ejecutables portables firmados): solo lectura. Ver infra/PRODUCCION.md.
+      - ${COTORRA_DESKTOP_DIR:-./desktop-releases}:/srv/desktop:ro
     healthcheck:
       # API de administración de Caddy, solo dentro del contenedor.
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
@@ -66,7 +66,7 @@ services:
       minio:
         condition: service_healthy
     environment:
-      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=nexora;Username=nexora;Password=${POSTGRES_PASSWORD:?definelo-en-infra-env}"
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=somoscotorra;Username=somoscotorra;Password=${POSTGRES_PASSWORD:?definelo-en-infra-env}"
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?definelo-en-infra-env}
       # Fijos en producción: no se pueden relajar desde infra/.env.
       Auth__CookieSecure: "true"
@@ -82,7 +82,7 @@ services:
       S3__PublicEndpoint: https://${S3_DOMAIN:?definelo-en-infra-env}
       S3__AccessKey: ${MINIO_ROOT_USER:?definelo-en-infra-env}
       S3__SecretKey: ${MINIO_ROOT_PASSWORD:?definelo-en-infra-env}
-      S3__Bucket: nexora-attachments
+      S3__Bucket: somoscotorra-attachments
       S3__CorsAllowedOrigins__0: https://${APP_DOMAIN:?definelo-en-infra-env}
       # LiveKit: la API usa la URL interna (RoomService) y entrega al navegador la pública.
       LiveKit__Url: http://livekit:7880
@@ -146,13 +146,13 @@ services:
   postgres:
     image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
     environment:
-      POSTGRES_DB: nexora
-      POSTGRES_USER: nexora
+      POSTGRES_DB: somoscotorra
+      POSTGRES_USER: somoscotorra
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definelo-en-infra-env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nexora -d nexora"]
+      test: ["CMD-SHELL", "pg_isready -U somoscotorra -d somoscotorra"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -197,15 +197,15 @@ services:
 
   livekit:
     image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
-    # El YAML necesita el nombre de la clave (webhooks) y el dominio TURN: se sustituyen ${NEXORA_WEBHOOK_API_KEY} y
-    # ${NEXORA_TURN_DOMAIN} al arrancar (sed) y se escribe en /tmp, así los valores no están en ningún archivo versionado.
+    # El YAML necesita el nombre de la clave (webhooks) y el dominio TURN: se sustituyen ${COTORRA_WEBHOOK_API_KEY} y
+    # ${COTORRA_TURN_DOMAIN} al arrancar (sed) y se escribe en /tmp, así los valores no están en ningún archivo versionado.
     # La clave debe ser alfanumérica y el dominio solo letras, números, puntos y guiones (si no, el sed los
     # interpretaría): si no lo son, el contenedor falla al arrancar.
-    entrypoint: ["/bin/sh", "-c", "case \"$$NEXORA_WEBHOOK_API_KEY\" in ''|*[!A-Za-z0-9]*) echo 'LIVEKIT_API_KEY debe ser alfanumerica' >&2; exit 1;; esac; case \"$$NEXORA_TURN_DOMAIN\" in ''|*[!A-Za-z0-9.-]*) echo 'TURN_DOMAIN no es un dominio valido' >&2; exit 1;; esac; sed -e \"s|[$$]{NEXORA_WEBHOOK_API_KEY}|$$NEXORA_WEBHOOK_API_KEY|g\" -e \"s|[$$]{NEXORA_TURN_DOMAIN}|$$NEXORA_TURN_DOMAIN|g\" /etc/livekit.yaml > /tmp/livekit.yaml && exec /livekit-server --config /tmp/livekit.yaml"]
+    entrypoint: ["/bin/sh", "-c", "case \"$$COTORRA_WEBHOOK_API_KEY\" in ''|*[!A-Za-z0-9]*) echo 'LIVEKIT_API_KEY debe ser alfanumerica' >&2; exit 1;; esac; case \"$$COTORRA_TURN_DOMAIN\" in ''|*[!A-Za-z0-9.-]*) echo 'TURN_DOMAIN no es un dominio valido' >&2; exit 1;; esac; sed -e \"s|[$$]{COTORRA_WEBHOOK_API_KEY}|$$COTORRA_WEBHOOK_API_KEY|g\" -e \"s|[$$]{COTORRA_TURN_DOMAIN}|$$COTORRA_TURN_DOMAIN|g\" /etc/livekit.yaml > /tmp/livekit.yaml && exec /livekit-server --config /tmp/livekit.yaml"]
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?definelo-en-infra-env}: ${LIVEKIT_API_SECRET:?definelo-en-infra-env}"
-      NEXORA_WEBHOOK_API_KEY: ${LIVEKIT_API_KEY:?definelo-en-infra-env}
-      NEXORA_TURN_DOMAIN: ${TURN_DOMAIN:?definelo-en-infra-env}
+      COTORRA_WEBHOOK_API_KEY: ${LIVEKIT_API_KEY:?definelo-en-infra-env}
+      COTORRA_TURN_DOMAIN: ${TURN_DOMAIN:?definelo-en-infra-env}
     ports:
       # RTC. La señalización (7880) y TURN/TLS (5349) solo se alcanzan por Caddy, dentro de la red de Docker.
       - "7881:7881"

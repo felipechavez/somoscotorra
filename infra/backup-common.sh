@@ -3,12 +3,12 @@
 # Guía: infra/PRODUCCION.md (sección "Copias de seguridad").
 #
 # Variables de entorno opcionales (sin ellas, el comportamiento es el del VPS de producción):
-#   NEXORA_COMPOSE_FILES  archivos compose separados por ":" (por defecto infra/docker-compose.prod.yml)
-#   NEXORA_ENV_FILE       archivo de variables (por defecto infra/.env)
-#   NEXORA_PROJECT        nombre del proyecto de compose (por defecto el del propio compose: nexora-prod)
-#   BACKUP_DIR            destino de las copias (por defecto /var/backups/nexora)
+#   COTORRA_COMPOSE_FILES  archivos compose separados por ":" (por defecto infra/docker-compose.prod.yml)
+#   COTORRA_ENV_FILE       archivo de variables (por defecto infra/.env)
+#   COTORRA_PROJECT        nombre del proyecto de compose (por defecto el del propio compose: somoscotorra-prod)
+#   BACKUP_DIR             destino de las copias (por defecto /var/backups/somoscotorra)
 #   BACKUP_RETENTION_DAYS días que se conservan las copias (por defecto 14)
-#   BACKUP_BUCKETS        buckets de MinIO a copiar, separados por espacios (por defecto nexora-attachments)
+#   BACKUP_BUCKETS         buckets de MinIO a copiar, separados por espacios (por defecto somoscotorra-attachments)
 # BACKUP_DIR y BACKUP_RETENTION_DAYS también pueden ir en infra/.env; la variable de entorno tiene prioridad.
 
 # Imagen del cliente de MinIO, fijada por versión y digest del índice multiarquitectura. Misma versión que el servidor
@@ -19,8 +19,8 @@ MC_IMAGE="pgsty/mc:RELEASE.2026-08-04T00-00-00Z@sha256:b57234d21057175b6c3358509
 umask 077
 
 INFRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="${NEXORA_ENV_FILE:-$INFRA_DIR/.env}"
-COMPOSE_FILES="${NEXORA_COMPOSE_FILES:-$INFRA_DIR/docker-compose.prod.yml}"
+ENV_FILE="${COTORRA_ENV_FILE:-$INFRA_DIR/.env}"
+COMPOSE_FILES="${COTORRA_COMPOSE_FILES:-$INFRA_DIR/docker-compose.prod.yml}"
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
@@ -55,10 +55,10 @@ acquire_lock() {
 load_config() {
   [[ -f "$ENV_FILE" ]] || die "no existe $ENV_FILE (copia infra/env.prod.example a infra/.env)."
   BACKUP_DIR="${BACKUP_DIR:-$(env_file_get BACKUP_DIR)}"
-  BACKUP_DIR="${BACKUP_DIR:-/var/backups/nexora}"
+  BACKUP_DIR="${BACKUP_DIR:-/var/backups/somoscotorra}"
   BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-$(env_file_get BACKUP_RETENTION_DAYS)}"
   BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
-  BACKUP_BUCKETS="${BACKUP_BUCKETS:-nexora-attachments}"
+  BACKUP_BUCKETS="${BACKUP_BUCKETS:-somoscotorra-attachments}"
 
   [[ "$BACKUP_DIR" == /* ]] || die "BACKUP_DIR debe ser una ruta absoluta (es '$BACKUP_DIR')."
   BACKUP_DIR="${BACKUP_DIR%/}"
@@ -74,7 +74,7 @@ load_config() {
   local f
   IFS=: read -r -a _files <<< "$COMPOSE_FILES"
   for f in "${_files[@]}"; do COMPOSE+=(-f "$f"); done
-  if [[ -n "${NEXORA_PROJECT:-}" ]]; then COMPOSE+=(-p "$NEXORA_PROJECT"); fi
+  if [[ -n "${COTORRA_PROJECT:-}" ]]; then COMPOSE+=(-p "$COTORRA_PROJECT"); fi
 }
 
 # Prepara el cliente de MinIO: red del contenedor de MinIO y credenciales. Las credenciales se leen del propio

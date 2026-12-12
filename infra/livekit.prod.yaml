@@ -1,5 +1,5 @@
 # Configuración de LiveKit para producción (ver infra/docker-compose.prod.yml y infra/PRODUCCION.md).
-# El par de claves llega por LIVEKIT_KEYS. Los marcadores ${NEXORA_...} los sustituye el compose al arrancar
+# El par de claves llega por LIVEKIT_KEYS. Los marcadores ${COTORRA_...} los sustituye el compose al arrancar
 # (sed) a partir de variables de entorno, para no escribir valores propios del despliegue en un archivo versionado.
 port: 7880
 rtc:
@@ -10,7 +10,7 @@ rtc:
   use_external_ip: true
 turn:
   enabled: true
-  domain: ${NEXORA_TURN_DOMAIN}
+  domain: ${COTORRA_TURN_DOMAIN}
   # TURN/TLS: Caddy (layer4) recibe en el 443 por SNI, termina TLS y reenvía TCP plano a tls_port.
   tls_port: 5349
   external_tls: true
@@ -19,7 +19,7 @@ turn:
 webhook:
   # Solo el NOMBRE de la clave (el secreto se saca de LIVEKIT_KEYS). La llamada va por la red interna de Docker:
   # Caddy no expone esta ruta.
-  api_key: ${NEXORA_WEBHOOK_API_KEY}
+  api_key: ${COTORRA_WEBHOOK_API_KEY}
   urls:
     - http://api:8080/api/livekit/webhook
 logging:

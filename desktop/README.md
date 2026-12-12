@@ -131,7 +131,7 @@ del repositorio y del servidor.
    `npm run build` al terminar): si la pubkey no es la pareja de la clave que firmó, falla con un mensaje claro, porque con las
    claves cruzadas ninguna instalación podría actualizarse. Escribe `latest.json` junto al instalador:
    `{ "version", "notes", "pub_date", "platforms": { "windows-x86_64": { "signature", "url" } } }`.
-5. **Subir al servidor**, a `NEXORA_DESKTOP_DIR` (por defecto `infra/desktop-releases/` en el servidor; ver
+5. **Subir al servidor**, a `COTORRA_DESKTOP_DIR` (por defecto `infra/desktop-releases/` en el servidor; ver
    [../infra/PRODUCCION.md](../infra/PRODUCCION.md)): primero el instalador, **al final** `latest.json`. El `.sig` es opcional en el servidor: la firma que usa el updater ya va dentro de `latest.json`; súbelo solo si quieres conservarlo junto al instalador para auditar (solo cuando
    aparece, los clientes empiezan a ver la versión nueva). No hace falta reiniciar Caddy ni el compose. Comprueba:
    `curl -I https://app.example.com/desktop/latest.json` (200, `Cache-Control: no-cache`) y que el instalador de la URL responde.

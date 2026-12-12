@@ -10,7 +10,7 @@ rtc:
 webhook:
   # Solo el NOMBRE de la clave (el secreto se saca de LIVEKIT_KEYS). El compose sustituye el marcador al arrancar,
   # a partir de la variable de entorno, para no escribirlo en un archivo versionado.
-  api_key: ${NEXORA_WEBHOOK_API_KEY}
+  api_key: ${COTORRA_WEBHOOK_API_KEY}
   urls:
     - http://api:8080/api/livekit/webhook
 logging:

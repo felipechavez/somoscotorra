@@ -1,4 +1,4 @@
-name: nexora
+name: somoscotorra
 
 services:
   api:
@@ -12,7 +12,7 @@ services:
       minio:
         condition: service_healthy
     environment:
-      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=nexora;Username=nexora;Password=${POSTGRES_PASSWORD:?definelo-en-infra-env}"
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=somoscotorra;Username=somoscotorra;Password=${POSTGRES_PASSWORD:?definelo-en-infra-env}"
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?definelo-en-infra-env}
       Auth__CookieSecure: ${AUTH_COOKIE_SECURE:?definelo-en-infra-env-false-solo-en-desarrollo-http}
       Database__MigrateOnStartup: "true"
@@ -23,7 +23,7 @@ services:
       S3__PublicEndpoint: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3__AccessKey: ${MINIO_ROOT_USER:?definelo-en-infra-env}
       S3__SecretKey: ${MINIO_ROOT_PASSWORD:?definelo-en-infra-env}
-      S3__Bucket: nexora-attachments
+      S3__Bucket: somoscotorra-attachments
       S3__CorsAllowedOrigins__0: ${WEB_ORIGIN:-http://localhost:5173}
       # LiveKit: la API usa la URL interna (RoomService) y entrega al navegador la pública.
       LiveKit__Url: http://livekit:7880
@@ -66,15 +66,15 @@ services:
   postgres:
     image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
     environment:
-      POSTGRES_DB: nexora
-      POSTGRES_USER: nexora
+      POSTGRES_DB: somoscotorra
+      POSTGRES_USER: somoscotorra
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definelo-en-infra-env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nexora -d nexora"]
+      test: ["CMD-SHELL", "pg_isready -U somoscotorra -d somoscotorra"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -121,13 +121,13 @@ services:
 
   livekit:
     image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
-    # El YAML necesita el nombre de la clave para firmar los webhooks: se sustituye ${NEXORA_WEBHOOK_API_KEY} al
+    # El YAML necesita el nombre de la clave para firmar los webhooks: se sustituye ${COTORRA_WEBHOOK_API_KEY} al
     # arrancar (sed) y se escribe en /tmp, así el valor no está en ningún archivo versionado.
     # La clave debe ser alfanumérica (si no, el sed la interpretaría): si no lo es, el contenedor falla al arrancar.
-    entrypoint: ["/bin/sh", "-c", "case \"$$NEXORA_WEBHOOK_API_KEY\" in ''|*[!A-Za-z0-9]*) echo 'LIVEKIT_API_KEY debe ser alfanumerica' >&2; exit 1;; esac; sed \"s|[$$]{NEXORA_WEBHOOK_API_KEY}|$$NEXORA_WEBHOOK_API_KEY|g\" /etc/livekit.yaml > /tmp/livekit.yaml && exec /livekit-server --config /tmp/livekit.yaml"]
+    entrypoint: ["/bin/sh", "-c", "case \"$$COTORRA_WEBHOOK_API_KEY\" in ''|*[!A-Za-z0-9]*) echo 'LIVEKIT_API_KEY debe ser alfanumerica' >&2; exit 1;; esac; sed \"s|[$$]{COTORRA_WEBHOOK_API_KEY}|$$COTORRA_WEBHOOK_API_KEY|g\" /etc/livekit.yaml > /tmp/livekit.yaml && exec /livekit-server --config /tmp/livekit.yaml"]
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?definelo-en-infra-env}: ${LIVEKIT_API_SECRET:?definelo-en-infra-env}"
-      NEXORA_WEBHOOK_API_KEY: ${LIVEKIT_API_KEY:?definelo-en-infra-env}
+      COTORRA_WEBHOOK_API_KEY: ${LIVEKIT_API_KEY:?definelo-en-infra-env}
     ports:
       - "127.0.0.1:7880:7880"
       - "127.0.0.1:7881:7881"

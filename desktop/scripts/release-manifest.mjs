@@ -6,7 +6,7 @@
 //
 // Lee el instalador NSIS y su `.sig` de la carpeta del bundle, comprueba que la versión sea la misma en tauri.conf.json,
 // Cargo.toml y package.json, y escribe en `--out` (por defecto, la carpeta del bundle) `latest.json` con la URL pública
-// `<NEXORA_APP_URL>/desktop/<instalador>`. Verifica el `.sig` con NEXORA_UPDATER_PUBKEY antes de escribir nada. Después se suben a NEXORA_DESKTOP_DIR del servidor el instalador y latest.json
+// `<NEXORA_APP_URL>/desktop/<instalador>`. Verifica el `.sig` con NEXORA_UPDATER_PUBKEY antes de escribir nada. Después se suben a COTORRA_DESKTOP_DIR del servidor el instalador y latest.json
 // (este último al final, para que nadie vea un manifiesto que apunta a un archivo que aún no está). La clave privada no
 // interviene: la firma ya la hizo `tauri build` y aquí solo se lee el `.sig` (texto público).
 
@@ -107,7 +107,7 @@ function main() {
   const target = join(out, "latest.json");
   writeFileSync(target, `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(`latest.json escrito en ${target}`);
-  console.log(`Sube a NEXORA_DESKTOP_DIR: ${installerName} y, al final, latest.json.`);
+  console.log(`Sube a COTORRA_DESKTOP_DIR: ${installerName} y, al final, latest.json.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
