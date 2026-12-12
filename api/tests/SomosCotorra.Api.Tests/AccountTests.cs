@@ -32,7 +32,7 @@ public class AccountTests(ApiFactory factory)
     private static Task<HttpResponseMessage> PostWithCookie(Session session, string url, object body, string? cookie)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body, options: Json.Options) };
-        if (cookie is not null) request.Headers.Add("Cookie", $"nexora_refresh={cookie}");
+        if (cookie is not null) request.Headers.Add("Cookie", $"{AuthEndpoints.CookieName}={cookie}");
         return session.Http.SendAsync(request);
     }
 

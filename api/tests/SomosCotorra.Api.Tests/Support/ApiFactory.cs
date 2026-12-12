@@ -170,7 +170,7 @@ public sealed class Session
 
     public static string? SetCookieOf(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var values)
-            ? values.FirstOrDefault(v => v.StartsWith("nexora_refresh=", StringComparison.Ordinal))
+            ? values.FirstOrDefault(v => v.StartsWith($"{AuthEndpoints.CookieName}=", StringComparison.Ordinal))
             : null;
 
     public Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, object? body = null)
@@ -189,7 +189,7 @@ public sealed class Session
     public static Task<HttpResponseMessage> RefreshWith(HttpClient http, string? cookie)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
-        if (cookie is not null) request.Headers.Add("Cookie", $"nexora_refresh={cookie}");
+        if (cookie is not null) request.Headers.Add("Cookie", $"{AuthEndpoints.CookieName}={cookie}");
         return http.SendAsync(request);
     }
 }

@@ -111,7 +111,7 @@ public class HubResilienceTests
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity([new Claim("sub", userId.ToString()), new Claim("sst", stamp)]),
-            Issuer = "nexora", Audience = "nexora",
+            Issuer = "somoscotorra", Audience = "somoscotorra",
             NotBefore = DateTime.UtcNow.AddSeconds(-1),
             Expires = DateTime.UtcNow.Add(lifetime),
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256),

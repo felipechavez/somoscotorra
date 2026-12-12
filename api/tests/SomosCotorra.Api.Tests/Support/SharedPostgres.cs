@@ -20,7 +20,7 @@ public static class SharedPostgres
     public static async Task<string> CreateDatabaseAsync()
     {
         var container = await Container.Value;
-        var name = "nexora_" + Guid.NewGuid().ToString("N");
+        var name = "somoscotorra_" + Guid.NewGuid().ToString("N");
 
         await using (var admin = new NpgsqlConnection(container.GetConnectionString()))
         {

@@ -18,7 +18,7 @@ public sealed record AuthResponse(string AccessToken, int ExpiresIn, UserRespons
 
 public static class AuthEndpoints
 {
-    public const string CookieName = "nexora_refresh";
+    public const string CookieName = "somoscotorra_refresh";
     public const string CookiePath = "/api/auth";
 
     // Clave del advisory lock que serializa los registros (arranque de la comunidad).

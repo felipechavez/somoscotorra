@@ -42,7 +42,7 @@ public class RoutingTests
         var response = await factory.CreateClient().GetAsync("/api/cookie");
 
         await Assert.That(response.Headers.GetValues("Set-Cookie").Single())
-            .IsEqualTo("nexora_refresh=valor-ficticio; path=/api/auth; httponly; samesite=strict");
+            .IsEqualTo("somoscotorra_refresh=valor-ficticio; path=/api/auth; httponly; samesite=strict");
     }
 
     [Test]

@@ -65,7 +65,7 @@ public sealed class FakeBackend : IAsyncDisposable
         app.MapGet("/api/cookie", (HttpContext context) =>
         {
             context.Response.Headers.Append("Set-Cookie",
-                "nexora_refresh=valor-ficticio; path=/api/auth; httponly; samesite=strict");
+                "somoscotorra_refresh=valor-ficticio; path=/api/auth; httponly; samesite=strict");
             return Results.Ok(new { ok = true });
         });
         app.MapGet("/api/slow", async (HttpContext context) =>

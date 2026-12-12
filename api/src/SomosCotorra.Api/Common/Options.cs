@@ -6,8 +6,8 @@ public sealed class JwtOptions
 
     /// <summary>Clave de firma HS256. Debe venir de configuración (mínimo 32 bytes).</summary>
     public string SigningKey { get; set; } = string.Empty;
-    public string Issuer { get; set; } = "nexora";
-    public string Audience { get; set; } = "nexora";
+    public string Issuer { get; set; } = "somoscotorra";
+    public string Audience { get; set; } = "somoscotorra";
     public int AccessTokenMinutes { get; set; } = 15;
 }
 
@@ -98,7 +98,7 @@ public sealed class RedisOptions
     public string ConnectionString { get; set; } = string.Empty;
 
     /// <summary>Prefijo de claves y de canales del backplane. Permite compartir un Redis entre entornos.</summary>
-    public string Prefix { get; set; } = "nexora";
+    public string Prefix { get; set; } = "somoscotorra";
 }
 
 public sealed class PresenceOptions

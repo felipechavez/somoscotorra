@@ -79,7 +79,7 @@ public class LogPrivacyTests
             Content = new StringContent("contenido-ficticio-del-mensaje"),
         };
         request.Headers.Add("Authorization", $"Bearer {bearer}");
-        request.Headers.Add("Cookie", $"nexora_refresh={cookie}");
+        request.Headers.Add("Cookie", $"somoscotorra_refresh={cookie}");
         await factory.CreateClient().SendAsync(request);
 
         var logs = await DrainAsync(factory);

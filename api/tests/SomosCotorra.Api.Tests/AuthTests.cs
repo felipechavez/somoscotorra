@@ -223,7 +223,7 @@ public class AuthTests(ApiFactory factory)
         var http = factory.CreateAnonymous();
 
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
-        request.Headers.Add("Cookie", $"nexora_refresh={session.RefreshCookie}");
+        request.Headers.Add("Cookie", $"{AuthEndpoints.CookieName}={session.RefreshCookie}");
         await Assert.That((await http.SendAsync(request)).StatusCode).IsEqualTo(HttpStatusCode.NoContent);
 
         await Assert.That((await Session.RefreshWith(http, session.RefreshCookie)).StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
