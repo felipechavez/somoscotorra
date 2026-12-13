@@ -20,20 +20,20 @@ Petición original del usuario:
 
 ## Objetivo
 
-Añadir un proyecto **`api/src/Nexora.Gateway`** en .NET 10 con **YARP** (`Yarp.ReverseProxy`) que se sitúe entre Caddy y la API, sin cambiar el contrato HTTP ni el de SignalR que ven la web y el escritorio. El gateway enruta REST, SignalR (WebSockets) y `/health`, reenvía la IP real, aplica un límite global por IP, escribe logs JSON sin PII, expone métricas Prometheus por un puerto interno, tiene su propia imagen Docker y se integra en los compose local y de producción, en Caddy, en el proxy de Vite (sin cambio de código), en CI y en la documentación.
+Añadir un proyecto **`api/src/SomosCotorra.Gateway`** en .NET 10 con **YARP** (`Yarp.ReverseProxy`) que se sitúe entre Caddy y la API, sin cambiar el contrato HTTP ni el de SignalR que ven la web y el escritorio. El gateway enruta REST, SignalR (WebSockets) y `/health`, reenvía la IP real, aplica un límite global por IP, escribe logs JSON sin PII, expone métricas Prometheus por un puerto interno, tiene su propia imagen Docker y se integra en los compose local y de producción, en Caddy, en el proxy de Vite (sin cambio de código), en CI y en la documentación.
 
 ## Resultado esperado
 
-- `api/src/Nexora.Gateway` y `api/tests/Nexora.Gateway.Tests` (TUnit) añadidos a `api/Nexora.slnx`, con pruebas de las seis categorías de `.claude/skills/pruebas-api/SKILL.md`.
+- `api/src/SomosCotorra.Gateway` y `api/tests/SomosCotorra.Gateway.Tests` (TUnit) añadidos a `api/SomosCotorra.slnx`, con pruebas de las seis categorías de `.claude/skills/pruebas-api/SKILL.md`.
 - `api/gateway.Dockerfile` y el servicio `gateway` en `infra/docker-compose.yml` y `infra/docker-compose.prod.yml`. Caddy apunta a `gateway:8080` en lugar de `api:8080`. En producción la API confía solo en la IP fija del gateway para `X-Forwarded-For`.
-- Las pruebas existentes de la API (`api/tests/Nexora.Api.Tests`) y las e2e de `web/` pasan sin modificarse, ahora con el tráfico atravesando el gateway.
-- `api/src/Nexora.Api` no cambia (solo cambia su configuración en los compose).
+- Las pruebas existentes de la API (`api/tests/SomosCotorra.Api.Tests`) y las e2e de `web/` pasan sin modificarse, ahora con el tráfico atravesando el gateway.
+- `api/src/SomosCotorra.Api` no cambia (solo cambia su configuración en los compose).
 - README, `infra/PRODUCCION.md`, `plan-arquitectura-y-fases.md`, `AGENTS.md` y la skill de pruebas describen el gateway.
 
 ## Decisiones del usuario
 
 1. **Implementar el API gateway con .NET 10.** El contexto del sprint fija **YARP** como biblioteca (`plan-arquitectura-y-fases.md:84`).
-2. **Ubicación:** un proyecto nuevo dentro de `api/` (p. ej. `api/src/Nexora.Gateway`), entre Caddy y la API (indicado en el encargo de la sesión principal).
+2. **Ubicación:** un proyecto nuevo dentro de `api/` (p. ej. `api/src/SomosCotorra.Gateway`), entre Caddy y la API (indicado en el encargo de la sesión principal).
 3. **Pruebas con TUnit y la regla de las seis categorías** (`.claude/skills/pruebas-api/SKILL.md:8-10`; plan 004).
 
 Todo lo demás son decisiones por defecto y se listan como preguntas abiertas.
@@ -53,10 +53,10 @@ Las propone este plan; se cambian si no encajan. Se detallan en [plan.md](plan.m
 9. **Privacidad en logs:** el gateway fija en Warning, para todos los proveedores y sin que la configuración pueda subirlo, `Microsoft.AspNetCore.Hosting.Diagnostics` (como `RequestLogPrivacy`, `Common/RequestLogPrivacy.cs:19-29`) y **`Yarp.ReverseProxy`**, porque YARP registra en Information la URL de destino, que en `/hubs` lleva el JWT en `access_token`.
 10. **Métricas:** OpenTelemetry con el exportador Prometheus en `/metrics` solo por el puerto interno 9464 del contenedor del gateway, con la misma validación que la API (`Program.cs:59-63`, `:270-273`). Prometheus añade el job `gateway`.
 11. **Errores del destino:** si la API no responde o falla la conexión, el gateway responde 502 (o 504 por tiempo agotado) con ProblemDetails. Las respuestas de la API, también las 4xx y 5xx, pasan sin tocar.
-12. **Código compartido: se copia, no se extrae.** `ForwardedHeadersSettings`, `MetricsOptions` y la regla de privacidad de logs se copian en el gateway (unas 60 líneas) en lugar de crear un proyecto común, para no tocar `api/src/Nexora.Api` mientras el plan 003 lo reorganiza.
+12. **Código compartido: se copia, no se extrae.** `ForwardedHeadersSettings`, `MetricsOptions` y la regla de privacidad de logs se copian en el gateway (unas 60 líneas) en lugar de crear un proyecto común, para no tocar `api/src/SomosCotorra.Api` mientras el plan 003 lo reorganiza.
 13. **Versión de YARP: `Yarp.ReverseProxy` 2.3.0** (MIT, publicada el 2025-02-27; es la última estable en nuget.org, comprobado el 2026-12-11). Su TFM más alto es `net8.0`, que .NET 10 consume sin problema. Se vuelve a comprobar al implementar (T-01).
-14. **Paquetes del gateway:** `Yarp.ReverseProxy` 2.3.0, `OpenTelemetry.Extensions.Hosting` 1.21.0 y `OpenTelemetry.Exporter.Prometheus.AspNetCore` 1.21.0-beta.1 (las mismas versiones que la API, `Nexora.Api.csproj`). Pruebas: `TUnit.Engine` y `TUnit.Assertions` 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16 (las mismas que `Nexora.Api.Tests.csproj`). Sin Testcontainers: el destino de las pruebas es un backend falso en Kestrel.
-15. **Orden respecto a los planes 003 y 004:** empezar cuando el plan 004 cierre T-19. El gateway no toca `api/src/Nexora.Api`, así que puede intercalarse entre incrementos del plan 003; solo coinciden en `api/Nexora.slnx` y `AGENTS.md`. Se recomienda no tener los dos planes en curso a la vez.
+14. **Paquetes del gateway:** `Yarp.ReverseProxy` 2.3.0, `OpenTelemetry.Extensions.Hosting` 1.21.0 y `OpenTelemetry.Exporter.Prometheus.AspNetCore` 1.21.0-beta.1 (las mismas versiones que la API, `SomosCotorra.Api.csproj`). Pruebas: `TUnit.Engine` y `TUnit.Assertions` 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16 (las mismas que `SomosCotorra.Api.Tests.csproj`). Sin Testcontainers: el destino de las pruebas es un backend falso en Kestrel.
+15. **Orden respecto a los planes 003 y 004:** empezar cuando el plan 004 cierre T-19. El gateway no toca `api/src/SomosCotorra.Api`, así que puede intercalarse entre incrementos del plan 003; solo coinciden en `api/SomosCotorra.slnx` y `AGENTS.md`. Se recomienda no tener los dos planes en curso a la vez.
 16. **Sin balanceo, sin autenticación en el gateway, sin caché de respuestas y sin transformaciones de rutas:** las rutas públicas son las mismas que hoy.
 
 ## Principios
@@ -70,7 +70,7 @@ Las propone este plan; se cambian si no encajan. Se detallan en [plan.md](plan.m
 
 ## Fuera de alcance
 
-- Cambios en el código de `api/src/Nexora.Api` (solo su configuración en los compose) y en las pruebas existentes de la API.
+- Cambios en el código de `api/src/SomosCotorra.Api` (solo su configuración en los compose) y en las pruebas existentes de la API.
 - Varias instancias de la API, balanceo, afinidad de sesión y health checks activos de YARP.
 - Autenticación o autorización en el gateway, validación del JWT y mover las políticas de límite de la API.
 - Límite distribuido (Redis) en el gateway: el contador es por instancia.

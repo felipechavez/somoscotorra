@@ -1,4 +1,4 @@
-# Nexora
+# Cotorra
 
 Aplicación tipo Discord para una comunidad privada: chat de texto, voz y pantalla compartida. Arquitectura y fases en [plan-arquitectura-y-fases.md](plan-arquitectura-y-fases.md).
 

@@ -38,7 +38,7 @@ test("detecta credenciales", () => {
     [j("const apiKey: string", " = 'k9f8d7s6a5';")],
     [j('"JwtSecret"', ': "una-clave-real-123"'), "appsettings.json"],
     [j('var cs = "Host=db;Pass', 'word=abc123;Database=x"')],
-    [j("postgres://nexora:", "abc123@db:5432/x")],
+    [j("postgres://somoscotorra:", "abc123@db:5432/x")],
     [j("DB_PASSWORD", "=superclave99"), ".env.example"],
     [j("  LIVEKIT_API_SECRET", ": superclave99"), "infra/docker-compose.yml"],
     [j("  DB_PASSWORD", ": ${DB_PASSWORD:-superclave99}"), "infra/docker-compose.yml"],
@@ -88,7 +88,7 @@ test("no marca código normal", () => {
 });
 
 test("scan-ignore exige un motivo", () => {
-  const line = j("soporte", "@", "nexora.com");
+  const line = j("soporte", "@", "somoscotorra.com");
   assert.deepEqual(scanLine(`${line} // scan-ignore: correo público`), []);
   assert.notDeepEqual(scanLine(`${line} // scan-ignore:`), []);
 });

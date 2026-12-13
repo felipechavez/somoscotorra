@@ -30,7 +30,7 @@ Fuentes: `--font-sans` es Bricolage Grotesque (variable, 400/600/800) y `--font-
 
 ### RF-02 Barra de servidores (rail)
 
-- El logo rombo con «n» y la etiqueta mono «NEXORA» sustituyen a la «N» y son el enlace «Inicio» (mismo `aria-label`).
+- El logo rombo con «n» y la etiqueta mono «COTORRA» sustituyen a la «N» y son el enlace «Inicio» (mismo `aria-label`).
 - Ancho del rail: 76 px. Hoy `src/styles.css:83` define `.app { grid-template-columns: 4.5rem 1fr }`; pasa a 76 px (el mockup usa `grid-template-columns: 76px 272px minmax(0,1fr) auto` para rail, barra lateral, chat y cajón).
 - Los servidores miden 48 px: círculo cuando está inactivo y cuadrado redondeado lima con texto oscuro cuando está activo, con transición de radio. La insignia de menciones sigue igual (`server-mention-badge`).
 - El «+» tiene borde discontinuo y conserva el `aria-label` «Crear servidor».

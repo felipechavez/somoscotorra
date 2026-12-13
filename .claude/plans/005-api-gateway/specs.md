@@ -2,22 +2,22 @@
 
 Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.md](tasks.md)
 
-Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables. Donde aplica se usa la forma Dado/Cuando/Entonces. Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus pruebas a `api/tests/Nexora.Gateway.Tests/` y las de la API a `api/src/Nexora.Api/`, salvo que se indique otra cosa. «Backend falso» es el destino de prueba en Kestrel descrito en [plan.md](plan.md) (incremento 1). Las IP de las pruebas y de la documentación son de documentación (`203.0.113.0/24`, `198.51.100.0/24`) o de la red de Docker del compose.
+Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables. Donde aplica se usa la forma Dado/Cuando/Entonces. Las rutas del gateway son relativas a `api/src/SomosCotorra.Gateway/`, las de sus pruebas a `api/tests/SomosCotorra.Gateway.Tests/` y las de la API a `api/src/SomosCotorra.Api/`, salvo que se indique otra cosa. «Backend falso» es el destino de prueba en Kestrel descrito en [plan.md](plan.md) (incremento 1). Las IP de las pruebas y de la documentación son de documentación (`203.0.113.0/24`, `198.51.100.0/24`) o de la red de Docker del compose.
 
 ## Requisitos funcionales
 
 ### RF-01 Proyecto y solución
 
-- Proyecto web `Nexora.Gateway` (`Microsoft.NET.Sdk.Web`, `net10.0`, `Nullable` y `ImplicitUsings` activados, `TreatWarningsAsErrors=true`, como `Nexora.Api.csproj`) con `Yarp.ReverseProxy` 2.3.0 (o la última estable MIT comprobada en T-01).
-- Proyecto de pruebas `Nexora.Gateway.Tests` con TUnit y referencia al gateway.
-- Ambos en `api/Nexora.slnx`, en las carpetas `/src/` y `/tests/`.
+- Proyecto web `SomosCotorra.Gateway` (`Microsoft.NET.Sdk.Web`, `net10.0`, `Nullable` y `ImplicitUsings` activados, `TreatWarningsAsErrors=true`, como `SomosCotorra.Api.csproj`) con `Yarp.ReverseProxy` 2.3.0 (o la última estable MIT comprobada en T-01).
+- Proyecto de pruebas `SomosCotorra.Gateway.Tests` con TUnit y referencia al gateway.
+- Ambos en `api/SomosCotorra.slnx`, en las carpetas `/src/` y `/tests/`.
 - `public partial class Program;` al final de `Program.cs`, para `WebApplicationFactory<Program>`. El proyecto de pruebas del gateway solo referencia al gateway, así que no choca con el `Program` de la API.
 
 **Criterios de aceptación**
 
-- `dotnet build api/Nexora.slnx` compila sin avisos.
-- `dotnet test api/Nexora.slnx` ejecuta las pruebas de la API y las del gateway.
-- `dotnet list api/src/Nexora.Gateway package --vulnerable` no informa de vulnerabilidades.
+- `dotnet build api/SomosCotorra.slnx` compila sin avisos.
+- `dotnet test api/SomosCotorra.slnx` ejecuta las pruebas de la API y las del gateway.
+- `dotnet list api/src/SomosCotorra.Gateway package --vulnerable` no informa de vulnerabilidades.
 
 ### RF-02 Enrutado de REST y `/health`
 
@@ -29,7 +29,7 @@ Rutas de YARP hacia un único clúster `api`:
 | `/hubs/{**catch-all}` | API (RF-03) |
 | `/health` | API |
 
-El gateway reenvía método, ruta, query, cuerpo y cabeceras de extremo a extremo, y devuelve sin cambios el código, las cabeceras (incluida `Set-Cookie` de `nexora_refresh`) y el cuerpo de la respuesta. La dirección del destino sale de configuración (`ReverseProxy:Clusters:api:Destinations:primary:Address`).
+El gateway reenvía método, ruta, query, cuerpo y cabeceras de extremo a extremo, y devuelve sin cambios el código, las cabeceras (incluida `Set-Cookie` de `somoscotorra_refresh`) y el cuerpo de la respuesta. La dirección del destino sale de configuración (`ReverseProxy:Clusters:api:Destinations:primary:Address`).
 
 **Criterios de aceptación**
 
@@ -163,7 +163,7 @@ El gateway reenvía método, ruta, query, cuerpo y cabeceras de extremo a extrem
 
 - `docker build -f api/gateway.Dockerfile api` termina bien.
 - El contenedor corre como usuario no root (`docker run --rm --entrypoint id <imagen>` no devuelve `uid=0`).
-- La imagen no contiene `Nexora.Api.dll`.
+- La imagen no contiene `SomosCotorra.Api.dll`.
 
 ### RF-13 Compose local
 
@@ -202,7 +202,7 @@ El gateway reenvía método, ruta, query, cuerpo y cabeceras de extremo a extrem
 
 ### RF-16 CI
 
-- El job `api` no cambia de comandos: `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx --no-build` (`.github/workflows/ci.yml:36-39`) ya incluyen los proyectos nuevos.
+- El job `api` no cambia de comandos: `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx --no-build` (`.github/workflows/ci.yml:36-39`) ya incluyen los proyectos nuevos.
 - El job `imagenes` añade `docker build -f api/gateway.Dockerfile api`.
 
 **Criterios de aceptación**
@@ -233,7 +233,7 @@ Todo el código nuevo del gateway lleva pruebas de las seis categorías (`.claud
 **Criterios de aceptación**
 
 - [tasks.md](tasks.md) incluye una matriz de categorías por requisito y cada fila apunta a pruebas existentes.
-- `dotnet test api/Nexora.slnx --treenode-filter "/*/*/<Clase>/*"` ejecuta cada clase del gateway por separado.
+- `dotnet test api/SomosCotorra.slnx --treenode-filter "/*/*/<Clase>/*"` ejecuta cada clase del gateway por separado.
 - La suite del gateway pasa tres veces seguidas sin cambios entre ejecuciones.
 - Sin `Skip`, `Retry` ni analizadores suprimidos.
 
@@ -241,15 +241,15 @@ Todo el código nuevo del gateway lleva pruebas de las seis categorías (`.claud
 
 **Criterios de aceptación**
 
-- `git diff` no toca `api/src/Nexora.Api` ni `api/tests/Nexora.Api.Tests`.
-- `dotnet test api/Nexora.slnx` mantiene en verde todas las pruebas de la API.
+- `git diff` no toca `api/src/SomosCotorra.Api` ni `api/tests/SomosCotorra.Api.Tests`.
+- `dotnet test api/SomosCotorra.slnx` mantiene en verde todas las pruebas de la API.
 - Las e2e de `web/` pasan a través del gateway (con `RATE_LIMITING_ENABLED=false` y `AUTH_COOKIE_SECURE=false`, como hoy).
 
 ### RNF-03 Dependencias mínimas y libres
 
 **Criterios de aceptación**
 
-- El gateway solo añade `Yarp.ReverseProxy` y los dos paquetes de OpenTelemetry que ya usa la API; las pruebas, los mismos paquetes que `Nexora.Api.Tests` menos Testcontainers. Todas con licencia libre (MIT o Apache 2.0) y versión fija.
+- El gateway solo añade `Yarp.ReverseProxy` y los dos paquetes de OpenTelemetry que ya usa la API; las pruebas, los mismos paquetes que `SomosCotorra.Api.Tests` menos Testcontainers. Todas con licencia libre (MIT o Apache 2.0) y versión fija.
 - Ninguna dependencia nueva en `web/`, `desktop/` ni `infra/` (salvo la imagen del gateway, que reutiliza las de .NET).
 
 ### RNF-04 Seguridad y privacidad
@@ -272,5 +272,5 @@ Todo el código nuevo del gateway lleva pruebas de las seis categorías (`.claud
 
 **Criterios de aceptación**
 
-- Ningún cambio en `api/src/Nexora.Api` (el plan 003 lo reorganiza).
+- Ningún cambio en `api/src/SomosCotorra.Api` (el plan 003 lo reorganiza).
 - Las pruebas del gateway siguen las convenciones de TUnit del plan 004 y no cambian el `global.json`.

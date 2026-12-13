@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.md](tasks.md)
 
-Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables. Donde aplica se usa la forma Dado/Cuando/Entonces. Las rutas de la API son relativas a `api/src/Nexora.Api/` y las de la web, a `web/`, salvo que se indique otra cosa. Todos los endpoints nuevos exigen autenticación (JWT) salvo que se indique lo contrario. Los errores usan ProblemDetails, como el resto de la API.
+Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables. Donde aplica se usa la forma Dado/Cuando/Entonces. Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web, a `web/`, salvo que se indique otra cosa. Todos los endpoints nuevos exigen autenticación (JWT) salvo que se indique lo contrario. Los errores usan ProblemDetails, como el resto de la API.
 
 ## Requisitos funcionales
 
@@ -82,7 +82,7 @@ Asigna `Email = UserName` y guarda con `users.UpdateAsync` (que actualiza tambi�
 
 ### RF-05 Cambiar la contraseña
 
-`POST /api/auth/password` con `{currentPassword, newPassword}`. Ruta bajo `/api/auth` porque la cookie `nexora_refresh` usa `Path=/api/auth`; va en un grupo nuevo **autenticado** (el grupo actual es `AllowAnonymous`, `AuthEndpoints.cs:32`).
+`POST /api/auth/password` con `{currentPassword, newPassword}`. Ruta bajo `/api/auth` porque la cookie `somoscotorra_refresh` usa `Path=/api/auth`; va en un grupo nuevo **autenticado** (el grupo actual es `AllowAnonymous`, `AuthEndpoints.cs:32`).
 
 | Caso | Respuesta |
 |---|---|
@@ -95,7 +95,7 @@ Efectos, en este orden:
 
 1. Verifica la contraseña actual con el helper de la regla común de RF-04 (bloqueo, `CheckPasswordAsync`, `AccessFailedAsync` o `ResetAccessFailedCountAsync`). `ChangePasswordAsync` **por sí solo no cuenta fallos**, así que no puede ser la verificación.
 2. Solo después llama a `ChangePasswordAsync`, que comprueba otra vez la actual, valida la nueva contra la política y rota el `SecurityStamp`.
-3. Localiza la familia de la sesión actual por el hash de la cookie `nexora_refresh` (`FindActiveFamilyAsync`) y **revoca todas las demás**.
+3. Localiza la familia de la sesión actual por el hash de la cookie `somoscotorra_refresh` (`FindActiveFamilyAsync`) y **revoca todas las demás**.
 4. **Sin cookie o sin familia activa** (cookie ausente, caducada o ya revocada): revoca todas las familias y crea una nueva con su cookie (`IssueRefreshTokenAsync` y cookie nueva), de modo que la petición nunca deja la cuenta sin sesión ni conserva familias que no pudo identificar.
 5. Desconecta las conexiones de SignalR (RNF-01) y devuelve `BuildResponse` con un access token nuevo (lleva el `sst` nuevo).
 
@@ -104,7 +104,7 @@ Efectos, en este orden:
 - Dado un cambio correcto, entonces el login con la contraseña antigua falla y con la nueva funciona.
 - Dadas dos sesiones, cuando una cambia la contraseña, entonces el refresh de la otra falla y su JWT anterior da 401; la sesión que cambió sigue válida con el access token de la respuesta y conserva su cookie.
 - Dado un JWT emitido antes del cambio, entonces la petición siguiente con él da 401.
-- Dada una petición sin cookie `nexora_refresh`, entonces el cambio funciona, todas las familias anteriores quedan revocadas y la respuesta trae una cookie nueva cuyo refresh funciona.
+- Dada una petición sin cookie `somoscotorra_refresh`, entonces el cambio funciona, todas las familias anteriores quedan revocadas y la respuesta trae una cookie nueva cuyo refresh funciona.
 - Dados 5 intentos con la contraseña actual errónea, entonces la cuenta queda bloqueada; dados 5 intentos con la actual correcta y una nueva que incumple la política, entonces la cuenta **no** se bloquea.
 
 ### RF-06 Cerrar todas las sesiones
@@ -329,7 +329,7 @@ Ambos con la política de límite `account` (RNF-03).
 
 **Criterios de aceptación**
 
-- Una prueba captura los logs con `CaptureLoggerProvider` (`api/tests/Nexora.Api.Tests/Support/ApiFactory.cs:198-213`) durante cambio de correo, de contraseña y borrado de cuenta, y comprueba que no contienen el correo (ni el antiguo ni el nuevo) ni las contraseñas usadas.
+- Una prueba captura los logs con `CaptureLoggerProvider` (`api/tests/SomosCotorra.Api.Tests/Support/ApiFactory.cs:198-213`) durante cambio de correo, de contraseña y borrado de cuenta, y comprueba que no contienen el correo (ni el antiguo ni el nuevo) ni las contraseñas usadas.
 - `node .githooks/scan-leaks.mjs --all` limpio.
 
 ### RNF-03 Límites de uso
@@ -382,7 +382,7 @@ Se conservan sin cambios los selectores existentes. Los que condicionan este cam
 - Sin paquetes NuGet ni npm nuevos. La redimensión usa `canvas`.
 - La CSP (`infra/Caddyfile:75`: `img-src 'self' https://{$S3_DOMAIN}`, sin `blob:` ni `data:`) y `infra/` no cambian; `desktop/` solo cambia en su README.
 - La política `account` y el claim `sst` se documentan en el README (T-32).
-- `dotnet build api/Nexora.slnx`, `dotnet test api/Nexora.slnx` (con Docker), y desde `web/` `npm run build`, `npm run lint` y `npm test` en verde.
+- `dotnet build api/SomosCotorra.slnx`, `dotnet test api/SomosCotorra.slnx` (con Docker), y desde `web/` `npm run build`, `npm run lint` y `npm test` en verde.
 - `node .githooks/scan-leaks.mjs --all` limpio.
 
 **Criterios de aceptación**

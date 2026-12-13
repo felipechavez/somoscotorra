@@ -14,7 +14,7 @@ Después, sobre el orden propuesto, confirmó:
 
 > «Te parece bien ese orden, con el incremento 1 en xUnit y migrando después => si y como un plan SDD propio»
 
-Hoy, `api/tests/Nexora.Api.Tests` es el único proyecto de pruebas .NET de la solución (`api/Nexora.slnx:5-7`). Usa xUnit 2.9.3 sobre VSTest (`Nexora.Api.Tests.csproj:12-23`). Casi todas las pruebas son de integración:
+Hoy, `api/tests/SomosCotorra.Api.Tests` es el único proyecto de pruebas .NET de la solución (`api/SomosCotorra.slnx:5-7`). Usa xUnit 2.9.3 sobre VSTest (`SomosCotorra.Api.Tests.csproj:12-23`). Casi todas las pruebas son de integración:
 
 - `ApiFactory` es un `WebApplicationFactory<Program>` (`Support/ApiFactory.cs:33`) que corre contra PostgreSQL, Redis y MinIO reales, levantados con Testcontainers y compartidos por todo el proceso (`Support/SharedPostgres.cs:9-17`, `Support/SharedServices.cs:11-44`).
 - LiveKit es un doble (`Support/FakeLiveKitRooms.cs`), salvo en `LiveKitRealTests`.
@@ -35,12 +35,12 @@ El plan 003 (vertical slices) tiene un incremento 1 que añade en xUnit `Endpoin
 
 ## Objetivo
 
-Migrar a TUnit todas las pruebas de `api/tests/Nexora.Api.Tests` con estas condiciones:
+Migrar a TUnit todas las pruebas de `api/tests/SomosCotorra.Api.Tests` con estas condiciones:
 
 - se ejecutan **los mismos casos** que antes, sin perder ninguno, y todos en verde;
 - se mantiene el mismo aislamiento entre pruebas;
 - `api/src` no cambia;
-- se mantiene el comando `dotnet test api/Nexora.slnx` en local y en CI.
+- se mantiene el comando `dotnet test api/SomosCotorra.slnx` en local y en CI.
 
 Más tarde, el usuario pidió fijar una regla general de cobertura mínima de las pruebas y anotarla en este plan:
 
@@ -64,12 +64,12 @@ A continuación dio seis categorías: camino exitoso, validaciones y reglas de n
 
 ## Decisiones del usuario
 
-1. **Alcance:** todas las pruebas de `api/tests/Nexora.Api.Tests`, incluidas las de integración y las que añada el incremento 1 del plan 003 (`EndpointMapTests.cs`, `ValidationContractTests.cs` y el soporte que añada). Vitest y Rust quedan fuera.
+1. **Alcance:** todas las pruebas de `api/tests/SomosCotorra.Api.Tests`, incluidas las de integración y las que añada el incremento 1 del plan 003 (`EndpointMapTests.cs`, `ValidationContractTests.cs` y el soporte que añada). Vitest y Rust quedan fuera.
 2. **Orden:** primero el incremento 1 del plan 003, en xUnit. Después, este plan. Al final, los incrementos 2 y siguientes del plan 003, ya con TUnit.
 3. **Plan SDD propio** (este).
 4. **Sin tocar el código de producción** de `api/src`.
 5. **Criterio central:** tras la migración se ejecutan los mismos casos que antes, con las teorías expandidas en casos, sin perder ninguno y todos en verde. Se demuestra con el recuento de antes y de después y con una lista de nombres comparable.
-6. Cada incremento termina con `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx` en verde, con Docker en marcha, y con la revisión del `supervisor`.
+6. Cada incremento termina con `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx` en verde, con Docker en marcha, y con la revisión del `supervisor`.
 7. La licencia de TUnit debe ser libre. No se añaden más dependencias de las necesarias. La cobertura solo se sustituye si alguien la usa (nadie la usa; ver plan.md).
 8. **Regla general de cobertura mínima** (RF-09): seis categorías de casos para todo código nuevo o modificado de la API, que se anotan en este plan. El alcance (solo código nuevo, no las pruebas antiguas convertidas) y la verificación de la categoría 6 sin librerías de mocks son decisiones por defecto de este plan, coherentes con el criterio de «mismos casos» y con AGENTS.md.
 

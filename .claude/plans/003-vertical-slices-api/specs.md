@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.md](tasks.md)
 
-Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables, en forma Dado/Cuando/Entonces donde aplica. Las rutas son relativas a `api/src/Nexora.Api/`, y las de pruebas, a `api/tests/Nexora.Api.Tests/`, salvo que se indique otra cosa. «Igual que hoy» significa igual que el código en el commit `9d5cc03`, del que parte este plan.
+Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables, en forma Dado/Cuando/Entonces donde aplica. Las rutas son relativas a `api/src/SomosCotorra.Api/`, y las de pruebas, a `api/tests/SomosCotorra.Api.Tests/`, salvo que se indique otra cosa. «Igual que hoy» significa igual que el código en el commit `9d5cc03`, del que parte este plan.
 
 ## Requisitos funcionales
 
@@ -11,7 +11,7 @@ Cada requisito tiene un identificador, una descripción y criterios de aceptaci�
 - Cada uno de los 49 endpoints HTTP (lista en RF-05) vive en su propio archivo `<Área>/<CasoDeUso>.cs`, dentro de la carpeta del área existente.
 - Cada archivo declara una clase estática pública con el nombre del caso de uso y estos tipos anidados públicos:
   - `Command` o `Query`: un `sealed record` que implementa `IRequest<IResult>`.
-  - `Validator`: hereda de `NexoraValidator<Command>`. Solo existe si el caso de uso valida la forma.
+  - `Validator`: hereda de `SomosCotorraValidator<Command>`. Solo existe si el caso de uso valida la forma.
   - `Handler`: implementa `IRequestHandler<Command, IResult>`.
   - `Map(...)`: registra la ruta sobre el grupo o la aplicación que recibe y devuelve el `RouteHandlerBuilder`. Su delegado solo construye el comando y devuelve `sender.Send(command, ct)`.
 - `XxxEndpoints.Map(IEndpointRouteBuilder app)` se conserva en cada área como compositor: crea los grupos con la misma ruta base, `RequireAuthorization`, `AllowAnonymous` y `RequireRateLimiting` que hoy, y llama al `Map` de cada slice. Las líneas `Program.cs:291-303` no cambian.
@@ -25,7 +25,7 @@ Cada requisito tiene un identificador, una descripción y criterios de aceptaci�
 
 ### RF-02 Registro de MediatR, FluentValidation y el behavior
 
-- `Nexora.Api.csproj` añade exactamente `MediatR` 12.5.x, `FluentValidation` 12.x y `FluentValidation.DependencyInjectionExtensions` 12.x (versiones fijas, sin rangos).
+- `SomosCotorra.Api.csproj` añade exactamente `MediatR` 12.5.x, `FluentValidation` 12.x y `FluentValidation.DependencyInjectionExtensions` 12.x (versiones fijas, sin rangos).
 - `Program.cs` registra:
   - `AddMediatR` con el ensamblado de la API y el `ValidationBehavior<,>` como behavior abierto.
   - `AddValidatorsFromAssemblyContaining<Program>(includeInternalTypes: true)`.
@@ -34,7 +34,7 @@ Cada requisito tiene un identificador, una descripción y criterios de aceptaci�
 
 **Criterios de aceptación**
 
-- `dotnet build api/Nexora.slnx` sin advertencias (`TreatWarningsAsErrors`), incluidas las de auditoría de NuGet.
+- `dotnet build api/SomosCotorra.slnx` sin advertencias (`TreatWarningsAsErrors`), incluidas las de auditoría de NuGet.
 - Una prueba de arquitectura resuelve `IValidator<T>` desde el contenedor para cada `AbstractValidator<T>` del ensamblado y comprueba que ninguno quedó sin registrar.
 - Una prueba de arquitectura comprueba que cada tipo del ensamblado que implementa `MediatR.IBaseRequest` implementa `IRequest<IResult>` y tiene exactamente un handler registrado.
 - Una prueba de arquitectura comprueba que todo comando que implementa `IValidateAfterAccess` tiene al menos un `IValidator<T>` registrado.
@@ -274,11 +274,11 @@ Rutas, métodos, restricciones de ruta, códigos, cabeceras (`Location` de los 2
 
 ### RNF-02 Dependencias y licencias
 
-Solo `MediatR` 12.5.x (Apache-2.0), `FluentValidation` 12.x y `FluentValidation.DependencyInjectionExtensions` 12.x (Apache-2.0), con versión fija. No hay `Directory.Packages.props`: las versiones van en `Nexora.Api.csproj`. El proyecto de pruebas no añade paquetes, porque recibe los tipos de forma transitiva por la referencia de proyecto.
+Solo `MediatR` 12.5.x (Apache-2.0), `FluentValidation` 12.x y `FluentValidation.DependencyInjectionExtensions` 12.x (Apache-2.0), con versión fija. No hay `Directory.Packages.props`: las versiones van en `SomosCotorra.Api.csproj`. El proyecto de pruebas no añade paquetes, porque recibe los tipos de forma transitiva por la referencia de proyecto.
 
 **Criterios de aceptación**
 
-- `git diff` de los `.csproj` muestra solo esas tres líneas en `Nexora.Api.csproj`.
+- `git diff` de los `.csproj` muestra solo esas tres líneas en `SomosCotorra.Api.csproj`.
 - La licencia de cada versión elegida se comprueba en nuget.org al implementar (`licenseExpression` = `Apache-2.0`).
 
 ### RNF-03 Transacciones, carreras y eventos
@@ -301,7 +301,7 @@ Cada handler conserva literalmente las transacciones, los `ExecuteUpdateAsync` y
 
 ### RNF-05 Privacidad y logs
 
-- No hay behavior de log. Los mensajes y las categorías de log existentes no cambian: `ILogger<TokenService>` en el login, `ILogger<VoiceState>` en el token de voz, y las categorías literales `"Nexora.Api.Account.AccountEndpoints"` y `"Nexora.Api.Account.AvatarEndpoints"`.
+- No hay behavior de log. Los mensajes y las categorías de log existentes no cambian: `ILogger<TokenService>` en el login, `ILogger<VoiceState>` en el token de voz, y las categorías literales `"SomosCotorra.Api.Account.AccountEndpoints"` y `"SomosCotorra.Api.Account.AvatarEndpoints"`.
 - `ValidationBehavior` y `RequestValidation` no registran nada ni exponen `AttemptedValue`, porque los comandos llevan contraseñas.
 
 **Criterios de aceptación**

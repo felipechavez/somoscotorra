@@ -2,15 +2,15 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: plan aprobado por el usuario con las decisiones por defecto; incremento 1 (T-01 a T-03) implementado y aprobado por el `supervisor`; incremento 2 (T-04 y T-05) implementado y aprobado por el `supervisor`; incremento 3 (T-06 y T-07) implementado y aprobado por el `supervisor`; incremento 4 (T-08 y T-09) implementado y aprobado por el `supervisor`; incremento 5 (T-10 a T-13) implementado y aprobado por el `supervisor`; incremento 6 (T-14 a T-16, documentación y verificación final) implementado, pendiente de su revisión. Notas: `Yarp.ReverseProxy` 2.3.0 sigue siendo la última estable (MIT, 2026-12-12), sin vulnerabilidades; `UseKestrel(0)` de `WebApplicationFactory` sirvió (hace falta el puerto 0, el por defecto es 5000); la validación del destino va tras `Build()` y antes de YARP. Requisito previo: a 2026-12-12 el T-19 del plan 004 sigue abierto (lo sabe el usuario; `tasks.md` del plan 004, líneas 5 y 186), sin conflicto en `api/Nexora.slnx`, y no hay un incremento del plan 003 a medias. Rutas del gateway relativas a `api/src/Nexora.Gateway/` y de sus pruebas a `api/tests/Nexora.Gateway.Tests/`, salvo que se indique otra cosa. Verificación común **al cerrar cada incremento**, con Docker en marcha: `dotnet build api/Nexora.slnx` sin avisos y `dotnet test api/Nexora.slnx` en verde, sin cambios en `api/src/Nexora.Api` ni en `api/tests/Nexora.Api.Tests` (RNF-02). Toda prueba sigue RNF-01 (seis categorías, TUnit, `[NotInParallel(nameof(<Clase>))]`, sin `Skip` ni `Retry`) y usa datos ficticios. Los mensajes de commit siguen Conventional Commits, no llevan atribución a IA y los ejecuta el usuario.
+Estado: plan aprobado por el usuario con las decisiones por defecto; incremento 1 (T-01 a T-03) implementado y aprobado por el `supervisor`; incremento 2 (T-04 y T-05) implementado y aprobado por el `supervisor`; incremento 3 (T-06 y T-07) implementado y aprobado por el `supervisor`; incremento 4 (T-08 y T-09) implementado y aprobado por el `supervisor`; incremento 5 (T-10 a T-13) implementado y aprobado por el `supervisor`; incremento 6 (T-14 a T-16, documentación y verificación final) implementado, pendiente de su revisión. Notas: `Yarp.ReverseProxy` 2.3.0 sigue siendo la última estable (MIT, 2026-12-12), sin vulnerabilidades; `UseKestrel(0)` de `WebApplicationFactory` sirvió (hace falta el puerto 0, el por defecto es 5000); la validación del destino va tras `Build()` y antes de YARP. Requisito previo: a 2026-12-12 el T-19 del plan 004 sigue abierto (lo sabe el usuario; `tasks.md` del plan 004, líneas 5 y 186), sin conflicto en `api/SomosCotorra.slnx`, y no hay un incremento del plan 003 a medias. Rutas del gateway relativas a `api/src/SomosCotorra.Gateway/` y de sus pruebas a `api/tests/SomosCotorra.Gateway.Tests/`, salvo que se indique otra cosa. Verificación común **al cerrar cada incremento**, con Docker en marcha: `dotnet build api/SomosCotorra.slnx` sin avisos y `dotnet test api/SomosCotorra.slnx` en verde, sin cambios en `api/src/SomosCotorra.Api` ni en `api/tests/SomosCotorra.Api.Tests` (RNF-02). Toda prueba sigue RNF-01 (seis categorías, TUnit, `[NotInParallel(nameof(<Clase>))]`, sin `Skip` ni `Retry`) y usa datos ficticios. Los mensajes de commit siguen Conventional Commits, no llevan atribución a IA y los ejecuta el usuario.
 
 ## 1. Proyecto, enrutado y salud
 
 - [x] **T-01** Comprobar versiones y crear los dos proyectos vacíos.
   - Requisitos: RF-01, RNF-03.
-  - Archivos: `Nexora.Gateway.csproj`, `Program.cs` mínimo, `Nexora.Gateway.Tests.csproj`, `api/Nexora.slnx`.
+  - Archivos: `SomosCotorra.Gateway.csproj`, `Program.cs` mínimo, `SomosCotorra.Gateway.Tests.csproj`, `api/SomosCotorra.slnx`.
   - Dependencias: requisito previo del estado.
-  - Hecho cuando: se han vuelto a comprobar en nuget.org la versión y la licencia de `Yarp.ReverseProxy` (2.3.0 o una estable posterior con MIT; si hay una posterior, se anota aquí), de TUnit 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16; `dotnet list api/src/Nexora.Gateway package --vulnerable` no informa de nada; `dotnet build api/Nexora.slnx` compila sin avisos; `dotnet test api/Nexora.slnx` sigue en verde con las pruebas de la API.
+  - Hecho cuando: se han vuelto a comprobar en nuget.org la versión y la licencia de `Yarp.ReverseProxy` (2.3.0 o una estable posterior con MIT; si hay una posterior, se anota aquí), de TUnit 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16; `dotnet list api/src/SomosCotorra.Gateway package --vulnerable` no informa de nada; `dotnet build api/SomosCotorra.slnx` compila sin avisos; `dotnet test api/SomosCotorra.slnx` sigue en verde con las pruebas de la API.
 - [x] **T-02** Soporte de pruebas: backend falso, fábrica con Kestrel real, puertos libres, log de prueba y límite de paralelismo.
   - Requisitos: RNF-01, RF-03 (preparación).
   - Archivos: `Support/FakeBackend.cs`, `Support/GatewayFactory.cs`, `Support/Ports.cs`, `Support/TestLogger.cs`, `Support/TestExecution.cs`.
@@ -57,7 +57,7 @@ Estado: plan aprobado por el usuario con las decisiones por defecto; incremento 
   - Hecho cuando: antes de activar el filtro, la prueba falla (demuestra que YARP registra la URL con `access_token`); con el filtro y la configuración en `Trace`, ninguna línea capturada contiene el token ficticio, el valor de `Authorization` ni `access_token=` tras una conexión al hub, una petición autenticada y otra contra un destino caído; una prueba unitaria de `LogPrivacy.Apply` comprueba que sustituye reglas específicas de proveedor.
 - [x] **T-09** Métricas Prometheus por el puerto interno.
   - Requisitos: RF-10, RF-11 (opciones de métricas), RNF-03.
-  - Archivos: `Nexora.Gateway.csproj` (paquetes de OpenTelemetry), `GatewayOptions.cs` (`MetricsOptions`), `Program.cs`, `MetricsTests.cs`.
+  - Archivos: `SomosCotorra.Gateway.csproj` (paquetes de OpenTelemetry), `GatewayOptions.cs` (`MetricsOptions`), `Program.cs`, `MetricsTests.cs`.
   - Dependencias: T-07.
   - Hecho cuando: pasan los cinco criterios de RF-10 (desactivado 404; puerto interno 200 con `http_route="/api/{**catch-all}"`; puerto público 404 sin reenviar; arranque fallido con puerto público; sin `203.0.113.` en la salida). **Revisión del `supervisor` del incremento 4.**
 
@@ -67,7 +67,7 @@ Estado: plan aprobado por el usuario con las decisiones por defecto; incremento 
   - Requisitos: RF-12.
   - Archivos: `api/gateway.Dockerfile`.
   - Dependencias: T-09.
-  - Hecho cuando: `docker build -f api/gateway.Dockerfile api` termina bien; `id` en el contenedor no es `uid=0`; la imagen no contiene `Nexora.Api.dll`; `docker build -f api/Dockerfile api` sigue funcionando.
+  - Hecho cuando: `docker build -f api/gateway.Dockerfile api` termina bien; `id` en el contenedor no es `uid=0`; la imagen no contiene `SomosCotorra.Api.dll`; `docker build -f api/Dockerfile api` sigue funcionando.
 - [x] **T-11** Compose local y comentario de Vite.
   - Requisitos: RF-13, RF-15, RNF-02.
   - Archivos: `infra/docker-compose.yml`, `web/.env.example`.
@@ -100,7 +100,7 @@ Estado: plan aprobado por el usuario con las decisiones por defecto; incremento 
   - Requisitos: RNF-01, RNF-02, RNF-06, RF-17.
   - Archivos: ninguno (solo esta casilla y la línea de estado).
   - Dependencias: T-15.
-  - Hecho cuando: `dotnet test api/Nexora.slnx` pasa tres veces seguidas; `node .githooks/scan-leaks.mjs --all` y `node --test .githooks/tests/hooks.test.mjs` en verde; `git diff --stat` no toca `api/src/Nexora.Api` ni `api/tests/Nexora.Api.Tests`; la matriz de categorías está completa. **Revisión del `supervisor` del incremento 6.**
+  - Hecho cuando: `dotnet test api/SomosCotorra.slnx` pasa tres veces seguidas; `node .githooks/scan-leaks.mjs --all` y `node --test .githooks/tests/hooks.test.mjs` en verde; `git diff --stat` no toca `api/src/SomosCotorra.Api` ni `api/tests/SomosCotorra.Api.Tests`; la matriz de categorías está completa. **Revisión del `supervisor` del incremento 6.**
 
 ## Matriz de categorías de pruebas (RNF-01)
 

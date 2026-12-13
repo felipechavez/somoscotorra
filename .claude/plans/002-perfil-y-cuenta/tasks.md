@@ -2,13 +2,13 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Rutas de la API relativas a `api/src/Nexora.Api/`, las de pruebas de la API a `api/tests/Nexora.Api.Tests/` y las de la web a `web/`, salvo que se indique otra cosa. Estado: los incrementos 1 (API de cuenta), 2 (API del avatar) y 3 (configuración de usuario en la web) están hechos y revisados, el incremento 4 (avatar en todos los sitios, T-26 a T-30) está hecho y revisado; el incremento 5 (e2e y documentación, T-31 a T-34) está hecho y revisado: los cinco incrementos están hechos y revisados. Nota: la e2e completa pasó 74/74 sin carga; `miembros.spec.ts:5` y `sesion.spec.ts:44` son intermitentes bajo carga y anteriores a este trabajo (recargan sin esperar la respuesta del PATCH). Verificación común: en la API, `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx` (con Docker); en la web, `npm run build`, `npm run lint`, `npm test` y la e2e relacionada. Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA; los ejecuta el usuario.
+Rutas de la API relativas a `api/src/SomosCotorra.Api/`, las de pruebas de la API a `api/tests/SomosCotorra.Api.Tests/` y las de la web a `web/`, salvo que se indique otra cosa. Estado: los incrementos 1 (API de cuenta), 2 (API del avatar) y 3 (configuración de usuario en la web) están hechos y revisados, el incremento 4 (avatar en todos los sitios, T-26 a T-30) está hecho y revisado; el incremento 5 (e2e y documentación, T-31 a T-34) está hecho y revisado: los cinco incrementos están hechos y revisados. Nota: la e2e completa pasó 74/74 sin carga; `miembros.spec.ts:5` y `sesion.spec.ts:44` son intermitentes bajo carga y anteriores a este trabajo (recargan sin esperar la respuesta del PATCH). Verificación común: en la API, `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx` (con Docker); en la web, `npm run build`, `npm run lint`, `npm test` y la e2e relacionada. Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA; los ejecuta el usuario.
 
 ## 1. API de cuenta
 
 - [x] **T-01** Modelo y migración `UserProfile`. Nota: el manifiesto de herramientas quedó en `dotnet-tools.json` en la raíz del repositorio porque `dotnet new tool-manifest` lo crea ahí.
   - Requisitos: RF-01.
-  - Archivos: `Auth/User.cs`, `Data/NexoraDbContext.cs`, `Data/Migrations/*_UserProfile*.cs` y `NexoraDbContextModelSnapshot.cs`.
+  - Archivos: `Auth/User.cs`, `Data/SomosCotorraDbContext.cs`, `Data/Migrations/*_UserProfile*.cs` y `SomosCotorraDbContextModelSnapshot.cs`.
   - Dependencias: `dotnet-ef` **no está instalado** (ni local ni global): instalarlo antes (ver Riesgos de [plan.md](plan.md)); la instalación la aprueba o la hace el usuario.
   - Hecho cuando: la migración solo añade `DeletedAt`, `AvatarId` y `AvatarContentType` (máx. 16), todas nulas, y el snapshot está actualizado; `dotnet build` verde.
 - [x] **T-02** `TokenService`: claim `sst`, `FindActiveFamilyAsync`, `RevokeAllAsync`, `DeleteAllAsync` y `RotateAsync` que falla con `DeletedAt`.
@@ -18,7 +18,7 @@ Rutas de la API relativas a `api/src/Nexora.Api/`, las de pruebas de la API a `a
   - Hecho cuando: el access token lleva `sst` = `Hash(SecurityStamp)`; los métodos nuevos tienen prueba (familia de la cookie, revocar salvo una, borrar todas) y un refresh de una cuenta borrada falla.
 - [x] **T-03** `SessionValidator` y `OnTokenValidated`; ajuste de los tokens hechos a mano en las pruebas.
   - Requisitos: RNF-01.
-  - Archivos: `Auth/SessionValidator.cs` (nuevo), `Program.cs` (`JwtBearerEvents`), `api/tests/Nexora.Api.Tests/JwtValidationTests.cs` (líneas 21-38), `HubResilienceTests.cs` (línea 108).
+  - Archivos: `Auth/SessionValidator.cs` (nuevo), `Program.cs` (`JwtBearerEvents`), `api/tests/SomosCotorra.Api.Tests/JwtValidationTests.cs` (líneas 21-38), `HubResilienceTests.cs` (línea 108).
   - Dependencias: T-02.
   - Hecho cuando: un token sin `sst` o con stamp viejo da 401, uno de una cuenta borrada da 401 y las pruebas existentes de JWT y del hub siguen verdes.
 - [x] **T-04** Política de límite `account` (10 por 60 s).
@@ -53,9 +53,9 @@ Rutas de la API relativas a `api/src/Nexora.Api/`, las de pruebas de la API a `a
   - Hecho cuando: cumple los CA de RF-07: contraseña verificada con el helper de T-07 (5 fallos bloquean), 409 de Owner con la lista, `serverIds` capturados antes de borrar las membresías y pasados a `PublishUserUpdatedAsync(userId, serverIds)`, anonimización explícita de `Email`, `NormalizedEmail`, `UserName`, `NormalizedUserName`, `PasswordHash` y `PhoneNumber` a null, limpieza de voz, eventos tras el commit y log solo con el ID. Deja un punto de extensión comentado para encolar el avatar (se completa en T-14/T-15).
 - [x] **T-10** Pruebas de la API de cuenta.
   - Requisitos: RF-02 a RF-07, RNF-01 a RNF-03.
-  - Archivos: `api/tests/Nexora.Api.Tests/AccountTests.cs` (nuevo).
+  - Archivos: `api/tests/SomosCotorra.Api.Tests/AccountTests.cs` (nuevo).
   - Dependencias: T-07 a T-09.
-  - Hecho cuando: cubren renombrar y su evento (compañeros sí, extraños no, y un usuario sin servidores lo recibe en sus propias conexiones), correo, contraseña y sesiones, bloqueo tras 5 fallos en correo, contraseña y borrado, cerrar todas las sesiones con el hub cerrado, el borrado completo (los seis campos anonimizados; volver a registrar el correo **con una invitación**, porque `Register` la exige salvo al primer usuario), un token sin `sst`→401, logs sin correo ni contraseñas con `CaptureLoggerProvider` (`Support/ApiFactory.cs:198-213`) y la 11.ª petición `account` → 429 con una `ApiFactory` con `RateLimiting:Enabled=true` (patrón de `AuthTests.cs:260-279`); `dotnet test api/Nexora.slnx` verde.
+  - Hecho cuando: cubren renombrar y su evento (compañeros sí, extraños no, y un usuario sin servidores lo recibe en sus propias conexiones), correo, contraseña y sesiones, bloqueo tras 5 fallos en correo, contraseña y borrado, cerrar todas las sesiones con el hub cerrado, el borrado completo (los seis campos anonimizados; volver a registrar el correo **con una invitación**, porque `Register` la exige salvo al primer usuario), un token sin `sst`→401, logs sin correo ni contraseñas con `CaptureLoggerProvider` (`Support/ApiFactory.cs:198-213`) y la 11.ª petición `account` → 429 con una `ApiFactory` con `RateLimiting:Enabled=true` (patrón de `AuthTests.cs:260-279`); `dotnet test api/SomosCotorra.slnx` verde.
 - [x] **T-11** Revisión del supervisor del incremento 1.
   - Requisitos: RF-01 a RF-07, RNF-01 a RNF-03.
   - Archivos: ninguno (revisión).
@@ -71,7 +71,7 @@ Rutas de la API relativas a `api/src/Nexora.Api/`, las de pruebas de la API a `a
   - Hecho cuando: `PutAsync` escribe y la prueba de almacenamiento existente sigue verde; `MaxSizeBytes` = 512 KB y `DownloadUrlMinutes` = 60.
 - [x] **T-13** `AvatarImages.Detect`.
   - Requisitos: RF-08.
-  - Archivos: `Account/AvatarImages.cs` (nuevo), `api/tests/Nexora.Api.Tests/AvatarImagesTests.cs` (nuevo).
+  - Archivos: `Account/AvatarImages.cs` (nuevo), `api/tests/SomosCotorra.Api.Tests/AvatarImagesTests.cs` (nuevo).
   - Dependencias: ninguna.
   - Hecho cuando: reconoce PNG, JPEG y WebP por bytes mágicos y rechaza GIF, SVG, vacío y cuerpos truncados.
 - [x] **T-14** `PUT` y `DELETE /api/me/avatar`, `GET /api/users/{id}/avatar` y avatar en el borrado de cuenta.
@@ -81,7 +81,7 @@ Rutas de la API relativas a `api/src/Nexora.Api/`, las de pruebas de la API a `a
   - Hecho cuando: cumplen los CA de RF-08 y RF-09 (200/400/413, `DELETE` → 200 `UserResponse`, clave `avatars/{userId:N}/{avatarId:N}`, 404 a extraños, anterior encolada, `UserUpdated`) y el borrado de cuenta encola la clave del avatar vigente.
 - [x] **T-15** Pruebas del avatar.
   - Requisitos: RF-07, RF-08, RF-09.
-  - Archivos: `api/tests/Nexora.Api.Tests/AvatarTests.cs` (nuevo).
+  - Archivos: `api/tests/SomosCotorra.Api.Tests/AvatarTests.cs` (nuevo).
   - Dependencias: T-14.
   - Hecho cuando: cubren los tipos válidos, 400 y 413, URL para dueño y compañeros y 404 para extraños, borrado de la clave anterior por la cola, `UserUpdated`, `DELETE` con 200 y, **al borrar la cuenta de un usuario con avatar, que su clave queda en `ObjectDeletions`** (caso movido desde T-10, donde el avatar aún no existe); `dotnet test` verde.
 - [x] **T-16** Revisión del supervisor del incremento 2.
@@ -189,7 +189,7 @@ Desviaciones aceptadas del incremento 3:
   - Requisitos: RNF-04, RNF-06.
   - Archivos: ninguno.
   - Dependencias: T-31, T-32.
-  - Hecho cuando: pasan `dotnet build` y `dotnet test api/Nexora.slnx`, `npm run build`, `npm run lint`, `npm test`, `npm run test:e2e` (incluidas `sesion`, `flujos` y `capturas`) y `node .githooks/scan-leaks.mjs --all`; `git diff` de `package.json`, `package-lock.json` y `.csproj` vacío.
+  - Hecho cuando: pasan `dotnet build` y `dotnet test api/SomosCotorra.slnx`, `npm run build`, `npm run lint`, `npm test`, `npm run test:e2e` (incluidas `sesion`, `flujos` y `capturas`) y `node .githooks/scan-leaks.mjs --all`; `git diff` de `package.json`, `package-lock.json` y `.csproj` vacío.
 - [x] **T-34** Revisión final del supervisor.
   - Requisitos: todos.
   - Archivos: ninguno (revisión). Propuesta de mensajes de commit en Conventional Commits, sin atribución a IA.

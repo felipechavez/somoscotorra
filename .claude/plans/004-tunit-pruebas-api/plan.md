@@ -2,12 +2,12 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [tasks.md](tasks.md)
 
-Las rutas de pruebas son relativas a `api/tests/Nexora.Api.Tests/` salvo que se indique otra cosa.
+Las rutas de pruebas son relativas a `api/tests/SomosCotorra.Api.Tests/` salvo que se indique otra cosa.
 
 ## Hechos del código que condicionan el diseño
 
-- **Un solo proyecto de pruebas .NET** en la solución (`api/Nexora.slnx:5-7`).
-  - `Nexora.Api.Tests.csproj:4-8`: `net10.0`, `Nullable`, `ImplicitUsings` y `TreatWarningsAsErrors=true`.
+- **Un solo proyecto de pruebas .NET** en la solución (`api/SomosCotorra.slnx:5-7`).
+  - `SomosCotorra.Api.Tests.csproj:4-8`: `net10.0`, `Nullable`, `ImplicitUsings` y `TreatWarningsAsErrors=true`.
   - Paquetes en `:12-19`, en el commit de referencia (ver «Commit de referencia» abajo): `coverlet.collector` 10.1.1, `Microsoft.NET.Test.Sdk` 18.13.0, `xunit` 2.9.3 y `xunit.runner.visualstudio` 4.0.2, que salen; y los cuatro que se quedan: `Microsoft.AspNetCore.Mvc.Testing` 10.0.16, `Microsoft.AspNetCore.SignalR.Client` 10.0.16, `Testcontainers.PostgreSql` 4.17.0 y `Testcontainers.Redis` 4.17.0.
   - `<Using Include="Xunit" />` en `:23`.
   - No hay `global.json`, `Directory.Build.*`, `*.runsettings` ni `xunit.runner.json` en el repositorio. xUnit corre, por tanto, con su configuración por defecto: cada clase es una colección, las colecciones corren en paralelo hasta tantas como núcleos lógicos y los casos de una clase van en serie.
@@ -22,7 +22,7 @@ Las rutas de pruebas son relativas a `api/tests/Nexora.Api.Tests/` salvo que se 
   - Implementa `IAsyncLifetime`. `InitializeAsync` (`:58-77`) pide una base de datos nueva a `SharedPostgres`, un prefijo de Redis propio (`:68`) y un bucket propio (`:76`).
   - `DisposeAsync` de `IAsyncLifetime` no hace nada (`:79`). Hoy libera el host el `Dispose` de `WebApplicationFactory`, que xUnit llama al terminar la clase.
   - Muchas pruebas usan `InitializeAsync()` directamente sobre fábricas propias, por ejemplo `HubResilienceTests.cs:36-42`, `MetricsTests.cs:17-24` y `LiveKitRealTests.cs:43-44`.
-  - `Program` es público (`api/src/Nexora.Api/Program.cs:308`), y el punto de entrada que genera Microsoft.Testing.Platform se llama `MicrosoftTestingPlatformEntryPoint`. No hay choque de nombres con `WebApplicationFactory<Program>`.
+  - `Program` es público (`api/src/SomosCotorra.Api/Program.cs:308`), y el punto de entrada que genera Microsoft.Testing.Platform se llama `MicrosoftTestingPlatformEntryPoint`. No hay choque de nombres con `WebApplicationFactory<Program>`.
 - **Contenedores compartidos por proceso**, con `Lazy<Task<…>>` estáticos:
   - PostgreSQL con `max_connections=400` (`Support/SharedPostgres.cs:9-17`) y `MaxPoolSize = 8` por fábrica (`:35`). Hay un comentario sobre «too many clients» con decenas de fábricas (`:12-13`).
   - Redis (`Support/SharedServices.cs:11-16`) y MinIO (`:31-44`).
@@ -50,13 +50,13 @@ Las rutas de pruebas son relativas a `api/tests/Nexora.Api.Tests/` salvo que se 
 - **Recuento de aserciones** (`grep -o "Assert\.[A-Za-z]*"`, sin `ValidationContractTests`): unas 1.100. 750 son `Assert.Equal`, 89 `True`, 51 `False`, 42 `DoesNotContain`, 32 `Null`, 26 `Single`, 25 `Empty` y 21 `Contains`; el resto, menos de 10 por tipo.
 - **Nadie usa la cobertura.** `coverlet.collector` está en el csproj, pero ni `ci.yml`, ni el README ni AGENTS.md la mencionan (`grep` de `coverlet`, `coverage` y `cobertura`). No hace falta sustituto.
 - **Comandos documentados:**
-  - `AGENTS.md:85` y `README.md:142-148` usan `dotnet test api/Nexora.slnx`.
-  - `.github/workflows/ci.yml:36-38` ejecuta `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx --no-build` en `ubuntu-latest` con `setup-dotnet` `10.0.x`, sin `global-json-file`.
+  - `AGENTS.md:85` y `README.md:142-148` usan `dotnet test api/SomosCotorra.slnx`.
+  - `.github/workflows/ci.yml:36-38` ejecuta `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx --no-build` en `ubuntu-latest` con `setup-dotnet` `10.0.x`, sin `global-json-file`.
   - `api/Dockerfile` usa como contexto `api/` y no copia las pruebas (`api/.dockerignore:3`), así que el `global.json` de la raíz no le afecta.
 - **TestResults** está en `.gitignore:29`.
 - **Commit de referencia.** A petición del usuario («actualicemos toda la linea base y paquetes a lo mas actual»), la línea base se repitió con los paquetes y las imágenes de .NET actualizados. Ese cambio lo confirma el usuario en el commit `build(api): actualizar paquetes e imágenes de .NET a las últimas versiones estables` (`a108fc7`; aquí se escribe `<ref>`), que sustituye a `ddce952` como referencia de la línea base y de «producción intacta». Contenido (verificado con `git diff` antes del commit):
-  - `api/src/Nexora.Api/Nexora.Api.csproj:12-22`: `AWSSDK.S3` 4.1.4.3, `Microsoft.AspNetCore.*` y `Microsoft.EntityFrameworkCore.Design` 10.0.16 y `Microsoft.Bcl.Cryptography` 10.0.16 (nuevo);
-  - `Nexora.Api.Tests.csproj:12-19`: los valores de arriba;
+  - `api/src/SomosCotorra.Api/SomosCotorra.Api.csproj:12-22`: `AWSSDK.S3` 4.1.4.3, `Microsoft.AspNetCore.*` y `Microsoft.EntityFrameworkCore.Design` 10.0.16 y `Microsoft.Bcl.Cryptography` 10.0.16 (nuevo);
+  - `SomosCotorra.Api.Tests.csproj:12-19`: los valores de arriba;
   - `dotnet-tools.json`: `dotnet-ef` 10.0.16;
   - `api/Dockerfile`: SDK 10.0.405 y aspnet 10.0.16;
   - con xUnit: 435 de 435 en verde y la misma lista de casos (tasks.md, T-02 y T-03).
@@ -142,9 +142,9 @@ Los cuatro paquetes que se quedan conservan exactamente la versión del commit d
 - `Support/TestExecution.cs` (nuevo):
 
   ```csharp
-  [assembly: ParallelLimiter<Nexora.Api.Tests.Support.ProcessorCountLimit>]
+  [assembly: ParallelLimiter<SomosCotorra.Api.Tests.Support.ProcessorCountLimit>]
 
-  namespace Nexora.Api.Tests.Support;
+  namespace SomosCotorra.Api.Tests.Support;
 
   /// <summary>Tantas pruebas a la vez como núcleos: el maxParallelThreads por defecto de xUnit 2.</summary>
   public sealed class ProcessorCountLimit : TUnit.Core.Interfaces.IParallelLimit
@@ -217,14 +217,14 @@ En las clases sin fixture, solo se añade `[NotInParallel(nameof(<Clase>))]`, si
 - **xUnit** (incremento 1, sin cambios en el repositorio):
 
   ```
-  dotnet test api/Nexora.slnx --logger "trx;LogFileName=xunit.trx" --results-directory <scratchpad>/linea-base
+  dotnet test api/SomosCotorra.slnx --logger "trx;LogFileName=xunit.trx" --results-directory <scratchpad>/linea-base
   ```
 
   El nombre de cada caso se toma de `UnitTestResult/@testName`. Si el formato no se puede normalizar, se toma de `UnitTest/TestMethod/@className` y `@name` más los argumentos del nombre. Se normaliza según RF-07.
 - **TUnit** (incremento 2):
 
   ```
-  dotnet test api/Nexora.slnx --results-directory <scratchpad>/tunit
+  dotnet test api/SomosCotorra.slnx --results-directory <scratchpad>/tunit
   ```
 
   Se lee el `*.tunit-report.json`: `className` sin el sufijo `(…)` y `displayName`.
@@ -290,13 +290,13 @@ Lotes internos. Antes de empezar, el csproj lleva un `ItemGroup` temporal con `<
 |---|---|---|
 | Raíz | `global.json` | `AGENTS.md`, `README.md` |
 | CI | — | `.github/workflows/ci.yml` (solo el comentario de `:37`) |
-| Proyecto de pruebas | `Support/TestExecution.cs` | `Nexora.Api.Tests.csproj` |
+| Proyecto de pruebas | `Support/TestExecution.cs` | `SomosCotorra.Api.Tests.csproj` |
 | Soporte | `Support/FixedTime.cs` | `Support/ApiFactory.cs`, `Support/World.cs`, `Support/HubProbe.cs` |
 | Pruebas | — | Los 26 archivos `*Tests.cs`, sin cambios de nombre |
 | Plan | `casos-xunit.txt`, `casos-tunit.txt` | `tasks.md` (estado y notas) |
 | Plan 003 | — | `.claude/plans/003-vertical-slices-api/tasks.md` (nota, ya añadida al redactar este plan) |
 
-Sin cambios: `api/src/**`, `api/Dockerfile`, `api/.dockerignore`, `api/Nexora.slnx`, `infra/`, `web/`, `desktop/`, `Support/FakeLiveKitRooms.cs`, `Support/Interceptors.cs`, `Support/MembershipFault.cs`, `Support/SharedPostgres.cs`, `Support/SharedServices.cs` y `Support/VoiceTestKit.cs`.
+Sin cambios: `api/src/**`, `api/Dockerfile`, `api/.dockerignore`, `api/SomosCotorra.slnx`, `infra/`, `web/`, `desktop/`, `Support/FakeLiveKitRooms.cs`, `Support/Interceptors.cs`, `Support/MembershipFault.cs`, `Support/SharedPostgres.cs`, `Support/SharedServices.cs` y `Support/VoiceTestKit.cs`.
 
 ## Cobertura numérica (información para el futuro, no es requisito)
 
@@ -308,14 +308,14 @@ Sin cambios: `api/src/**`, `api/Dockerfile`, `api/.dockerignore`, `api/Nexora.sl
 
   La guía del paquete dice en «Known Limitations» que el umbral «is not yet supported», pero en la 10.1.1 funcionó. Se volvería a comprobar al adoptarlo.
 - **Limitaciones conocidas** (de la misma guía):
-  - no instrumenta el propio ensamblado de pruebas (aquí no importa: se mide `Nexora.Api`);
+  - no instrumenta el propio ensamblado de pruebas (aquí no importa: se mide `SomosCotorra.Api`);
   - no combina informes de varios proyectos;
   - el informe trae rutas absolutas del equipo, así que debe quedarse en `TestResults/`.
-  - Sin comprobar: que instrumente `Nexora.Api` cargado por `WebApplicationFactory` y el coste en tiempo con Testcontainers.
+  - Sin comprobar: que instrumente `SomosCotorra.Api` cargado por `WebApplicationFactory` y el coste en tiempo con Testcontainers.
 - **Propuesta, por si se quiere medir más adelante** (este plan no tiene tareas para ella ni añade paquetes):
   - en un plan posterior, no en este, añadir `coverlet.MTP` con la versión fija;
-  - configurarlo en un `testconfig.json` del proyecto de pruebas, con `exclude` `[Nexora.Api.Tests]*`, `excludeByFile` `**/Data/Migrations/*.cs` y `**/Program.cs`, y `excludeByAttribute` `GeneratedCode`, `CompilerGenerated` y `ExcludeFromCodeCoverage`;
-  - umbral inicial de líneas igual a la medición de la primera ejecución redondeada hacia abajo (aplicado como `Total`), para que no baje. Después, un objetivo del 80 % de líneas y el 70 % de ramas sobre `Nexora.Api`;
+  - configurarlo en un `testconfig.json` del proyecto de pruebas, con `exclude` `[SomosCotorra.Api.Tests]*`, `excludeByFile` `**/Data/Migrations/*.cs` y `**/Program.cs`, y `excludeByAttribute` `GeneratedCode`, `CompilerGenerated` y `ExcludeFromCodeCoverage`;
+  - umbral inicial de líneas igual a la medición de la primera ejecución redondeada hacia abajo (aplicado como `Total`), para que no baje. Después, un objetivo del 80 % de líneas y el 70 % de ramas sobre `SomosCotorra.Api`;
   - en CI, el umbral con `--coverlet-threshold` en el paso de pruebas.
 - **Resuelto por el usuario (2026-12-11): sin umbral por ahora.** Solo rige RF-09, la regla de las seis categorías. Este apartado queda como información para el futuro: este plan no tiene tareas para él ni añade `coverlet.MTP` ni ningún otro paquete.
 
@@ -344,8 +344,8 @@ Sin cambios: `api/src/**`, `api/Dockerfile`, `api/.dockerignore`, `api/Nexora.sl
 En cada incremento, con Docker en marcha:
 
 ```
-dotnet build api/Nexora.slnx
-dotnet test api/Nexora.slnx
+dotnet build api/SomosCotorra.slnx
+dotnet test api/SomosCotorra.slnx
 ```
 
 Además:
@@ -359,7 +359,7 @@ Además:
   - Cada clase con fixture lleva una `[ParallelGroup(Tandas.Tn)]`, ninguna tanda tiene más de 6 clases, ninguna clase sin fixture lleva tanda y el contador temporal ya no está en el código.
   - `git diff --stat <ref>` sin `api/src` (`<ref>`: el commit de referencia).
 - Incremento 3: `node .githooks/scan-leaks.mjs --all` limpio y `git diff --stat <ref>` dentro de RNF-01. El usuario confirma la CI tras el push.
-- Para trabajar con una clase concreta: `dotnet test api/Nexora.slnx --treenode-filter "/*/*/PermissionTests/*"`. La suite completa es obligatoria al cerrar cada lote y cada incremento.
+- Para trabajar con una clase concreta: `dotnet test api/SomosCotorra.slnx --treenode-filter "/*/*/PermissionTests/*"`. La suite completa es obligatoria al cerrar cada lote y cada incremento.
 
 ## Orden de entrega
 

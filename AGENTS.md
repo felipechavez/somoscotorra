@@ -1,4 +1,4 @@
-# Nexora
+# Cotorra
 
 Aplicación tipo Discord: chat de texto, voz y pantalla compartida.
 

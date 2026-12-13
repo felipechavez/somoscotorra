@@ -2,13 +2,13 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: plan redactado y pendiente de aprobación; ninguna tarea empezada. Rutas relativas a `api/src/Nexora.Api/`; las de pruebas, a `api/tests/Nexora.Api.Tests/`. Verificación común de cada incremento (con Docker en marcha): `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx` en verde, sin modificar ninguna prueba existente (RNF-08). Los mensajes de commit siguen Conventional Commits, no llevan atribución a IA y los ejecuta el usuario.
+Estado: plan redactado y pendiente de aprobación; ninguna tarea empezada. Rutas relativas a `api/src/SomosCotorra.Api/`; las de pruebas, a `api/tests/SomosCotorra.Api.Tests/`. Verificación común de cada incremento (con Docker en marcha): `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx` en verde, sin modificar ninguna prueba existente (RNF-08). Los mensajes de commit siguen Conventional Commits, no llevan atribución a IA y los ejecuta el usuario.
 
 Nota (plan 004, [`004-tunit-pruebas-api`](../004-tunit-pruebas-api/tasks.md)): el plan 004 migra las pruebas de xUnit a TUnit y se ejecuta **entre el incremento 1 y el incremento 2** de este plan. Desde el incremento 2, las pruebas citadas aquí (`EndpointMapTests`, `ValidationContractTests`, `ValidationBehaviorTests` y `ArchitectureTests`) son TUnit, con `[Test]`, `[Arguments]`, `await Assert.That(...)`, `[ClassDataSource<ApiFactory>(Shared = SharedType.PerClass)]` si usan la API y `[NotInParallel(nameof(<Clase>))]`. Ninguna tarea de este plan nombra APIs de xUnit. Ajustes necesarios al retomarlo, sin reescribirlo ahora:
 - RNF-08 (specs.md), la «Verificación» de plan.md (`git diff --stat api/tests` solo con archivos nuevos) y T-31 comparan las pruebas con el estado previo. La referencia pasa a ser el commit que cierra el plan 004, no `9d5cc03`, porque 004 reescribe todos los archivos de prueba.
 - `intent.md`, en su decisión 7, habla de «241 métodos `[Fact]`/`[Theory]`». Tras 004 son los mismos métodos con `[Test]`.
 - plan.md (Riesgos) propone `dotnet test --filter`. Con Microsoft.Testing.Platform se usa `--treenode-filter "/*/*/<Clase>/*"`.
-- `dotnet test api/Nexora.slnx` no cambia, pero necesita el `global.json` de la raíz que añade el plan 004.
+- `dotnet test api/SomosCotorra.slnx` no cambia, pero necesita el `global.json` de la raíz que añade el plan 004.
 - `specs.md:5` define «igual que hoy» como el código de `api/src` en `9d5cc03`. Eso no cambia: el plan 004 no toca `api/src`. Solo cambia la referencia de las pruebas (primer punto).
 - **Cobertura mínima (RF-09 del plan 004):** desde el incremento 2, cada slice migrado (handler, validador y endpoint) debe cumplir las seis categorías de la regla, y el `supervisor` lo comprueba en cada revisión (T-10, T-15, T-20, T-25, T-28 y T-32). Ajuste al retomar este plan: las tareas de slices piden hoy solo que las pruebas existentes y las de contrato sigan en verde. Si a un slice le falta una categoría (por ejemplo, la 6: que no se publique el evento de SignalR si falla la validación), se añade la prueba que falte, como prueba nueva, sin modificar las existentes (RNF-08). La categoría 6 se cubre sin librerías de mocks, también en `ValidationBehaviorTests` (T-09).
 
@@ -38,7 +38,7 @@ Nota (plan 004, [`004-tunit-pruebas-api`](../004-tunit-pruebas-api/tasks.md)): e
 
 - [ ] **T-04** Paquetes.
   - Requisitos: RF-02, RNF-02.
-  - Archivos: `Nexora.Api.csproj`.
+  - Archivos: `SomosCotorra.Api.csproj`.
   - Dependencias: T-03.
   - Hecho cuando: el csproj añade `MediatR` 12.5.x, `FluentValidation` 12.x y `FluentValidation.DependencyInjectionExtensions` 12.x con versión fija y licencia Apache-2.0 comprobada en nuget.org, y `dotnet build` pasa sin advertencias. Si aparece un aviso de auditoría de NuGet, se consulta al usuario.
 - [ ] **T-05** Piezas comunes y registro.
@@ -148,13 +148,13 @@ Nota (plan 004, [`004-tunit-pruebas-api`](../004-tunit-pruebas-api/tasks.md)): e
   - Dependencias: T-21.
   - Hecho cuando:
     - la verificación con `CurrentPassword.VerifyAsync` va después de la validación de forma, como hoy;
-    - el `SELECT … FOR UPDATE`, la anonimización, `RemoveLateMembershipsAsync` y la categoría literal `"Nexora.Api.Account.AccountEndpoints"` están intactos;
+    - el `SELECT … FOR UPDATE`, la anonimización, `RemoveLateMembershipsAsync` y la categoría literal `"SomosCotorra.Api.Account.AccountEndpoints"` están intactos;
     - `AccountTests` (incluidos el bloqueo tras 5 fallos y los logs sin PII) en verde.
 - [ ] **T-24** Avatar: `UploadAvatar`, `RemoveAvatar` y `GetAvatar`.
   - Requisitos: RF-01, RF-05, RF-08, RNF-03, RNF-05.
   - Archivos: `Account/AvatarSupport.cs`, `UploadAvatar.cs`, `RemoveAvatar.cs` y `GetAvatar.cs` (nuevos); `Account/AvatarEndpoints.cs` (compositor; `GetAvatar` sobre `app` sin límite).
   - Dependencias: T-21.
-  - Hecho cuando: el comando lleva `Stream Body`, `ContentLength` y `ContentType`; el orden 413 → 400 → 401 → 200 se mantiene; el borrado del objeto huérfano y la categoría literal `"Nexora.Api.Account.AvatarEndpoints"` están intactos; `AvatarTests` en verde.
+  - Hecho cuando: el comando lleva `Stream Body`, `ContentLength` y `ContentType`; el orden 413 → 400 → 401 → 200 se mantiene; el borrado del objeto huérfano y la categoría literal `"SomosCotorra.Api.Account.AvatarEndpoints"` están intactos; `AvatarTests` en verde.
 - [ ] **T-25** Revisión del `supervisor` del incremento 5.
   - Requisitos: RF-01 a RF-09, RNF-01, RNF-03 a RNF-06.
   - Archivos: ninguno (revisión).

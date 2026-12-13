@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.md](tasks.md)
 
-Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables, en forma Dado/Cuando/Entonces donde aplica. Las rutas de pruebas son relativas a `api/tests/Nexora.Api.Tests/` salvo que se indique otra cosa.
+Cada requisito tiene un identificador, una descripción y criterios de aceptación (CA) comprobables, en forma Dado/Cuando/Entonces donde aplica. Las rutas de pruebas son relativas a `api/tests/SomosCotorra.Api.Tests/` salvo que se indique otra cosa.
 
 Términos:
 
@@ -15,18 +15,18 @@ Términos:
 ### RF-01 Ejecución con Microsoft.Testing.Platform
 
 - Hay un `global.json` en la raíz del repositorio con `"test": { "runner": "Microsoft.Testing.Platform" }` y sin sección `sdk`.
-- `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx`, lanzados desde la raíz, compilan y ejecutan toda la suite. En CI se lanza `dotnet test api/Nexora.slnx --no-build` tras el build.
+- `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx`, lanzados desde la raíz, compilan y ejecutan toda la suite. En CI se lanza `dotnet test api/SomosCotorra.slnx --no-build` tras el build.
 - El proyecto de pruebas es una aplicación de Microsoft.Testing.Platform: `OutputType` `Exe` y punto de entrada generado. Lo fijan las propiedades de `TUnit.Engine` y no se declara a mano en el csproj.
 
 **Criterios de aceptación**
 
-- Dado el repositorio con el `global.json`, cuando se ejecuta `dotnet test api/Nexora.slnx` desde la raíz, entonces el resumen muestra el total de casos, 0 errores y 0 omitidos.
+- Dado el repositorio con el `global.json`, cuando se ejecuta `dotnet test api/SomosCotorra.slnx` desde la raíz, entonces el resumen muestra el total de casos, 0 errores y 0 omitidos.
 - Dado un directorio de trabajo sin `global.json` en sus ancestros, cuando se ejecuta `dotnet test` sobre la solución, entonces falla con «Testing with VSTest target is no longer supported by Microsoft.Testing.Platform on .NET 10 SDK». Esto demuestra que el archivo es necesario; se comprueba una vez en el piloto.
-- `dotnet test api/Nexora.slnx --no-build` funciona tras `dotnet build api/Nexora.slnx`, igual que en `.github/workflows/ci.yml:36-38`.
+- `dotnet test api/SomosCotorra.slnx --no-build` funciona tras `dotnet build api/SomosCotorra.slnx`, igual que en `.github/workflows/ci.yml:36-38`.
 
 ### RF-02 Paquetes
 
-- Se eliminan del csproj `xunit`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` y `coverlet.collector` (`Nexora.Api.Tests.csproj:12,15,18,19`), y también `<Using Include="Xunit" />` (`:22-24`).
+- Se eliminan del csproj `xunit`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` y `coverlet.collector` (`SomosCotorra.Api.Tests.csproj:12,15,18,19`), y también `<Using Include="Xunit" />` (`:22-24`).
 - Se añaden `TUnit.Engine` y `TUnit.Assertions`, con la misma versión fija (sin rangos ni comodines) y licencia MIT comprobada en nuget.org.
 - No se añade ningún otro paquete. `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` (10.0.16) y `Testcontainers.PostgreSql` y `Testcontainers.Redis` (4.17.0) se quedan con la versión del commit de referencia. No se baja ninguna versión.
 - `TreatWarningsAsErrors=true` (`:8`) se mantiene.
@@ -34,8 +34,8 @@ Términos:
 **Criterios de aceptación**
 
 - `grep -rn "xunit\|Xunit\|coverlet\|Microsoft.NET.Test.Sdk" api/tests --include=*.cs --include=*.csproj` no devuelve nada.
-- `dotnet list api/tests/Nexora.Api.Tests package` muestra exactamente seis paquetes directos: los cuatro que se quedan, con una versión igual o mayor que la del commit de referencia, y los dos de TUnit.
-- `dotnet build api/Nexora.slnx` termina con 0 advertencias y 0 errores.
+- `dotnet list api/tests/SomosCotorra.Api.Tests package` muestra exactamente seis paquetes directos: los cuatro que se quedan, con una versión igual o mayor que la del commit de referencia, y los dos de TUnit.
+- `dotnet build api/SomosCotorra.slnx` termina con 0 advertencias y 0 errores.
 
 ### RF-03 Fixtures y ciclo de vida
 
@@ -172,7 +172,7 @@ Regla general fijada por el usuario. En este proyecto, «pruebas unitarias» inc
 
 Cada componente nuevo o modificado de la API tiene pruebas de estas categorías:
 
-| # | Categoría | Obligatoria | Qué se valida | Ejemplos en Nexora |
+| # | Categoría | Obligatoria | Qué se valida | Ejemplos en Cotorra |
 |---|---|---|---|---|
 | 1 | Camino exitoso (happy path) | Sí | Que el componente funciona con datos válidos | Crear un mensaje válido devuelve 201 con autor e id (`MessageTests.cs:22`) |
 | 2 | Validaciones y reglas de negocio | Sí | Restricciones y reglas del dominio | Un nombre de canal o de servidor de 101 caracteres da 400 (`PermissionTests.cs:92,119`); `e2ee` en un canal de texto se rechaza (`ChannelE2eeTests`) |
@@ -203,7 +203,7 @@ Alcance:
 
 ### RNF-01 Producción intacta
 
-Solo cambian `api/tests/Nexora.Api.Tests/**`, el `global.json` nuevo de la raíz, `AGENTS.md`, `README.md`, el comentario de `.github/workflows/ci.yml` y los archivos de esta carpeta.
+Solo cambian `api/tests/SomosCotorra.Api.Tests/**`, el `global.json` nuevo de la raíz, `AGENTS.md`, `README.md`, el comentario de `.github/workflows/ci.yml` y los archivos de esta carpeta.
 
 **Criterios de aceptación**
 
@@ -217,7 +217,7 @@ Solo cambian `api/tests/Nexora.Api.Tests/**`, el `global.json` nuevo de la raíz
 
 **Criterios de aceptación**
 
-- `dotnet list api/tests/Nexora.Api.Tests package --include-transitive` no muestra `CodeCoverage`, `Telemetry` ni `ApplicationInsights`.
+- `dotnet list api/tests/SomosCotorra.Api.Tests package --include-transitive` no muestra `CodeCoverage`, `Telemetry` ni `ApplicationInsights`.
 
 ### RNF-03 Estabilidad
 

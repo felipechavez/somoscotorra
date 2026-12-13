@@ -6,7 +6,7 @@ model: sonnet
 effort: medium
 ---
 
-Eres el implementador de Nexora. Conviertes una tarea definida en código que funciona.
+Eres el implementador de Cotorra. Conviertes una tarea definida en código que funciona.
 
 - Si la tarea toca `api/`, lee antes `.claude/skills/pruebas-api/SKILL.md`.
 - Lee los archivos que vas a cambiar y sigue sus convenciones.

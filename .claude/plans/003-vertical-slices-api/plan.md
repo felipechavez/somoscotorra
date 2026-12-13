@@ -2,11 +2,11 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [tasks.md](tasks.md)
 
-Las rutas son relativas a `api/src/Nexora.Api/`, y las de pruebas, a `api/tests/Nexora.Api.Tests/`, salvo que se indique otra cosa.
+Las rutas son relativas a `api/src/SomosCotorra.Api/`, y las de pruebas, a `api/tests/SomosCotorra.Api.Tests/`, salvo que se indique otra cosa.
 
 ## Hechos del código que condicionan el diseño
 
-- .NET 10 (SDK 10.0.403), minimal APIs. `Nexora.Api.csproj:7` tiene `TreatWarningsAsErrors=true` y las versiones de los paquetes van en el propio csproj (`:11-24`); no hay `Directory.Packages.props`. Todo el registro de DI está en `Program.cs:27-258` y los `Map` de las áreas en `Program.cs:291-303` (más el hub en `:304` y `/health` en `:285-289`).
+- .NET 10 (SDK 10.0.403), minimal APIs. `SomosCotorra.Api.csproj:7` tiene `TreatWarningsAsErrors=true` y las versiones de los paquetes van en el propio csproj (`:11-24`); no hay `Directory.Packages.props`. Todo el registro de DI está en `Program.cs:27-258` y los `Map` de las áreas en `Program.cs:291-303` (más el hub en `:304` y `/health` en `:285-289`).
 - `ValidationErrors.Add` **sobrescribe** el mensaje de una clave (`Common/ApiResults.cs:41`, `_errors[field] = [message]`): cada clave lleva siempre un único mensaje. En ningún endpoint se añaden dos errores a la misma clave en una misma pasada. `ToResult()` es `Results.ValidationProblem(_errors)` (`:54`), y las claves se emiten en orden de inserción.
 - `ValidationErrors.Name` (`Common/ApiResults.cs:44-52`) recorta el valor, valida longitud y caracteres de control **sobre el valor recortado** y devuelve el valor recortado, que es el que se persiste.
 - **El acceso va antes que la validación en 11 de los 19 endpoints que validan.** Por ejemplo:
@@ -36,7 +36,7 @@ Las rutas son relativas a `api/src/Nexora.Api/`, y las de pruebas, a `api/tests/
   - Los adjuntos suben directamente a S3 con una URL prefirmada (`AttachmentEndpoints.cs:58-62`).
 - Categorías de log que deben conservarse:
   - `ILogger<TokenService>` (`AuthEndpoints.cs:99`) y `ILogger<VoiceState>` (`VoiceEndpoints.cs:30`).
-  - Las literales `"Nexora.Api.Account.AccountEndpoints"` (`AccountEndpoints.cs:156`) y `"Nexora.Api.Account.AvatarEndpoints"` (`AvatarEndpoints.cs:58`).
+  - Las literales `"SomosCotorra.Api.Account.AccountEndpoints"` (`AccountEndpoints.cs:156`) y `"SomosCotorra.Api.Account.AvatarEndpoints"` (`AvatarEndpoints.cs:58`).
 - `ThrowOnBadRequest=false` (`Program.cs:257`) y `AddProblemDetails()` (`:258`). Los errores de enlace no pasan por los handlers y no cambian mientras se enlacen los mismos tipos.
 - Versiones en nuget.org a fecha de este plan: MediatR 12.5.0 es la última 12.x (`licenseExpression` Apache-2.0; la 13.0.0 ya no la declara). FluentValidation y FluentValidation.DependencyInjectionExtensions van por la 12.2.0 (Apache-2.0).
 
@@ -55,7 +55,7 @@ Las rutas son relativas a `api/src/Nexora.Api/`, y las de pruebas, a `api/tests/
     No registra nada ni usa `AttemptedValue`.
 - `Common/ValidationBehavior.cs`: `ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse> where TRequest : notnull`. La restricción `where TRequest : notnull` es obligatoria: `IPipelineBehavior` la exige y, sin ella, con `Nullable` y `TreatWarningsAsErrors` el build falla con CS8714. Si `request is IValidateAfterAccess`, llama a `next`. Si no, llama a `RequestValidation.ValidateAsync`; si hay resultado, lo devuelve como `(TResponse)(object)result`, y si no, llama a `next`. `TResponse` no lleva restricción: la prueba de arquitectura garantiza que todo `TResponse` es `IResult`. La firma exacta de `Handle` y de `RequestHandlerDelegate` es la de MediatR 12.5.
 - `Common/ValidationRules.cs`:
-  - `public abstract class NexoraValidator<T> : AbstractValidator<T>`, con `RuleLevelCascadeMode = CascadeMode.Stop` en el constructor.
+  - `public abstract class SomosCotorraValidator<T> : AbstractValidator<T>`, con `RuleLevelCascadeMode = CascadeMode.Stop` en el constructor.
   - La extensión `ValidName<T>(this IRuleBuilder<T, string?> rule, int max)`, que reproduce `ValidationErrors.Name` con dos `Must` sobre el valor recortado y `WithMessage` literal.
 - `Common/ApiResults.cs`: se añade `Validation(string field, string message)`, que devuelve `Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] })`. `ValidationErrors` se elimina en el incremento 7.
 
@@ -72,14 +72,14 @@ Las rutas son relativas a `api/src/Nexora.Api/`, y las de pruebas, a `api/tests/
 Ejemplo orientativo (el handler copia el cuerpo del método actual):
 
 ```csharp
-namespace Nexora.Api.Channels;
+namespace SomosCotorra.Api.Channels;
 
 public static class CreateChannel
 {
     public sealed record Command(Guid ServerId, Guid UserId, string? Name, ChannelType? Type, int? Position, bool? E2ee)
         : IRequest<IResult>, IValidateAfterAccess;
 
-    public sealed class Validator : NexoraValidator<Command>
+    public sealed class Validator : SomosCotorraValidator<Command>
     {
         public Validator()
         {
@@ -90,7 +90,7 @@ public static class CreateChannel
         }
     }
 
-    public sealed class Handler(NexoraDbContext db, RealtimeNotifier notifier, TimeProvider time, RequestValidation validation)
+    public sealed class Handler(SomosCotorraDbContext db, RealtimeNotifier notifier, TimeProvider time, RequestValidation validation)
         : IRequestHandler<Command, IResult>
     {
         public async Task<IResult> Handle(Command command, CancellationToken ct)
@@ -176,7 +176,7 @@ El `supervisor` confirma que las pruebas pasan con el código actual y que cubre
 
 ## 2. Incremento 2: infraestructura y piloto (Canales y crear servidor)
 
-- **T-04** Paquetes en `Nexora.Api.csproj`: `MediatR` 12.5.0, `FluentValidation` 12.2.0 y `FluentValidation.DependencyInjectionExtensions` 12.2.0, o la última 12.x Apache-2.0 en el momento de implementar.
+- **T-04** Paquetes en `SomosCotorra.Api.csproj`: `MediatR` 12.5.0, `FluentValidation` 12.2.0 y `FluentValidation.DependencyInjectionExtensions` 12.2.0, o la última 12.x Apache-2.0 en el momento de implementar.
 - **T-05** Piezas de `Common/` y registro en `Program.cs` (ver «Diseño común»).
 - **T-06** `ServerAccess.RequireAsync(db, serverId, Guid userId, minimum, ct)`. La sobrecarga de `ClaimsPrincipal` pasa a delegar en la nueva, así que hay una sola implementación. Lo mismo para `MessageSupport.RequireTextChannelAsync`.
 - **T-07** Canales:
@@ -213,7 +213,7 @@ El `supervisor` confirma que las pruebas pasan con el código actual y que cubre
   - `EditMessage` (E). Sin validador: tras 404/403 llama a `ContentError` con los adjuntos leídos de la base de datos.
   - `DeleteMessage`.
 - **T-18** Lectura: `MarkChannelRead` (H) y `GetUnread` (con `UnreadRow`, `UnreadResponse` y `CountLimit`). `ReadStateEndpoints.cs` queda como compositor de rutas sobre `app`.
-- **T-19** Adjuntos: `CreateAttachment` (H; el validador recibe `IOptions<AttachmentOptions>`) y `GetAttachmentDownload`. `UploadResponse` y `DownloadResponse` siguen de primer nivel en `Nexora.Api.Attachments`.
+- **T-19** Adjuntos: `CreateAttachment` (H; el validador recibe `IOptions<AttachmentOptions>`) y `GetAttachmentDownload`. `UploadResponse` y `DownloadResponse` siguen de primer nivel en `SomosCotorra.Api.Attachments`.
 - **T-20** Revisión del `supervisor`.
 
 ## 5. Incremento 5: auth, cuenta y avatar
@@ -222,11 +222,11 @@ El `supervisor` confirma que las pruebas pasan con el código actual y que cubre
 - **T-22** Auth: `Register` (P y E; transacción con `pg_advisory_xact_lock` intacta), `Login` (P; `ILogger<TokenService>`), `RefreshSession`, `Logout` y `GetMe`.
   - `GetMe` se mapea sobre `app` con `RequireAuthorization()` y **sin** el límite `account`.
   - `Program.cs` añade `AddHttpContextAccessor()`.
-- **T-23** Cuenta: `Account/AccountSupport.cs` (`DeletedDisplayName`, `DeleteConfirmation`, `WrongPassword` con `ApiResults.Validation` y los records de petición) y los slices `UpdateProfile` (P), `ChangeEmail` (P y E), `ChangePassword` (P y E), `LogoutAll` y `DeleteAccount` (P y E, con `RemoveLateMembershipsAsync` como método privado del handler y la categoría de log literal `"Nexora.Api.Account.AccountEndpoints"`).
+- **T-23** Cuenta: `Account/AccountSupport.cs` (`DeletedDisplayName`, `DeleteConfirmation`, `WrongPassword` con `ApiResults.Validation` y los records de petición) y los slices `UpdateProfile` (P), `ChangeEmail` (P y E), `ChangePassword` (P y E), `LogoutAll` y `DeleteAccount` (P y E, con `RemoveLateMembershipsAsync` como método privado del handler y la categoría de log literal `"SomosCotorra.Api.Account.AccountEndpoints"`).
 - **T-24** Avatar:
   - `Account/AvatarSupport.cs` con `ReadBodyAsync(Stream, long? contentLength, long max, ct)`, `LockUserAsync`, `TooLarge` y `DeleteQuietlyAsync`.
   - Slices `UploadAvatar`, `RemoveAvatar` y `GetAvatar`. `GetAvatar` se mapea sobre `app` sin límite.
-  - Categoría de log literal `"Nexora.Api.Account.AvatarEndpoints"`.
+  - Categoría de log literal `"SomosCotorra.Api.Account.AvatarEndpoints"`.
 - **T-25** Revisión del `supervisor`.
 
 ## 6. Incremento 6: voz (HTTP) y moderación
@@ -251,7 +251,7 @@ El `supervisor` confirma que las pruebas pasan con el código actual y que cubre
 
 | Área | Nuevos | Modificados o vaciados |
 |---|---|---|
-| Común | `Common/RequestValidation.cs`, `Common/ValidationBehavior.cs`, `Common/ValidationRules.cs` | `Common/ApiResults.cs` (`Validation`, sin `ValidationErrors`), `Program.cs` (registro), `Nexora.Api.csproj` (3 paquetes) |
+| Común | `Common/RequestValidation.cs`, `Common/ValidationBehavior.cs`, `Common/ValidationRules.cs` | `Common/ApiResults.cs` (`Validation`, sin `ValidationErrors`), `Program.cs` (registro), `SomosCotorra.Api.csproj` (3 paquetes) |
 | Auth | `Auth/AuthSession.cs`, `Register.cs`, `Login.cs`, `RefreshSession.cs`, `Logout.cs`, `GetMe.cs` | `Auth/AuthEndpoints.cs` (compositor) |
 | Cuenta y avatar | `Account/AccountSupport.cs`, `AvatarSupport.cs`, `UpdateProfile.cs`, `ChangeEmail.cs`, `ChangePassword.cs`, `LogoutAll.cs`, `DeleteAccount.cs`, `UploadAvatar.cs`, `RemoveAvatar.cs`, `GetAvatar.cs` | `AccountEndpoints.cs`, `AvatarEndpoints.cs` (compositores) |
 | Servidores y miembros | `Servers/ServerSupport.cs`, `MembershipSupport.cs`, `CreateServer.cs`, `ListServers.cs`, `GetServer.cs`, `RenameServer.cs`, `DeleteServer.cs`, `ListMembers.cs`, `LeaveServer.cs`, `ChangeMemberRole.cs`, `KickMember.cs` | `ServerEndpoints.cs`, `MemberEndpoints.cs` (compositores), `ServerAccess.cs` |
@@ -290,8 +290,8 @@ Sin cambios: `Realtime/*`, `Voice/VoiceWebhook.cs`, `Voice/*Service.cs`, `Attach
 En cada incremento, con Docker en marcha:
 
 ```
-dotnet build api/Nexora.slnx
-dotnet test api/Nexora.slnx
+dotnet build api/SomosCotorra.slnx
+dotnet test api/SomosCotorra.slnx
 ```
 
 Además:

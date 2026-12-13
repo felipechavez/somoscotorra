@@ -123,7 +123,7 @@ test("puntos y espacios finales en componentes intermedios no evitan la protecci
 });
 
 test("junction o enlace simbólico hacia .claude no evita la protección", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "nexora-hook-"));
+  const dir = mkdtempSync(join(tmpdir(), "somoscotorra-hook-"));
   try {
     try {
       symlinkSync(join(ROOT, ".claude"), join(dir, "enlace"), "junction");

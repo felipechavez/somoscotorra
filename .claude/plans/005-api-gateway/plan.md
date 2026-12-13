@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [tasks.md](tasks.md)
 
-Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus pruebas a `api/tests/Nexora.Gateway.Tests/` y las de la API a `api/src/Nexora.Api/`, salvo que se indique otra cosa.
+Las rutas del gateway son relativas a `api/src/SomosCotorra.Gateway/`, las de sus pruebas a `api/tests/SomosCotorra.Gateway.Tests/` y las de la API a `api/src/SomosCotorra.Api/`, salvo que se indique otra cosa.
 
 ## Hechos del código que condicionan el diseño
 
@@ -17,7 +17,7 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
 
 - Cadena de producción: layer4 (443) → PROXY protocol v2 → Caddy HTTP (5443, solo acepta PROXY desde loopback) (`infra/Caddyfile:11-22`, `:28-45`). Caddy escribe `X-Forwarded-For` y la API confía solo en la IP fija de Caddy (`infra/docker-compose.prod.yml:41-42`, `:75-77`; `infra/PRODUCCION.md:50-58`).
 - La subred es `172.29.240.0/24` y los contenedores sin IP fija reciben direcciones de `172.29.240.128/25` (`infra/docker-compose.prod.yml:243-247`): `172.29.240.3` está libre para el gateway.
-- La API aplica `UseForwardedHeaders` (`XForwardedFor | XForwardedProto`, sin los proxies por defecto) antes de la autenticación y del limitador, solo si `ForwardedHeaders:Enabled` (`Program.cs:42-58`, `:275-277`), y no arranca si se activa sin proxies válidos (`:44-49`). Lo prueba `api/tests/Nexora.Api.Tests/ForwardedHeadersTests.cs:41-113`.
+- La API aplica `UseForwardedHeaders` (`XForwardedFor | XForwardedProto`, sin los proxies por defecto) antes de la autenticación y del limitador, solo si `ForwardedHeaders:Enabled` (`Program.cs:42-58`, `:275-277`), y no arranca si se activa sin proxies válidos (`:44-49`). Lo prueba `api/tests/SomosCotorra.Api.Tests/ForwardedHeadersTests.cs:41-113`.
 - Límites de la API: política `auth` por IP en `/api/auth` y seis políticas por usuario (`sub`) después de la autenticación (`Program.cs:196-239`; opciones en `Common/Options.cs:24-55`). El 429 es un ProblemDetails con título «Demasiadas peticiones» (`Program.cs:230-238`). En local se desactiva con `RATE_LIMITING_ENABLED` (`infra/docker-compose.yml:19`, `infra/.env.example:26-28`); en producción va fijo a `true` (`infra/docker-compose.prod.yml:73`).
 
 **Observabilidad y privacidad**
@@ -25,15 +25,15 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
 - `RequestLogPrivacy.Apply` fija `Microsoft.AspNetCore.Hosting.Diagnostics` en Warning para todos los proveedores en un `PostConfigure`, porque la URL del hub lleva el JWT (`Common/RequestLogPrivacy.cs:5-29`, `Program.cs:31-34`).
 - YARP registra en Information, en la categoría `Yarp.ReverseProxy.Forwarder.HttpForwarder`, la URL de destino de cada petición reenviada («Proxying to …»; código fuente de YARP, no del repositorio: lo confirma la prueba de T-08 con el filtro desactivado antes de activarlo). En `/hubs` esa URL lleva `access_token`: el gateway necesita una regla equivalente a `RequestLogPrivacy` para `Yarp.ReverseProxy`.
 - Logs JSON por variables de entorno (`infra/docker-compose.prod.yml:91-94`).
-- Métricas: OpenTelemetry + Prometheus, solo por el puerto interno 9464; la API no arranca si `Metrics:Port` está en `PublicPorts` (`Program.cs:59-63`, `:241-253`, `:268-273`; `Common/Options.cs:79-91`; prueba en `api/tests/Nexora.Api.Tests/MetricsTests.cs`). Prometheus raspa `api:9464` (`infra/prometheus.yml:8-12`).
+- Métricas: OpenTelemetry + Prometheus, solo por el puerto interno 9464; la API no arranca si `Metrics:Port` está en `PublicPorts` (`Program.cs:59-63`, `:241-253`, `:268-273`; `Common/Options.cs:79-91`; prueba en `api/tests/SomosCotorra.Api.Tests/MetricsTests.cs`). Prometheus raspa `api:9464` (`infra/prometheus.yml:8-12`).
 - `/health` de la API comprueba la base de datos y responde `{"status":"healthy"}` o 503 (`Program.cs:285-289`). Los healthchecks de Docker usan `bash` y `/dev/tcp` porque la imagen `aspnet` no trae `curl` (`infra/docker-compose.yml:35-40`).
 
 **Proyecto, imagen y CI**
 
-- `api/Nexora.slnx:1-8` tiene un proyecto en `/src/` y uno en `/tests/`. `Nexora.Api.csproj` usa `net10.0`, `TreatWarningsAsErrors` y los paquetes de OpenTelemetry `1.21.0` y `1.21.0-beta.1`.
+- `api/SomosCotorra.slnx:1-8` tiene un proyecto en `/src/` y uno en `/tests/`. `SomosCotorra.Api.csproj` usa `net10.0`, `TreatWarningsAsErrors` y los paquetes de OpenTelemetry `1.21.0` y `1.21.0-beta.1`.
 - `api/Dockerfile:1-15`: contexto `api/`, SDK `10.0.405` y aspnet `10.0.16` fijados por digest, `USER app`, puerto 8080. `api/.dockerignore:3` excluye `tests/`.
-- `Nexora.Api.Tests.csproj` usa `TUnit.Engine` y `TUnit.Assertions` 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16. El paralelismo se limita a los núcleos (`Support/TestExecution.cs:1-9`). `global.json` activa Microsoft.Testing.Platform. SDK local: 10.0.403 y 10.0.405 (`dotnet --list-sdks`).
-- CI: `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx --no-build` (`.github/workflows/ci.yml:36-39`); imágenes en el job `imagenes` (`:112-124`).
+- `SomosCotorra.Api.Tests.csproj` usa `TUnit.Engine` y `TUnit.Assertions` 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16. El paralelismo se limita a los núcleos (`Support/TestExecution.cs:1-9`). `global.json` activa Microsoft.Testing.Platform. SDK local: 10.0.403 y 10.0.405 (`dotnet --list-sdks`).
+- CI: `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx --no-build` (`.github/workflows/ci.yml:36-39`); imágenes en el job `imagenes` (`:112-124`).
 - `infra/restore.sh:116` para la API y `:137` la vuelve a arrancar.
 
 **Versión de YARP (nuget.org, 2026-12-11)**
@@ -44,9 +44,9 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
 
 ### Proyectos (T-01)
 
-- `Nexora.Gateway.csproj`: `Microsoft.NET.Sdk.Web`, `net10.0`, `Nullable`, `ImplicitUsings`, `TreatWarningsAsErrors`, `RootNamespace` `Nexora.Gateway`, y `Yarp.ReverseProxy` 2.3.0.
-- `Nexora.Gateway.Tests.csproj`: `Microsoft.NET.Sdk`, `net10.0`, `IsPackable=false`, `TreatWarningsAsErrors`, con TUnit 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16, y referencia al gateway.
-- Ambos en `api/Nexora.slnx`. Antes se comprueban otra vez en nuget.org las versiones y licencias, y `dotnet list package --vulnerable`.
+- `SomosCotorra.Gateway.csproj`: `Microsoft.NET.Sdk.Web`, `net10.0`, `Nullable`, `ImplicitUsings`, `TreatWarningsAsErrors`, `RootNamespace` `SomosCotorra.Gateway`, y `Yarp.ReverseProxy` 2.3.0.
+- `SomosCotorra.Gateway.Tests.csproj`: `Microsoft.NET.Sdk`, `net10.0`, `IsPackable=false`, `TreatWarningsAsErrors`, con TUnit 1.91.0, `Microsoft.AspNetCore.Mvc.Testing` y `Microsoft.AspNetCore.SignalR.Client` 10.0.16, y referencia al gateway.
+- Ambos en `api/SomosCotorra.slnx`. Antes se comprueban otra vez en nuget.org las versiones y licencias, y `dotnet list package --vulnerable`.
 
 ### Soporte de pruebas (T-02)
 
@@ -58,7 +58,7 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
 - `Support/GatewayFactory.cs`: `WebApplicationFactory<Program>` con `Settings` (diccionario, como `ApiFactory`), destino apuntando al backend falso, un proveedor de log de prueba que guarda todo (nivel `Trace`) y **Kestrel real** en `127.0.0.1:0` (WebSockets y IP remota reales). YARP no puede reenviar WebSockets desde `TestServer` (no ofrece la característica de upgrade).
   - .NET 10 añade `UseKestrel()` a `WebApplicationFactory`. Se valida en T-02 con un caso mínimo. Si no sirve, la alternativa es el patrón de sobrescribir `CreateHost` para arrancar el host con Kestrel.
 - `Support/Ports.cs`: obtiene un puerto libre (abrir y cerrar un `TcpListener`) para el destino caído y para el puerto interno de métricas.
-- `Support/TestExecution.cs`: `[assembly: ParallelLimiter<ProcessorCountLimit>]`, como `api/tests/Nexora.Api.Tests/Support/TestExecution.cs:1-9`. Cada clase lleva `[NotInParallel(nameof(<Clase>))]`.
+- `Support/TestExecution.cs`: `[assembly: ParallelLimiter<ProcessorCountLimit>]`, como `api/tests/SomosCotorra.Api.Tests/Support/TestExecution.cs:1-9`. Cada clase lleva `[NotInParallel(nameof(<Clase>))]`.
 
 ### Enrutado y salud (T-03)
 
@@ -66,7 +66,7 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
   - rutas `api` (`/api/{**catch-all}`), `hubs` (`/hubs/{**catch-all}`) y `health` (`/health`), todas al clúster `api`;
   - transformaciones de cada ruta: `X-Forwarded: Set` (sustituye los valores entrantes por los ya resueltos) y `RequestHeaderRemove` de `X-Original-For` y `X-Original-Proto` (los añade `UseForwardedHeaders`; incremento 3);
   - clúster `api` con un destino `primary`, `HttpRequest.Version` `1.1`, `VersionPolicy` `RequestVersionOrLower` y `ActivityTimeout` `00:01:40` explícito (RNF-05: mayor que los 15 s del keep-alive y los 90 s del long polling de SignalR).
-- `appsettings.Development.json`: destino `http://localhost:5282/` (perfil `http` de la API, `api/src/Nexora.Api/Properties/launchSettings.json`). `Properties/launchSettings.json`: `http://localhost:5280`.
+- `appsettings.Development.json`: destino `http://localhost:5282/` (perfil `http` de la API, `api/src/SomosCotorra.Api/Properties/launchSettings.json`). `Properties/launchSettings.json`: `http://localhost:5280`.
 - `Program.cs`:
   - `builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false)`;
   - validación al arrancar de la dirección del destino (URL absoluta `http`/`https`; RF-11);
@@ -125,13 +125,13 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
 - `GatewayOptions.cs`: copia de `MetricsOptions` (`Common/Options.cs:79-91`) y su validación (`Program.cs:59-63`).
 - Paquetes `OpenTelemetry.Extensions.Hosting` 1.21.0 y `OpenTelemetry.Exporter.Prometheus.AspNetCore` 1.21.0-beta.1.
 - `Program.cs`: como `Program.cs:245-253` de la API, con los meters `Microsoft.AspNetCore.Hosting`, `Microsoft.AspNetCore.Server.Kestrel`, `Microsoft.AspNetCore.RateLimiting`, `System.Net.Http` y `System.Runtime`, y `UseOpenTelemetryPrometheusScrapingEndpoint` solo para `/metrics` en `Metrics:Port` (como `Program.cs:268-273`), antes del limitador.
-- `MetricsTests.cs` (RF-10): dos puertos reales (el público y el interno de `Ports.cs`) o el filtro de puerto local de `api/tests/Nexora.Api.Tests/MetricsTests.cs:76-87`.
+- `MetricsTests.cs` (RF-10): dos puertos reales (el público y el interno de `Ports.cs`) o el filtro de puerto local de `api/tests/SomosCotorra.Api.Tests/MetricsTests.cs:76-87`.
 
 ## 5. Incremento 5: contenedor e infraestructura
 
 ### Imagen (T-10)
 
-- `api/gateway.Dockerfile` (contexto `api/`): mismas imágenes y digest que `api/Dockerfile:2` y `:9`; `COPY` y `restore`/`publish` solo de `src/Nexora.Gateway/`; `USER app`, `ASPNETCORE_HTTP_PORTS=8080`, `EXPOSE 8080`, `ENTRYPOINT ["dotnet", "Nexora.Gateway.dll"]`. Usa `api/.dockerignore` (excluye `tests/`, `bin/` y `obj/`).
+- `api/gateway.Dockerfile` (contexto `api/`): mismas imágenes y digest que `api/Dockerfile:2` y `:9`; `COPY` y `restore`/`publish` solo de `src/SomosCotorra.Gateway/`; `USER app`, `ASPNETCORE_HTTP_PORTS=8080`, `EXPOSE 8080`, `ENTRYPOINT ["dotnet", "SomosCotorra.Gateway.dll"]`. Usa `api/.dockerignore` (excluye `tests/`, `bin/` y `obj/`).
 
 ### Compose local y Vite (T-11)
 
@@ -164,17 +164,17 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
 
 | Archivo | Cambio |
 |---|---|
-| `api/src/Nexora.Gateway/Nexora.Gateway.csproj` | Nuevo |
-| `api/src/Nexora.Gateway/Program.cs` | Nuevo: pipeline, YARP, validaciones, `/healthz`, 404 del webhook |
-| `api/src/Nexora.Gateway/GatewayOptions.cs` | Nuevo: `ForwardedHeadersSettings`, `MetricsOptions` y `GatewayRateLimitingOptions` |
-| `api/src/Nexora.Gateway/LogPrivacy.cs` | Nuevo |
-| `api/src/Nexora.Gateway/ForwarderErrors.cs` | Nuevo |
-| `api/src/Nexora.Gateway/appsettings.json`, `appsettings.Development.json` | Nuevos: rutas, clúster y logs |
-| `api/src/Nexora.Gateway/Properties/launchSettings.json` | Nuevo |
-| `api/tests/Nexora.Gateway.Tests/Nexora.Gateway.Tests.csproj` | Nuevo |
-| `api/tests/Nexora.Gateway.Tests/Support/{FakeBackend,GatewayFactory,Ports,TestExecution,TestLogger}.cs` | Nuevos |
-| `api/tests/Nexora.Gateway.Tests/{Routing,Health,Configuration,SignalR,ForwarderError,ForwardedHeaders,RateLimiting,LogPrivacy,Metrics}Tests.cs` | Nuevos |
-| `api/Nexora.slnx` | Dos proyectos más |
+| `api/src/SomosCotorra.Gateway/SomosCotorra.Gateway.csproj` | Nuevo |
+| `api/src/SomosCotorra.Gateway/Program.cs` | Nuevo: pipeline, YARP, validaciones, `/healthz`, 404 del webhook |
+| `api/src/SomosCotorra.Gateway/GatewayOptions.cs` | Nuevo: `ForwardedHeadersSettings`, `MetricsOptions` y `GatewayRateLimitingOptions` |
+| `api/src/SomosCotorra.Gateway/LogPrivacy.cs` | Nuevo |
+| `api/src/SomosCotorra.Gateway/ForwarderErrors.cs` | Nuevo |
+| `api/src/SomosCotorra.Gateway/appsettings.json`, `appsettings.Development.json` | Nuevos: rutas, clúster y logs |
+| `api/src/SomosCotorra.Gateway/Properties/launchSettings.json` | Nuevo |
+| `api/tests/SomosCotorra.Gateway.Tests/SomosCotorra.Gateway.Tests.csproj` | Nuevo |
+| `api/tests/SomosCotorra.Gateway.Tests/Support/{FakeBackend,GatewayFactory,Ports,TestExecution,TestLogger}.cs` | Nuevos |
+| `api/tests/SomosCotorra.Gateway.Tests/{Routing,Health,Configuration,SignalR,ForwarderError,ForwardedHeaders,RateLimiting,LogPrivacy,Metrics}Tests.cs` | Nuevos |
+| `api/SomosCotorra.slnx` | Dos proyectos más |
 | `api/gateway.Dockerfile` | Nuevo |
 | `infra/docker-compose.yml` | Servicio `gateway`; la API pasa a 8081 |
 | `infra/docker-compose.prod.yml` | Servicio `gateway`; `KnownProxies` de la API; `depends_on` de Caddy; comentarios |
@@ -184,7 +184,7 @@ Las rutas del gateway son relativas a `api/src/Nexora.Gateway/`, las de sus prue
 | `.github/workflows/ci.yml` | Paso de imagen del gateway y comentario |
 | `README.md`, `infra/PRODUCCION.md`, `plan-arquitectura-y-fases.md`, `AGENTS.md`, `.claude/skills/pruebas-api/SKILL.md` | Documentación |
 
-No cambian: `api/src/Nexora.Api/**`, `api/tests/Nexora.Api.Tests/**`, `api/Dockerfile`, `web/src/**`, `web/vite.config.ts`, `desktop/**`, `infra/livekit*.yaml`, `infra/backup*.sh`, `infra/restore.sh` y `global.json`.
+No cambian: `api/src/SomosCotorra.Api/**`, `api/tests/SomosCotorra.Api.Tests/**`, `api/Dockerfile`, `web/src/**`, `web/vite.config.ts`, `desktop/**`, `infra/livekit*.yaml`, `infra/backup*.sh`, `infra/restore.sh` y `global.json`.
 
 ## Riesgos y mitigación
 
@@ -200,16 +200,16 @@ No cambian: `api/src/Nexora.Api/**`, `api/tests/Nexora.Api.Tests/**`, `api/Docke
 | Mover la API local a 8081 rompe scripts propios que la llamen directamente | Las e2e y Vite van al 8080 (gateway); README actualizado; la API sigue accesible en 8081 |
 | Durante `infra/restore.sh` la API se para y el gateway responde 502 | Comportamiento esperado (hoy Caddy también da 502); nota en `infra/PRODUCCION.md` |
 | Cambiar la subred obliga a tocar más sitios | Comentario del compose actualizado con los cuatro valores (subred, IP de Caddy, IP del gateway y los dos `KnownProxies`) |
-| Choque con el plan 003 en `api/Nexora.slnx` y `AGENTS.md` | No llevar los dos planes en curso a la vez (decisión por defecto 15) |
+| Choque con el plan 003 en `api/SomosCotorra.slnx` y `AGENTS.md` | No llevar los dos planes en curso a la vez (decisión por defecto 15) |
 | Copiar opciones y la regla de logs crea duplicación con la API | Aceptado y comentado en el código; pregunta abierta sobre un proyecto común |
 
 ## Verificación
 
 Por incremento (Docker en marcha para las pruebas de la API):
 
-- `dotnet build api/Nexora.slnx` sin avisos.
-- `dotnet test api/Nexora.slnx` en verde (API y gateway).
-- Para una clase: `dotnet test api/Nexora.slnx --treenode-filter "/*/*/<Clase>/*"`.
+- `dotnet build api/SomosCotorra.slnx` sin avisos.
+- `dotnet test api/SomosCotorra.slnx` en verde (API y gateway).
+- Para una clase: `dotnet test api/SomosCotorra.slnx --treenode-filter "/*/*/<Clase>/*"`.
 
 Incremento 5, además:
 
@@ -224,7 +224,7 @@ Cierre (T-16):
 - La suite completa tres veces seguidas en verde.
 - `node .githooks/scan-leaks.mjs --all` y `node --test .githooks/tests/hooks.test.mjs`.
 - `npm run build`, `npm run lint` y `npm test` en `web/`.
-- `git diff --stat` sin cambios en `api/src/Nexora.Api` ni en `api/tests/Nexora.Api.Tests`.
+- `git diff --stat` sin cambios en `api/src/SomosCotorra.Api` ni en `api/tests/SomosCotorra.Api.Tests`.
 
 ## Orden de entrega
 

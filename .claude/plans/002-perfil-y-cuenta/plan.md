@@ -2,12 +2,12 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [tasks.md](tasks.md)
 
-Las rutas de la API son relativas a `api/src/Nexora.Api/` y las de la web, a `web/`, salvo que se indique otra cosa.
+Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web, a `web/`, salvo que se indique otra cosa.
 
 ## Hechos del código que condicionan el diseño
 
 - `GET /api/me` es el único endpoint de cuenta (`Auth/AuthEndpoints.cs`, `Me`). `UserResponse(Guid Id, string DisplayName, string Email)` está en la línea 16 y se construye en las líneas 156 y 171.
-- La cookie `nexora_refresh` usa `Path=/api/auth` (`AuthEndpoints.CookiePath`). Por eso contraseña, cerrar todas las sesiones y borrar cuenta van bajo `/api/auth/*`. El grupo actual `/api/auth` es `AllowAnonymous` con la política `auth` (línea 32): hace falta un grupo nuevo autenticado. Perfil, correo y avatar van bajo `/api/me`.
+- La cookie `somoscotorra_refresh` usa `Path=/api/auth` (`AuthEndpoints.CookiePath`). Por eso contraseña, cerrar todas las sesiones y borrar cuenta van bajo `/api/auth/*`. El grupo actual `/api/auth` es `AllowAnonymous` con la política `auth` (línea 32): hace falta un grupo nuevo autenticado. Perfil, correo y avatar van bajo `/api/me`.
 - `BuildResponse` y `DeleteRefreshCookie` de `AuthEndpoints.cs` son `private` (líneas 168 y 189): pasan a `internal` para reutilizarlos desde `Account/`.
 - `User` hereda de `IdentityUser<Guid>` (`Auth/User.cs`), así que `SecurityStamp` ya existe y `ChangePasswordAsync` lo rota. Hoy el access token no lo lleva; `TokenService` tiene `Hash` (línea 45), `IssueRefreshTokenAsync`, `RotateAsync` (línea 72) y `RevokeByTokenAsync` (línea 106).
 - Hoy un JWT vive 15 min sin consultar la base de datos: `Program.cs` solo define `OnMessageReceived` en `JwtBearerEvents` (línea 178). Para invalidarlo hace falta `OnTokenValidated`.
@@ -25,8 +25,8 @@ Las rutas de la API son relativas a `api/src/Nexora.Api/` y las de la web, a `we
 
 ### Modelo y migración (T-01)
 
-- `Auth/User.cs`: `DeletedAt?`, `AvatarId?` y `AvatarContentType?` (máx. 16 en `Data/NexoraDbContext.cs`).
-- Migración `UserProfile` en `Data/Migrations/` con `dotnet ef migrations add UserProfile` (requiere `dotnet-ef`; ver Riesgos). Se revisa a mano que solo añada las tres columnas y que actualice `NexoraDbContextModelSnapshot.cs`.
+- `Auth/User.cs`: `DeletedAt?`, `AvatarId?` y `AvatarContentType?` (máx. 16 en `Data/SomosCotorraDbContext.cs`).
+- Migración `UserProfile` en `Data/Migrations/` con `dotnet ef migrations add UserProfile` (requiere `dotnet-ef`; ver Riesgos). Se revisa a mano que solo añada las tres columnas y que actualice `SomosCotorraDbContextModelSnapshot.cs`.
 
 ### Sesión y JWT (T-02, T-03)
 
@@ -35,7 +35,7 @@ Las rutas de la API son relativas a `api/src/Nexora.Api/` y las de la web, a `we
   - Nuevos: `FindActiveFamilyAsync(presented, userId)` (familia de la cookie presentada), `RevokeAllAsync(userId, exceptFamily)` y `DeleteAllAsync(userId)`.
   - `RotateAsync` falla si la cuenta tiene `DeletedAt`.
 - `Auth/SessionValidator.cs` (nuevo): lee `SecurityStamp` y `DeletedAt` por clave primaria y compara con `sst`. Se invoca desde `OnTokenValidated` en `Program.cs`; si no coincide, `context.Fail` y 401.
-- Ajustar los tokens hechos a mano en `api/tests/Nexora.Api.Tests/JwtValidationTests.cs:21-38` y `HubResilienceTests.cs:108` para que lleven `sst` (o, en las pruebas que verifican otra cosa, que el usuario exista con ese stamp).
+- Ajustar los tokens hechos a mano en `api/tests/SomosCotorra.Api.Tests/JwtValidationTests.cs:21-38` y `HubResilienceTests.cs:108` para que lleven `sst` (o, en las pruebas que verifican otra cosa, que el usuario exista con ese stamp).
 
 ### Límite `account` (T-04)
 
@@ -76,7 +76,7 @@ Las rutas de la API son relativas a `api/src/Nexora.Api/` y las de la web, a `we
 
 ### Pruebas (T-10)
 
-`api/tests/Nexora.Api.Tests/AccountTests.cs`, con el patrón de `AuthTests.cs:128-137` y `ApiFactory.CreateUserAsync` (`Support/ApiFactory.cs:110`). Cubren:
+`api/tests/SomosCotorra.Api.Tests/AccountTests.cs`, con el patrón de `AuthTests.cs:128-137` y `ApiFactory.CreateUserAsync` (`Support/ApiFactory.cs:110`). Cubren:
 
 - renombrar y su evento (llega a compañeros, no a extraños; un usuario sin servidores lo recibe en sus propias conexiones);
 - el correo; la contraseña (incluido el caso sin cookie) y las sesiones;
@@ -146,7 +146,7 @@ Las pruebas de RF-01 (`avatarId` en `me`, `members` y `MemberJoined`; ausencia d
 
 ## Archivos afectados
 
-- `api/`: `Auth/User.cs`, `Auth/TokenService.cs`, `Auth/SessionValidator.cs` (nuevo), `Auth/AuthEndpoints.cs`, `Account/AccountEndpoints.cs`, `Account/AvatarEndpoints.cs`, `Account/AvatarImages.cs`, `Account/CurrentPassword.cs` (nuevos), `Attachments/ObjectStorage.cs`, `Attachments/AttachmentCleanupService.cs` (sobrecarga de `EnqueueAsync`), `Common/Options.cs`, `Common/ApiResults.cs`, `Data/NexoraDbContext.cs`, `Data/Migrations/*UserProfile*`, `Program.cs`, `Realtime/{RealtimeEvents,RealtimeNotifier,RealtimeState,ChatHub,GroupReconciliationService}.cs`, `Servers/MemberEndpoints.cs`, `Invites/InviteEndpoints.cs`; pruebas `AccountTests.cs`, `AvatarTests.cs` (nuevos), `JwtValidationTests.cs`, `HubResilienceTests.cs`.
+- `api/`: `Auth/User.cs`, `Auth/TokenService.cs`, `Auth/SessionValidator.cs` (nuevo), `Auth/AuthEndpoints.cs`, `Account/AccountEndpoints.cs`, `Account/AvatarEndpoints.cs`, `Account/AvatarImages.cs`, `Account/CurrentPassword.cs` (nuevos), `Attachments/ObjectStorage.cs`, `Attachments/AttachmentCleanupService.cs` (sobrecarga de `EnqueueAsync`), `Common/Options.cs`, `Common/ApiResults.cs`, `Data/SomosCotorraDbContext.cs`, `Data/Migrations/*UserProfile*`, `Program.cs`, `Realtime/{RealtimeEvents,RealtimeNotifier,RealtimeState,ChatHub,GroupReconciliationService}.cs`, `Servers/MemberEndpoints.cs`, `Invites/InviteEndpoints.cs`; pruebas `AccountTests.cs`, `AvatarTests.cs` (nuevos), `JwtValidationTests.cs`, `HubResilienceTests.cs`.
 - `web/src/`: `api/{http,errors,types,client}.ts`, `auth/AuthContext.tsx`, `realtime/{events,client}.ts`, `App.tsx`, `pages/{AppLayout,SettingsPage,ServerView,MembersDrawer,UserSettingsPage}.tsx`, `account/*` (nuevo), `components/Avatar.tsx` (nuevo), `profile/avatarCache.ts` (nuevo), `chat/{MessageItem,ChatChannel,messages}.ts(x)`, `voice/VoiceParticipants.tsx`, `styles.css`, y las pruebas Vitest indicadas.
 - `web/e2e/perfil.spec.ts` (nuevo). Documentación: `README.md`, `AGENTS.md`, `desktop/README.md`.
 
@@ -165,7 +165,7 @@ Las pruebas de RF-01 (`avatarId` en `me`, `members` y `MemberJoined`; ausencia d
 
 ## Verificación
 
-- `dotnet build api/Nexora.slnx` y `dotnet test api/Nexora.slnx` (con Docker en marcha).
+- `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx` (con Docker en marcha).
 - En `web/`: `npm run build`, `npm run lint` y `npm test`.
 - `npm run test:e2e`, con la API levantada con docker compose, `AUTH_COOKIE_SECURE=false` y `RATE_LIMITING_ENABLED=false` en local (solo local, nunca en producción). Incluye `perfil.spec.ts`, `sesion.spec.ts`, `flujos.spec.ts` y `capturas.spec.ts`.
 - `node .githooks/scan-leaks.mjs --all`.
