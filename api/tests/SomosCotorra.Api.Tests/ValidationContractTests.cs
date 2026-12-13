@@ -29,6 +29,8 @@ public class ValidationContractTests(ApiFactory factory)
 
     private static readonly string WrongPass = "incorrecta-" + Guid.NewGuid().ToString("N")[..8];
     private static string Long(int length) => new('a', length);
+    /// <summary>Contraseña de la longitud exacta que cumple la composición exigida.</summary>
+    private static string StrongPass(int length) => "Aa1!" + Long(length - 4);
     private static string Mentions(int count) => string.Join(" ", Enumerable.Range(0, count).Select(_ => $"<@{Guid.NewGuid()}>"));
 
     // Mensajes literales de hoy (los que la web muestra).
@@ -37,7 +39,7 @@ public class ValidationContractTests(ApiFactory factory)
     private const string NameControl = "No puede contener caracteres de control.";
     private const string EmailInvalid = "El correo no es válido.";
     private const string PasswordRequired128 = "La contraseña es obligatoria y debe tener como máximo 128 caracteres.";
-    private const string PasswordPolicy = "La contraseña no cumple los requisitos (mínimo 10 caracteres).";
+    private const string PasswordPolicy = "La contraseña no cumple los requisitos (mínimo 10 caracteres, con mayúscula, minúscula, número y símbolo).";
     private const string PasswordWrong = "La contraseña no es correcta.";
     private const string ContentLength = "Debe tener entre 1 y 2000 caracteres.";
     private const string PositionRange = "La posición debe estar entre 0 y 10000.";
@@ -894,7 +896,7 @@ public class ValidationContractTests(ApiFactory factory)
             new { email = email256, displayName = "Ana", password = ApiFactory.TestPass, inviteCode = invite.Code });
         await Assert.That(byEmail.StatusCode).IsEqualTo(HttpStatusCode.Created);
         var byPassword = await Anonymous("/api/auth/register",
-            new { email = NewEmail(), displayName = "Ana", password = Long(128), inviteCode = invite.Code });
+            new { email = NewEmail(), displayName = "Ana", password = StrongPass(128), inviteCode = invite.Code });
         await Assert.That(byPassword.StatusCode).IsEqualTo(HttpStatusCode.Created);
     }
 
@@ -921,7 +923,7 @@ public class ValidationContractTests(ApiFactory factory)
         var user = await factory.CreateUserAsync();
         var email256 = Email256();
         await Assert.That((await user.Put("/api/me/email", new { email = email256, currentPassword = ApiFactory.TestPass })).StatusCode).IsEqualTo(HttpStatusCode.OK);
-        var changed = await user.Post("/api/auth/password", new { currentPassword = ApiFactory.TestPass, newPassword = Long(128) });
+        var changed = await user.Post("/api/auth/password", new { currentPassword = ApiFactory.TestPass, newPassword = StrongPass(128) });
         await Assert.That(changed.StatusCode).IsEqualTo(HttpStatusCode.OK);
     }
 

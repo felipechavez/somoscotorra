@@ -20,7 +20,7 @@ namespace SomosCotorra.Api.Tests;
 public class AccountTests(ApiFactory factory)
 {
     private const string WrongPass = "not-the-right-one";
-    private const string NewPass = "otra-clave-de-prueba-77";
+    private const string NewPass = "Otra-clave-de-prueba-77";
 
     private static string NewEmail() => $"{Guid.NewGuid():N}@example.com";
 

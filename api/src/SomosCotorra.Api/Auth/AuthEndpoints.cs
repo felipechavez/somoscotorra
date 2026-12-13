@@ -78,7 +78,7 @@ public static class AuthEndpoints
             // La transacción se revierte al salir: la invitación no se consume.
             if (created.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
                 return ApiResults.Conflict("No se pudo completar el registro con esos datos.");
-            errors.Add("password", "La contraseña no cumple los requisitos (mínimo 10 caracteres).");
+            errors.Add("password", "La contraseña no cumple los requisitos (mínimo 10 caracteres, con mayúscula, minúscula, número y símbolo).");
             return errors.ToResult();
         }
 
