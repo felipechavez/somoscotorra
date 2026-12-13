@@ -1,0 +1,49 @@
+# Changelog
+
+## [0.2.0](https://github.com/felipechavez/somoscotorra/compare/0.1.0...0.2.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **desktop:** distribuir la app como ejecutable portable con auto-update firmado
+* **desktop:** cambiar la marca a Cotorra y el identificador de la app a app.somoscotorra.desktop
+* **web:** cambiar la marca a Cotorra con su logotipo y los identificadores locales a somoscotorra
+* **infra:** renombrar los proyectos de compose, la base, el bucket y las variables a somoscotorra y COTORRA_
+* **api:** renombrar la cookie de sesión, el emisor del JWT y el prefijo de Redis a somoscotorra
+
+### Funcionalidades
+
+* añadir el isotipo de Cotorra, los iconos de escritorio y el favicon ([9001c92](https://github.com/felipechavez/somoscotorra/commit/9001c927245f18080db060f06036b47945c7236f))
+* añadir pantalla compartida de la fase 4 ([fe82b55](https://github.com/felipechavez/somoscotorra/commit/fe82b5546c63db9dfb41771e9461885353316765))
+* añadir producción, moderación, cifrado E2E y app de escritorio con Tauri ([d47e0ad](https://github.com/felipechavez/somoscotorra/commit/d47e0add1ebe6803a683a58d45628a1858ec54fc))
+* **api:** añadir perfil, sesiones, borrado de cuenta y avatar ([97a9d5c](https://github.com/felipechavez/somoscotorra/commit/97a9d5cf094be66949774ca4270563521a120c1e))
+* **api:** chat en tiempo real con mensajes, menciones, adjuntos y no leídos ([20de670](https://github.com/felipechavez/somoscotorra/commit/20de6703dda625bbe0eab948a50d52e8d53b82a5))
+* **api:** fase 1 con autenticación, servidores, canales e invitaciones ([b8bae43](https://github.com/felipechavez/somoscotorra/commit/b8bae438e6c42201def6ad30c82708ce586d7423))
+* **api:** voz con LiveKit: tokens, webhooks, estado de voz y revocación ([f2728ea](https://github.com/felipechavez/somoscotorra/commit/f2728ead4d1f78bc67c19cd3a9c6f57e0321f196))
+* **desktop:** cambiar la marca a Cotorra y el identificador de la app a app.somoscotorra.desktop ([480d444](https://github.com/felipechavez/somoscotorra/commit/480d444ba226b4b6fb40ce854bb5f155908caee2))
+* **desktop:** distribuir la app como ejecutable portable con auto-update firmado ([7bef8e8](https://github.com/felipechavez/somoscotorra/commit/7bef8e842c2ac9c68d7f98c1bd9fdbeee038ca3c))
+* **gateway:** añadir API gateway con YARP delante de la API ([0e0b4bd](https://github.com/felipechavez/somoscotorra/commit/0e0b4bddb5e1aea2fcc43993742de2454ee2e81d))
+* **web:** añadir cliente de voz con LiveKit ([9580bb1](https://github.com/felipechavez/somoscotorra/commit/9580bb1e8697a8b0b102f3b5ee6f3febdcf4e26e))
+* **web:** añadir configuración de usuario, avatar y tiempo real ([ab46bc1](https://github.com/felipechavez/somoscotorra/commit/ab46bc11d5426bd1afcc24c6cc00e9cafbb1a66c))
+* **web:** añadir el logotipo de Cotorra ([97a3afb](https://github.com/felipechavez/somoscotorra/commit/97a3afbabf74d3c5fc539960712014b52ba3650a))
+* **web:** cambiar la marca a Cotorra con su logotipo y los identificadores locales a somoscotorra ([6b720f9](https://github.com/felipechavez/somoscotorra/commit/6b720f961b3aae9be1f1dc9cac87c9e2e25d545a))
+* **web:** cliente de chat de la fase 2 ([3302e45](https://github.com/felipechavez/somoscotorra/commit/3302e45a9487ac0d804858a46018a9b47b47fb38))
+* **web:** cliente React de la fase 1 ([ef4b9a6](https://github.com/felipechavez/somoscotorra/commit/ef4b9a61d5092cfc9b51b9622dff380c22f9777c))
+* **web:** desactivar el menú contextual del navegador en escritorio ([9d5cc03](https://github.com/felipechavez/somoscotorra/commit/9d5cc0367edd4372530beb7e4d0ccaa2f1e99669))
+* **web:** rediseño visual con tokens, fuentes locales, dock de voz y cajón de miembros ([0a5c6ee](https://github.com/felipechavez/somoscotorra/commit/0a5c6eefdb2d711e258d33503369aa78bb6afc0a))
+* **web:** reproducir sonidos al entrar y salir de voz ([4015e62](https://github.com/felipechavez/somoscotorra/commit/4015e6238bb98423e02f06427c68189e2e17aaa4))
+
+
+### Correcciones
+
+* **web:** mostrar el isotipo del rail como ficha redondeada en vez de un rombo ([a6bc82f](https://github.com/felipechavez/somoscotorra/commit/a6bc82fd5e957664e68136faffc5865e6b3bb730))
+
+
+### Refactorización
+
+* **api:** renombrar la cookie de sesión, el emisor del JWT y el prefijo de Redis a somoscotorra ([d16c9a5](https://github.com/felipechavez/somoscotorra/commit/d16c9a59ce69b09a56f55f14e828fb1af04f3078))
+
+
+### Compilación
+
+* **infra:** renombrar los proyectos de compose, la base, el bucket y las variables a somoscotorra y COTORRA_ ([48f130d](https://github.com/felipechavez/somoscotorra/commit/48f130d283bc2df4cd4d9c7322d7a6e7d39e9981))
