@@ -226,11 +226,11 @@ Un enlace `/invite/<código>` rellena el código en el registro o, con sesión i
 cd desktop
 npm ci
 npm run dev      # con la API del compose y el `npm run dev` de web/ levantados
-# instalador NSIS firmado (clave de firma y pública por entorno, nunca en el repositorio; ver desktop/README.md)
+# ejecutable portable firmado (clave de firma y pública por entorno, nunca en el repositorio; ver desktop/README.md)
 COTORRA_APP_URL=https://app.example.com COTORRA_UPDATER_PUBKEY=<contenido del .pub> TAURI_SIGNING_PRIVATE_KEY=<ruta de la privada> npm run build
 ```
 
-El CI (`.github/workflows/ci.yml`) tiene un job `desktop` en `windows-latest` que ejecuta `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` y `cargo test --locked` en `desktop/src-tauri` (con caché de Cargo por `Cargo.lock`) y las pruebas del script de publicación; no construye el instalador. Publicar una versión: [desktop/README.md](desktop/README.md#publicar-una-versión-auto-update) y [infra/PRODUCCION.md](infra/PRODUCCION.md).
+El CI (`.github/workflows/ci.yml`) tiene un job `desktop` en `windows-latest` que ejecuta `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` y `cargo test --locked` en `desktop/src-tauri` (con caché de Cargo por `Cargo.lock`) y las pruebas del script de publicación; no construye el ejecutable portable. Publicar una versión: [desktop/README.md](desktop/README.md#publicar-una-versión-auto-update) y [infra/PRODUCCION.md](infra/PRODUCCION.md).
 
 ## Registro
 

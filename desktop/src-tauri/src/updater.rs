@@ -5,11 +5,12 @@
 //! evento `update-available` y se le dejan dos comandos propios (`get_pending_update` e `install_update`).
 //!
 //! Flujo: tras un breve retraso al arrancar y cada 6 h se pide `latest.json` (`COTORRA_APP_URL/desktop/latest.json`). Si hay una
-//! versión mayor, se descarga el instalador y se verifica su firma con la clave pública fijada al compilar
+//! versión mayor, se descarga el ejecutable y se verifica su firma con la clave pública fijada al compilar
 //! (`COTORRA_UPDATER_PUBKEY`); solo entonces queda «pendiente», se avisa a la web y a la bandeja. `install_update` no acepta
-//! nada que no sea esa actualización pendiente ya verificada. En desarrollo el updater está desactivado.
+//! nada que no sea esa actualización pendiente ya verificada: la instalación reemplaza el propio ejecutable portable
+//! (ver `portable.rs`) y lo relanza. En desarrollo el updater está desactivado.
 
-use std::{sync::Mutex, time::Duration};
+use std::{process::Command, sync::Mutex, time::Duration};
 
 use serde::Serialize;
 use tauri::{plugin::TauriPlugin, AppHandle, Emitter, Manager, Runtime};
@@ -17,11 +18,12 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
 use crate::{
+    portable,
     state::{lock, AppState},
-    tray, MAIN_WINDOW,
+    tray, MAIN_WINDOW, SHOW_ARG,
 };
 
-/// Clave pública de minisign (base64) con la que se verifican los instaladores. Vacía en desarrollo.
+/// Clave pública de minisign (base64) con la que se verifica el ejecutable. Vacía en desarrollo.
 const PUBKEY: &str = env!("COTORRA_UPDATER_PUBKEY");
 /// `latest.json` derivado del origen de la web (lo calcula `build.rs`).
 const ENDPOINT: &str = env!("COTORRA_UPDATER_ENDPOINT");
@@ -38,7 +40,6 @@ const INSTALL_GRACE: Duration = Duration::from_secs(4);
 /// Actualización descargada y con la firma ya verificada.
 pub struct Pending {
     pub version: String,
-    update: Update,
     bytes: Vec<u8>,
 }
 
@@ -49,11 +50,7 @@ pub struct UpdateInfo {
 }
 
 pub fn plugin<R: Runtime>() -> TauriPlugin<R, tauri_plugin_updater::Config> {
-    tauri_plugin_updater::Builder::new()
-        .pubkey(PUBKEY)
-        // Va tras `/ARGS <argumentos actuales>` del instalador: ver `crate::SHOW_ARG`.
-        .installer_arg(crate::SHOW_ARG)
-        .build()
+    tauri_plugin_updater::Builder::new().pubkey(PUBKEY).build()
 }
 
 /// Pide `latest.json` y devuelve la actualización si anuncia una versión mayor que la instalada.
@@ -75,7 +72,6 @@ pub async fn download_verified(mut update: Update) -> tauri_plugin_updater::Resu
     let bytes = update.download(|_, _| {}, || {}).await?;
     Ok(Pending {
         version: update.version.clone(),
-        update,
         bytes,
     })
 }
@@ -138,19 +134,43 @@ pub fn take_pending<T>(slot: &Mutex<Option<T>>) -> Result<T, String> {
         .ok_or_else(|| "No hay ninguna actualización lista para instalar.".to_string())
 }
 
-/// Instala la actualización pendiente. En Windows, si el instalador arranca, la aplicación termina aquí.
+/// Lo que ve la web si el reemplazo falla (el motivo técnico solo va al log).
+const INSTALL_FAILED: &str = r"No se pudo actualizar: mueve Cotorra a una carpeta con permiso de escritura (por ejemplo, %LOCALAPPDATA%\Programs\Cotorra) o descarga la versión nueva desde la web.";
+
+/// Instala la actualización pendiente: reemplaza el propio ejecutable y lo relanza (la aplicación termina aquí).
+/// Si algo falla, el ejecutable queda como estaba y la actualización sigue pendiente.
 pub fn install_now(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
     let pending = take_pending(&state.pending_update)?;
-    match pending.update.install(&pending.bytes) {
-        Ok(()) => Ok(()),
+    // Antes de tocar nada: la ruta del ejecutable en marcha.
+    let target = match std::env::current_exe() {
+        Ok(target) => target,
         Err(error) => {
-            log_failure("instalar", &error);
-            // Se conserva para poder reintentar.
+            eprintln!("[updater] no se pudo localizar el ejecutable: {error}");
             *lock(&state.pending_update) = Some(pending);
-            Err("No se pudo instalar la actualización.".to_string())
+            return Err(INSTALL_FAILED.to_string());
         }
+    };
+    if let Err(error) = portable::replace_executable(&target, &pending.bytes) {
+        // Solo el motivo: nunca la ruta.
+        eprintln!(
+            "[updater] no se pudo reemplazar el ejecutable: {:?}",
+            error.kind()
+        );
+        // Se conserva para poder reintentar.
+        *lock(&state.pending_update) = Some(pending);
+        return Err(INSTALL_FAILED.to_string());
     }
+    // Suelta el mutex de instancia única antes de lanzar el nuevo: si no, el nuevo se tomaría por una segunda copia.
+    app.cleanup_before_exit();
+    // `--show`: la actualización la pide el usuario, así que vuelve visible aunque esta ejecución arrancara con `--minimized`.
+    if let Err(error) = Command::new(&target).arg(SHOW_ARG).spawn() {
+        eprintln!(
+            "[updater] no se pudo relanzar la aplicación: {:?}",
+            error.kind()
+        );
+    }
+    std::process::exit(0);
 }
 
 /// «Actualizar y reiniciar» de la bandeja: la web sale de la sala con limpieza y llama a `install_update`; si no hay web
@@ -260,7 +280,7 @@ mod tests {
         let update = tauri::async_runtime::block_on(fetch_update(&handle, url))
             .unwrap()
             .unwrap();
-        // El instalador del manifiesto de prueba no existe (puerto 1) y, aunque existiera, su firma es basura:
+        // El ejecutable del manifiesto de prueba no existe (puerto 1) y, aunque existiera, su firma es basura:
         // nunca llega a haber un «pendiente».
         assert!(tauri::async_runtime::block_on(download_verified(update)).is_err());
     }
@@ -288,15 +308,15 @@ mod tests {
         url
     }
 
-    /// Prueba de extremo a extremo con un instalador real firmado, servido por un servidor local. No instala nada.
+    /// Prueba de extremo a extremo con un ejecutable real firmado, servido por un servidor local. No instala nada.
     /// Variables: `COTORRA_TEST_EXE` (ruta del `.exe`), `COTORRA_TEST_SIG` (ruta del `.sig`), `COTORRA_TEST_VERSION`
-    /// (la versión de ese instalador) y, **al compilar la prueba**, `COTORRA_UPDATER_PUBKEY`
+    /// (la versión de ese ejecutable) y, **al compilar la prueba**, `COTORRA_UPDATER_PUBKEY`
     /// (la clave pública de la privada que lo firmó). Se ejecuta con `cargo test -- --ignored`.
     #[test]
-    #[ignore = "necesita un instalador firmado real (ver desktop/README.md)"]
-    fn descarga_y_verifica_un_instalador_firmado_real() {
+    #[ignore = "necesita un ejecutable firmado real (ver desktop/README.md)"]
+    fn descarga_y_verifica_un_ejecutable_firmado_real() {
         let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("falta {name}"));
-        let installer = std::fs::read(var("COTORRA_TEST_EXE")).unwrap();
+        let exe = std::fs::read(var("COTORRA_TEST_EXE")).unwrap();
         let signature = std::fs::read_to_string(var("COTORRA_TEST_SIG")).unwrap();
         let version = var("COTORRA_TEST_VERSION");
         let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
@@ -324,13 +344,13 @@ mod tests {
             tauri::async_runtime::block_on(download_verified(update))
         };
         // Correcto: firma válida y versión firmada igual a la anunciada.
-        let pending = check(&version, installer.clone()).expect("debería verificarse");
+        let pending = check(&version, exe.clone()).expect("debería verificarse");
         assert_eq!(pending.version, version);
-        assert_eq!(pending.bytes, installer);
-        // Un manifiesto manipulado que anuncia otra versión con la firma de este instalador se rechaza (downgrade).
-        assert!(check("999.0.0", installer.clone()).is_err());
-        // Un instalador alterado se rechaza.
-        let mut tampered = installer;
+        assert_eq!(pending.bytes, exe);
+        // Un manifiesto manipulado que anuncia otra versión con la firma de este ejecutable se rechaza (downgrade).
+        assert!(check("999.0.0", exe.clone()).is_err());
+        // Un ejecutable alterado se rechaza.
+        let mut tampered = exe;
         tampered[0] ^= 0xFF;
         assert!(check(&version, tampered).is_err());
     }

@@ -319,7 +319,17 @@ restauración. En los comandos, `<proyecto-anterior>` y `<bucket-anterior>` son 
 
 **Efectos para los usuarios.** Las sesiones abiertas caducan (cambian la cookie de sesión, el emisor y la audiencia del JWT),
 así que todos tienen que iniciar sesión de nuevo. El estado efímero de Redis (presencia, estado de voz) se reconstruye con los
-latidos y la reconciliación. Mientras dura el cambio (pasos 4 a 6) el servicio está parado.
+latidos y la reconciliación. Mientras dura el cambio (pasos 4 a 6) el servicio está parado. Además:
+
+- **Se pierden las preferencias locales del navegador y de la app de escritorio** (los dispositivos de voz elegidos y el estado del
+  panel de miembros), porque sus claves de `localStorage` cambian de nombre. Se vuelven a elegir en Configuración de usuario.
+- **Se cambia a la app de escritorio portable.** La versión anterior, con instalador, no se actualiza sola a la portable: cada
+  usuario desinstala la anterior y descarga `Cotorra_<versión>_x64-portable.exe` (ver
+  [../desktop/README.md](../desktop/README.md#dejar-la-app-de-escritorio-anterior)). Las dos versiones tienen identificadores
+  distintos, así que no comparten sesión ni ajustes.
+- **Las claves de cifrado de extremo a extremo (E2EE) de voz y pantalla derivan distinto**: la sal cambia de nombre, así que una
+  contraseña de canal da una clave diferente. Un cliente antiguo y uno nuevo **no pueden mezclarse** en un canal con E2EE: todos
+  deben usar la versión nueva de la web y de la app de escritorio.
 
 **Variante local (desarrollo).** Para copiar y restaurar el compose de desarrollo en lugar del de producción:
 `COTORRA_COMPOSE_FILES=infra/docker-compose.yml`. Los datos de desarrollo suelen ser desechables: si lo son, basta con
@@ -381,18 +391,18 @@ equipo local); no se recomienda salvo que el aviso moleste.
 ### Cliente de escritorio: releases del auto-update
 
 La app de escritorio comprueba `https://APP_DOMAIN/desktop/latest.json` (la URL sale de `COTORRA_APP_URL` al compilarla) y descarga
-el instalador firmado que ese archivo indica. Caddy sirve `/desktop/*` desde `/srv/desktop`, que es el directorio del host
+el ejecutable portable firmado que ese archivo indica. Caddy sirve `/desktop/*` desde `/srv/desktop`, que es el directorio del host
 `COTORRA_DESKTOP_DIR` montado **de solo lectura** (`infra/docker-compose.prod.yml`; el contenedor nunca escribe ahí):
 
 - `/desktop/latest.json`: `Cache-Control: no-cache` (el updater debe ver siempre la última versión).
-- Cualquier otro archivo existente (`Cotorra_<versión>_x64-setup.exe` y su `.sig`): `public, max-age=31536000, immutable`; el nombre
+- Cualquier otro archivo existente (`Cotorra_<versión>_x64-portable.exe` y su `.sig`): `public, max-age=31536000, immutable`; el nombre
   lleva la versión y no se reescribe. Un archivo que no existe da 404 sin cabecera de caché.
 - Sin listado de directorio (`/desktop/` y `/desktop` dan 404) y sin alternativa SPA: el bloque `handle @desktop` va antes del
   `handle` de la web y es independiente, así que no choca con `/assets/*` ni con las rutas del cliente. Los archivos ocultos
   (`.*`) no se sirven.
 - La CSP y el resto de cabeceras de seguridad se aplican igual (el updater lo descarga el lado nativo, no la página).
 
-Publicar una versión: copia al directorio el instalador (el `.sig` es opcional: la firma va en `latest.json`) y, **al final**, `latest.json`. No hace falta reiniciar nada. El
+Publicar una versión: copia al directorio el ejecutable `Cotorra_<versión>_x64-portable.exe` (el `.sig` es opcional: la firma va en `latest.json`) y, **al final**, `latest.json`. No hace falta reiniciar nada. El
 procedimiento completo (generar la clave de firma, compilar y firmar, generar `latest.json`) está en
 [../desktop/README.md](../desktop/README.md#publicar-una-versión-auto-update). Resumen de lo que importa al operar:
 
@@ -403,9 +413,9 @@ procedimiento completo (generar la clave de firma, compilar y firmar, generar `l
 - **Perder la clave privada impide actualizar las instalaciones existentes** (solo aceptan paquetes firmados con la pública con la
   que se compilaron): guárdala con copia de seguridad fuera del repositorio y del servidor.
 - Los archivos de `desktop-releases/` no entran en las copias de `infra/backup.sh` (son regenerables desde la compilación; guarda
-  los instaladores si quieres poder volver a publicar una versión concreta).
+  los ejecutables si quieres poder volver a publicar una versión concreta).
 
-Cómo se comprobó: stack de producción local con dominios `*.localhost`: `latest.json` con `no-cache`, instalador de prueba con caché
+Cómo se comprobó: stack de producción local con dominios `*.localhost`: `latest.json` con `no-cache`, ejecutable de prueba con caché
 larga, 404 sin listado en `/desktop/`, y el SPA y `/assets/*` intactos.
 
 ## Pendiente (partes siguientes de la Fase 6)

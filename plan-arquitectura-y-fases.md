@@ -82,12 +82,12 @@ Regla: si los usuarios son mayoritariamente Windows → Tauri. Si necesitas macO
 Web primero (texto → voz → pantalla) con .NET + LiveKit, después producción (Fase 6) y, por último, el escritorio con Tauri (Fase 5), porque la app carga la web ya desplegada y su auto-update depende del servidor de producción.
 
 ## Próximo sprint
-- ~~API gateway con YARP.~~ Hecho (`api/src/Nexora.Gateway`, plan en `.claude/plans/005-api-gateway/`): proxy inverso propio en .NET 10 con YARP, en el mismo VPS entre Caddy y la API (Caddy → gateway → API). Reenvía `/api/*`, `/hubs/*` (SignalR) y `/health`; 404 al resto (incluido el webhook de LiveKit, que va directo a la API). Límite global por IP (600/60 s), IP real por forwarded headers (Caddy 172.29.240.2 → gateway 172.29.240.3 → API), 502/504 con ProblemDetails, logs sin tokens y métricas Prometheus en el puerto interno 9464. Sin cambios en la API ni en el contrato del cliente. Varias instancias de la API (afinidad de SignalR) quedan fuera de alcance.
+- ~~API gateway con YARP.~~ Hecho (`api/src/SomosCotorra.Gateway`, plan en `.claude/plans/005-api-gateway/`): proxy inverso propio en .NET 10 con YARP, en el mismo VPS entre Caddy y la API (Caddy → gateway → API). Reenvía `/api/*`, `/hubs/*` (SignalR) y `/health`; 404 al resto (incluido el webhook de LiveKit, que va directo a la API). Límite global por IP (600/60 s), IP real por forwarded headers (Caddy 172.29.240.2 → gateway 172.29.240.3 → API), 502/504 con ProblemDetails, logs sin tokens y métricas Prometheus en el puerto interno 9464. Sin cambios en la API ni en el contrato del cliente. Varias instancias de la API (afinidad de SignalR) quedan fuera de alcance.
 - ~~Poder agregar sonidos de entrada y salida de un miembro.~~ Hecho en el cliente web (`web/src/voice/sounds.ts`).
 
 ## Pendiente
 - Validación en el VPS real: Let's Encrypt, TURN/TLS desde fuera de la red, y los scripts de backup y restauración en Linux.
 - Probar en Firefox y Safari (cliente web, incluido el cifrado E2E).
 - Comprobaciones manuales de la lista de [desktop/README.md](desktop/README.md).
-- Firma de código del instalador de Windows, si se quiere evitar SmartScreen.
+- Firma de código del ejecutable de Windows, si se quiere evitar SmartScreen.
 - Cámara: sin implementar.

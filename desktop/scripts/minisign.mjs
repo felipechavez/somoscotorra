@@ -1,5 +1,5 @@
 // Verificación de firmas minisign (formato de `tauri signer`) con node:crypto, sin dependencias.
-// Sirve para comprobar, antes de publicar, que el `.sig` del instalador corresponde a la clave pública que se compiló en la
+// Sirve para comprobar, antes de publicar, que el `.sig` del ejecutable corresponde a la clave pública que se compiló en la
 // app: con claves cruzadas el build sale bien, pero ninguna instalación aceptaría la actualización y el fallo sería invisible.
 
 import { createHash, createPublicKey, verify } from "node:crypto";
@@ -32,7 +32,7 @@ export function verifyMinisign({ pubkey, signature, data }) {
   const key = createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, pk.subarray(10)]), format: "der", type: "spki" });
   const digest = createHash("blake2b512").update(data).digest();
   if (!verify(null, digest, key, sg.subarray(10))) {
-    throw new Error("La firma del instalador no es válida para COTORRA_UPDATER_PUBKEY (¿instalador modificado o firmado con otra clave?).");
+    throw new Error("La firma del ejecutable no es válida para COTORRA_UPDATER_PUBKEY (¿ejecutable modificado o firmado con otra clave?).");
   }
   const trusted = sig[2].slice("trusted comment:".length).trim();
   const global = Buffer.from(sig[3], "base64");
@@ -47,10 +47,10 @@ export function signedVersion(trustedComment) {
   return trustedComment.split("\t").find((f) => f.startsWith("version:"))?.slice("version:".length) ?? null;
 }
 
-/** Verifica instalador + `.sig` + pubkey y que la versión firmada sea la esperada. */
+/** Verifica ejecutable + `.sig` + pubkey y que la versión firmada sea la esperada. */
 export function checkRelease({ pubkey, signature, data, version }) {
   const signed = signedVersion(verifyMinisign({ pubkey, signature, data }));
   if (signed !== version) {
-    throw new Error(`La versión firmada (${signed ?? "ninguna"}) no es la del instalador (${version}); con requireSignedVersion el updater la rechazaría.`);
+    throw new Error(`La versión firmada (${signed ?? "ninguna"}) no es la del ejecutable (${version}); con requireSignedVersion el updater la rechazaría.`);
   }
 }

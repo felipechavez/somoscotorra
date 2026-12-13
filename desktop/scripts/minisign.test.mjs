@@ -20,7 +20,7 @@ function signData({ privateKey, keyId }, data, version = "1.2.3") {
   return Buffer.from(text).toString("base64");
 }
 
-const data = Buffer.from("contenido de un instalador ficticio");
+const data = Buffer.from("contenido de un ejecutable ficticio");
 
 test("acepta una firma válida y devuelve la versión firmada", () => {
   const keys = makeKeys();
@@ -34,7 +34,7 @@ test("rechaza una pubkey que no es la pareja de la clave que firmó", () => {
   assert.throws(() => verifyMinisign({ pubkey: makeKeys().pubkey, signature, data }), /NO corresponde/);
 });
 
-test("rechaza un instalador alterado, una firma ajena con el mismo id y una versión distinta", () => {
+test("rechaza un ejecutable alterado, una firma ajena con el mismo id y una versión distinta", () => {
   const keys = makeKeys();
   const signature = signData(keys, data);
   assert.throws(() => verifyMinisign({ pubkey: keys.pubkey, signature, data: Buffer.from("otro") }), /no es válida/);

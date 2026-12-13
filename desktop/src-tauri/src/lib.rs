@@ -3,6 +3,7 @@
 
 mod commands;
 mod origin;
+mod portable;
 mod ptt;
 mod rate_limit;
 mod settings;
@@ -31,12 +32,14 @@ use webview_policy::Navigation;
 pub const MAIN_WINDOW: &str = "main";
 /// Origen con el que se compiló la aplicación (lo valida y fija `build.rs`).
 const APP_ORIGIN: &str = env!("COTORRA_APP_ORIGIN");
+/// Segundos que espera el arranque antes de borrar el `.old` de la actualización anterior: el proceso viejo ya habrá terminado.
+const CLEANUP_DELAY: Duration = Duration::from_secs(10);
 /// Notificaciones nativas que la web puede pedir por minuto (el resto se rechaza).
 const NOTIFY_PER_MINUTE: usize = 20;
 /// Argumento con el que el sistema lanza la aplicación al iniciar sesión: arranca oculta en la bandeja.
 const MINIMIZED_ARG: &str = "--minimized";
-/// Lo añade el updater al relanzar tras una actualización (siempre la pide el usuario): gana a `--minimized`, que el
-/// instalador reenvía si la app había arrancado así (el plugin 2.12 reenvía todos los argumentos del proceso y no permite quitarlos).
+/// Lo añade el updater al relanzar tras una actualización (siempre la pide el usuario): gana a `--minimized`, así la
+/// aplicación vuelve visible aunque esta ejecución hubiera arrancado oculta.
 pub const SHOW_ARG: &str = "--show";
 
 /// ¿Debe esta ejecución quedarse oculta en la bandeja? Sí con `--minimized`, salvo que también venga `--show`.
@@ -189,6 +192,13 @@ pub fn run() {
 
             let start_hidden = launches_hidden(&std::env::args().collect::<Vec<_>>());
             create_main_window(&handle, origin.clone(), !start_hidden)?;
+            // Borra el `<exe>.old` que dejó la actualización anterior (mejor esfuerzo, sin tocar el arranque).
+            if let Ok(exe) = std::env::current_exe() {
+                std::thread::spawn(move || {
+                    std::thread::sleep(CLEANUP_DELAY);
+                    portable::cleanup_previous(&exe);
+                });
+            }
             if updater::ENABLED {
                 updater::spawn_checker(handle);
             }
@@ -207,7 +217,7 @@ mod tests {
         assert!(!launches_hidden::<&str>(&[]));
         assert!(!launches_hidden(&["somoscotorra.exe"]));
         assert!(launches_hidden(&["somoscotorra.exe", "--minimized"]));
-        // Tras actualizar: el instalador reenvía --minimized y el updater añade --show al final.
+        // Si alguien añade --show a un arranque con --minimized, gana --show.
         assert!(!launches_hidden(&[
             "somoscotorra.exe",
             "--minimized",

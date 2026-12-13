@@ -72,7 +72,7 @@ jobs:
         with:
           persist-credentials: false
       # El runner ya trae Rust y MSVC; solo se asegura de que estén clippy y rustfmt. COTORRA_APP_URL queda por defecto
-      # (desarrollo): el instalador no se construye aquí.
+      # (desarrollo): el ejecutable portable no se construye aquí.
       # Node 22 explícito (mismo SHA que el job web) para `node --test` con globs.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

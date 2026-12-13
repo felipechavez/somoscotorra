@@ -1,21 +1,67 @@
-# Nexora de escritorio (Tauri v2)
+# Cotorra de escritorio (Tauri v2)
 
 La ventana carga la **web remota** (`https://APP_DOMAIN` en producción); no se empaqueta el frontend. Rust solo aporta lo nativo:
 push-to-talk global, bandeja del sistema, notificaciones, inicio con Windows y una sola instancia. Windows es la plataforma objetivo
-(WebView2); el código no usa nada exclusivo de Windows, pero solo se prueba ahí. Se actualiza sola con el updater oficial de Tauri
-(paquetes firmados que sirve Caddy desde la propia web; ver «Actualizaciones» y «Publicar una versión»).
+(WebView2); el código no usa nada exclusivo de Windows, pero solo se prueba ahí. Se distribuye como un **ejecutable portable** (un
+`.exe` suelto, sin instalador) que se actualiza solo con el updater oficial de Tauri: los paquetes van firmados y los sirve Caddy
+desde la propia web (ver «Actualizaciones» y «Publicar una versión»).
 
-Requisitos: Node 22, Rust estable (con MSVC en Windows) y WebView2 (viene con Windows 11).
+## Qué significa «portable»
+
+- Se descarga `Cotorra_<versión>_x64-portable.exe`, se guarda donde se quiera y se ejecuta. No hay instalador, ni asistente, ni
+  permisos de administrador, ni entrada en «Aplicaciones».
+- «Portable» significa aquí **sin instalación**, no «en un USB»: los datos no van junto al ejecutable sino en el perfil del usuario
+  (ver «Datos de la aplicación»), así que mover o actualizar el exe no cierra la sesión.
+- Para actualizarse, la app **reemplaza su propio ejecutable** (ver «Actualizaciones»); por eso la carpeta donde esté debe permitir
+  escribir al usuario.
+
+### Carpeta recomendada
+
+`%LOCALAPPDATA%\Programs\Cotorra\Cotorra.exe`. Es una carpeta del usuario con permiso de escritura y no la sincroniza OneDrive.
+Descarga `Cotorra_<versión>_x64-portable.exe` y guárdalo como `Cotorra.exe`; las actualizaciones conservan ese nombre. Evita
+`Program Files` (sin escritura para el usuario) y carpetas sincronizadas (OneDrive puede bloquear el archivo mientras lo reemplaza).
+
+### Requisitos del equipo
+
+- **WebView2.** Windows 11 lo incluye. En Windows 10 hay que instalar el
+  [Evergreen Runtime de WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) de Microsoft antes del primer arranque; sin
+  él la app no abre ventana y no muestra ningún mensaje. No hay instalador que lo instale por ti.
+- **SmartScreen.** El exe no lleva firma Authenticode (la firma de código sigue pendiente, ver `../plan-arquitectura-y-fases.md`),
+  así que Windows puede mostrar «Windows protegió su PC» la primera vez. Pulsa **Más información > Ejecutar de todas formas**.
+  La firma que verifica el updater es otra (minisign) y no la reconoce SmartScreen.
+- **Antivirus.** Un ejecutable sin firma Authenticode que se renombra y se reemplaza a sí mismo (`Cotorra.exe.old`, `Cotorra.exe.new`)
+  puede levantar avisos heurísticos en algunos antivirus. Si ocurre, añade la carpeta como excepción.
+- **Inicio con Windows.** La opción (Configuración de usuario > Escritorio) registra la **ruta actual** del exe. Si lo mueves,
+  desactívala y vuelve a activarla para que apunte a la ruta nueva. La instancia única va por el identificador de la app, no por la
+  ruta.
+
+### Datos de la aplicación
+
+Las guarda el perfil del usuario, con el identificador `app.somoscotorra.desktop`:
+
+- `%APPDATA%\app.somoscotorra.desktop\settings.json`: ajustes de escritorio (sin secretos; un archivo corrupto se ignora).
+- `%LOCALAPPDATA%\app.somoscotorra.desktop`: el perfil de WebView2, con la cookie de sesión.
+
+### Dejar la app de escritorio anterior
+
+La versión anterior se instalaba con un instalador y tenía otro identificador, así que **no se actualiza** a la portable: son dos
+aplicaciones distintas y las sesiones no se comparten.
+
+1. Desinstala la app de escritorio anterior en Configuración > Aplicaciones.
+2. Si quieres borrar sus datos, elimina las carpetas `%APPDATA%` y `%LOCALAPPDATA%` del identificador anterior
+   (`%APPDATA%\<identificador-anterior>` y `%LOCALAPPDATA%\<identificador-anterior>`). Es opcional.
+3. Descarga el portable y colócalo en la carpeta recomendada. Vuelve a iniciar sesión.
 
 ## Comandos
 
-Desde `desktop/`:
+Requisitos de desarrollo: Node 22 y Rust estable (con MSVC en Windows). Desde `desktop/`:
 
 ```
 npm ci
 npm run dev      # tauri dev: espera al Vite de web/ (http://localhost:5173) y abre la ventana contra él
-npm run build    # instalador NSIS firmado en src-tauri/target/release/bundle/nsis/ (necesita las variables de abajo)
-npm run test:scripts   # pruebas del script que genera latest.json
+npm run build    # ejecutable portable firmado en src-tauri/target/release/portable/ (necesita las variables de abajo)
+npm run release:manifest   # genera latest.json junto al exe firmado (ver «Publicar una versión»)
+npm run test:scripts   # pruebas de los scripts de publicación
 ```
 
 - La URL de la web se fija **al compilar** con `COTORRA_APP_URL` (solo el origen, sin ruta). Por defecto, `http://localhost:5173`
@@ -23,19 +69,35 @@ npm run test:scripts   # pruebas del script que genera latest.json
   `COTORRA_APP_URL=https://app.example.com npm run build` (en PowerShell: `$env:COTORRA_APP_URL = "https://app.example.com"`).
   Cambiar la variable recompila el crate.
 - `npm run build` exige además `COTORRA_UPDATER_PUBKEY` (la clave pública del updater: el contenido del archivo `.pub`, una línea en
-  base64) y, para firmar el paquete de actualización, `TAURI_SIGNING_PRIVATE_KEY` (y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). La clave
+  base64) y, para firmar el ejecutable, `TAURI_SIGNING_PRIVATE_KEY` (y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). La clave
   pública se inyecta al compilar (la lee `build.rs`, que rechaza un valor vacío, mal formado o que sea la clave privada) y el
   endpoint se deriva de la URL de la web: `${COTORRA_APP_URL}/desktop/latest.json`. Nada de esto se versiona. Ver «Publicar una versión».
-- Instalador NSIS, no MSI: instala por usuario sin permisos de administrador, no necesita descargar WiX y es el formato que usará
-  el updater de Tauri.
+- `npm run build` hace `tauri build --no-bundle` (sin instalador: `bundle.active` es `false` en `tauri.conf.json`), copia
+  `src-tauri/target/release/somoscotorra-desktop.exe` a `src-tauri/target/release/portable/Cotorra_<versión>_x64-portable.exe`, lo
+  firma con `tauri signer sign --app-version <versión>` (la versión va dentro del comentario firmado, que exige
+  `requireSignedVersion`) y verifica el `.sig` con la clave pública.
 - Rust (desde `desktop/src-tauri`): `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` y `cargo test --locked`
   (es lo que ejecuta el job `desktop` del CI, en `windows-latest`, junto con `node --test ../scripts`; ver `.github/workflows/ci.yml`).
+  El CI no construye el portable.
 - En equipos con poca memoria virtual, limita la compilación: `CARGO_BUILD_JOBS=2`.
 
 Estructura: `src-tauri/` (Rust: `lib.rs` ventana y arranque, `commands.rs` comandos del puente, `ptt.rs`, `tray.rs`, `settings.rs`,
-`updater.rs`, `rate_limit.rs`, `webview_policy.rs`, `origin.rs`; `build.rs` valida las variables y genera la capacidad), `scripts/`
-(`release-manifest.mjs`, que genera `latest.json`) y `ui/` (carpeta mínima que Tauri exige como `frontendDist`; la
-ventana no la usa). Los iconos salen de `src-tauri/icons/source.png` (imagen propia) con `npx tauri icon`.
+`updater.rs`, `portable.rs` reemplazo del exe, `rate_limit.rs`, `webview_policy.rs`, `origin.rs`; `build.rs` valida las variables y
+genera la capacidad), `scripts/` (`build.mjs`, `minisign.mjs` y `release-manifest.mjs`, que genera `latest.json`) y `ui/` (carpeta
+mínima que Tauri exige como `frontendDist`; la ventana no la usa).
+
+### Iconos
+
+Los iconos salen de `src-tauri/icons/source.png` (imagen cuadrada propia, 1024x1024). Para regenerarlos, desde `desktop/`:
+
+```
+npx tauri icon src-tauri/icons/source.png -o C:\ruta\fuera\del\repo\iconos
+```
+
+El comando genera además iconos de móvil y `Square*`, que aquí sobran: **copia a `src-tauri/icons/` solo estos seis archivos**
+(`bundle.icon` de `tauri.conf.json` los usa para el icono del exe, la ventana y la bandeja): `32x32.png`, `128x128.png`,
+`128x128@2x.png`, `icon.png`, `icon.icns` e `icon.ico`. Si quieres actualizar también el de la web, `web/public/favicon.ico` es copia
+de `icon.ico` y `web/public/images/cotorra-isotipo-128.png` es copia de `128x128.png`.
 
 ## Seguridad
 
@@ -64,6 +126,9 @@ ventana no la usa). Los iconos salen de `src-tauri/icons/source.png` (imagen pro
   **automáticamente** a `postMessage`, que no pasa por la CSP; el resto de llamadas ya no intentan el `fetch`. Verificado con la
   CSP de producción: `window.__TAURI__` existe, `invoke` y `listen` funcionan y solo hay esa violación. No se ha ampliado la CSP
   para todos los navegadores por un aviso en consola; ver [../infra/PRODUCCION.md](../infra/PRODUCCION.md).
+- **El reemplazo solo escribe bytes verificados.** `Update::download` comprueba la firma minisign con la clave pública fijada al
+  compilar y la versión firmada antes de devolver nada; `install_update` solo actúa sobre esa actualización pendiente y nunca
+  recibe una URL ni un archivo.
 
 ## Funciones
 
@@ -80,92 +145,129 @@ ventana no la usa). Los iconos salen de `src-tauri/icons/source.png` (imagen pro
 - **Notificaciones nativas.** Con la ventana sin foco: menciones (por defecto) y, opcionalmente, cualquier mensaje. Texto: «X te ha
   mencionado en #canal», sin el contenido del mensaje. Un clic en la notificación enfoca la ventana (el plugin lo informa en
   Windows mientras el aviso está en pantalla, no cuando ya pasó al Centro de actividades). En desarrollo Windows las atribuye a
-  otra identidad de aplicación; en el instalador usan la de Nexora.
-- **Inicio con Windows** (desactivado por defecto): clave `Run` del usuario con `--minimized`: arranca oculto en la bandeja.
-  Pruébalo solo con la app instalada (en desarrollo registraría el ejecutable de `target/debug`).
+  otra identidad de aplicación; la versión portable no registra un acceso directo en el menú Inicio, así que comprueba que los
+  avisos aparecen (punto 5 de la lista manual).
+- **Inicio con Windows** (desactivado por defecto): clave `Run` del usuario con la ruta del exe y `--minimized`: arranca oculto en la
+  bandeja. Pruébalo solo con el exe portable en su carpeta definitiva (en desarrollo registraría el ejecutable de `target/debug`) y,
+  si mueves el exe, desactívalo y actívalo de nuevo.
 - **Menú contextual del navegador desactivado** (Atrás, Guardar como, Inspeccionar…): el clic derecho no hace nada salvo en
   campos de texto y con texto seleccionado (cortar/copiar/pegar). Lo aplica la web (`web/src/desktop/contextMenu.ts`).
 - **Actualizaciones.** Con el updater oficial de Tauri (`tauri-plugin-updater`, versión fijada). La comprobación la hace solo Rust
   (la web no tiene los permisos del plugin): 45 s después de arrancar y cada 6 h pide `${COTORRA_APP_URL}/desktop/latest.json`. Si
-  anuncia una versión mayor, descarga el instalador y verifica su firma con la clave pública fijada al compilar (y que la versión
+  anuncia una versión mayor, descarga el ejecutable y verifica su firma con la clave pública fijada al compilar (y que la versión
   firmada coincida con la anunciada: `requireSignedVersion`, contra bajadas de versión). Solo entonces avisa a la web (evento
   `update-available`; un aviso discreto con «Actualizar y reiniciar») y añade «Actualizar a X y reiniciar» al menú de la bandeja.
   Al aceptar, la web sale de la sala de voz con limpieza (como «Salir») y llama a `install_update`, que solo instala la
-  actualización pendiente ya verificada (no recibe URL ni archivo); el instalador NSIS se ejecuta en modo pasivo y reinicia la
-  app (el instalador relanza con los mismos argumentos del proceso; como `--minimized` del inicio con Windows se reenviaría, el
-  updater añade `--show`, que gana, para que tras pulsar «Actualizar» la ventana quede visible). Si la web no responde en 4 s
-  desde la bandeja, se instala igualmente. Los fallos (sin red, 404, firma inválida) se anotan
-  en stderr (solo el motivo) y no afectan a la app; se reintenta en el siguiente ciclo. Desactivado en desarrollo y sin clave.
-  Mientras se descarga y verifica, el paquete está en memoria; no se escribe nada en disco hasta instalar.
-- **Ajustes de escritorio** (se cambian en Configuración de usuario > Escritorio; el avatar del rail abre esa página) en `%APPDATA%\app.nexora.desktop\settings.json` (sin secretos; un archivo corrupto se ignora). El WebView2 guarda su
-  perfil (cookie de sesión incluida) en `%LOCALAPPDATA%\app.nexora.desktop`.
+  actualización pendiente ya verificada (no recibe URL ni archivo). Si la web no responde en 4 s desde la bandeja, se instala
+  igualmente. Los fallos (sin red, 404, firma inválida) se anotan en stderr (solo el motivo) y no afectan a la app; se reintenta en
+  el siguiente ciclo. Desactivado en desarrollo y sin clave. Mientras se descarga y verifica, el paquete está en memoria; no se
+  escribe nada en disco hasta instalar.
+  - **Reemplazo del ejecutable** (`src-tauri/src/portable.rs`). La app no usa `Update::install` (que lanzaría el exe descargado
+    como si fuera un instalador): calcula la ruta de su exe con `current_exe()` **antes** de tocar nada y, en su carpeta:
+    1. escribe los bytes verificados en `Cotorra.exe.new` y los sincroniza a disco; si falla, borra el `.new` y no toca nada;
+    2. borra un `Cotorra.exe.old` previo, si lo hay;
+    3. renombra `Cotorra.exe` a `Cotorra.exe.old` (Windows permite renombrar un exe en ejecución);
+    4. renombra `Cotorra.exe.new` a `Cotorra.exe`; si falla, deshace el paso 3 y borra el `.new`.
+
+    Si algo falla, el exe queda como estaba, la actualización sigue pendiente y la web recibe «No se pudo actualizar: mueve Cotorra a
+    una carpeta con permiso de escritura (por ejemplo, `%LOCALAPPDATA%\Programs\Cotorra`) o descarga la versión nueva desde la web».
+    Si funciona, la app suelta sus recursos (`cleanup_before_exit`, que libera el mutex de instancia única), lanza el exe nuevo con
+    `--show` y termina; `--show` gana a `--minimized` para que tras pulsar «Actualizar» la ventana quede visible aunque la app
+    hubiera arrancado oculta con el inicio de Windows. A los pocos segundos del siguiente arranque borra el `.old`, sin que un
+    fallo afecte a la app.
+- **Ajustes de escritorio** (se cambian en Configuración de usuario > Escritorio; el avatar del rail abre esa página) en
+  `%APPDATA%\app.somoscotorra.desktop\settings.json`. El WebView2 guarda su perfil (cookie de sesión incluida) en
+  `%LOCALAPPDATA%\app.somoscotorra.desktop`.
 
 ## Publicar una versión (auto-update)
 
-Los paquetes de actualización se firman con una clave de minisign que genera la CLI de Tauri. **La clave privada nunca entra en el
+Los ejecutables se firman con una clave de minisign que genera la CLI de Tauri. **La clave privada nunca entra en el
 repositorio.** Si se pierde (o se filtra y hay que cambiarla), las instalaciones existentes **no podrán actualizarse**: solo
-aceptan paquetes firmados con la clave pública con la que se compilaron, así que habría que pedir a todos que instalen a mano una
-versión nueva compilada con otra clave. Guarda la privada y su contraseña en un gestor de secretos, con copia de seguridad fuera
+aceptan paquetes firmados con la clave pública con la que se compilaron, así que habría que pedir a todos que descarguen a mano
+una versión nueva compilada con otra clave. Guarda la privada y su contraseña en un gestor de secretos, con copia de seguridad fuera
 del repositorio y del servidor.
 
-1. **Generar la clave (una sola vez)**, fuera del repositorio:
-   `npx tauri signer generate -w C:\ruta\fuera\del\repo\nexora-updater.key` (pide una contraseña). Crea la privada
-   (`nexora-updater.key`) y la pública (`nexora-updater.key.pub`). Guarda ambas y la contraseña con copia de seguridad.
+**La clave de siempre.** Este cambio de nombre no genera ninguna clave nueva: `COTORRA_UPDATER_PUBKEY` y `TAURI_SIGNING_PRIVATE_KEY`
+son la **misma pareja de claves** que ya se usaba, cualquiera que sea el nombre de sus archivos. Si una compilación usa otra
+pareja, las instalaciones existentes rechazarán la actualización.
+
+1. **Generar la clave (solo si no existe ya)**, fuera del repositorio:
+   `npx tauri signer generate -w C:\ruta\fuera\del\repo\somoscotorra-updater.key` (pide una contraseña). Crea la privada
+   (`somoscotorra-updater.key`) y la pública (`somoscotorra-updater.key.pub`). Guarda ambas y la contraseña con copia de seguridad.
+   Si ya tienes la pareja de siempre, úsala tal cual.
 2. **Subir la versión**, igual en tres sitios: `version` en `src-tauri/tauri.conf.json`, en `src-tauri/Cargo.toml` (y `Cargo.lock`, que
    se actualiza al compilar) y en `package.json`. El script de publicación se niega a continuar si no coinciden. Debe ser mayor
    que la anterior (semver).
-3. **Compilar y firmar**, desde `desktop/`, con todo por entorno (PowerShell):
+3. **Compilar y firmar**, desde `desktop/`, con todo por entorno (PowerShell; ajusta los nombres de archivo a los de tu pareja de claves):
    ```
    $env:COTORRA_APP_URL = "https://app.example.com"
-   $env:COTORRA_UPDATER_PUBKEY = (Get-Content C:\ruta\fuera\del\repo\nexora-updater.key.pub -Raw)
-   $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content C:\ruta\fuera\del\repo\nexora-updater.key -Raw)
+   $env:COTORRA_UPDATER_PUBKEY = (Get-Content C:\ruta\fuera\del\repo\somoscotorra-updater.key.pub -Raw)
+   $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content C:\ruta\fuera\del\repo\somoscotorra-updater.key -Raw)
    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<contraseña>"   # la que elegiste al generarla
    npm run build
    ```
-   Salen `Nexora_<versión>_x64-setup.exe` y `Nexora_<versión>_x64-setup.exe.sig` en `src-tauri/target/release/bundle/nsis/`. Cierra la
-   sesión de PowerShell (o borra las variables) al terminar. `COTORRA_UPDATER_PUBKEY` debe ser **siempre la misma** clave pública
-   en todas las versiones.
+   Salen `Cotorra_<versión>_x64-portable.exe` y `Cotorra_<versión>_x64-portable.exe.sig` en `src-tauri/target/release/portable/`.
+   Cierra la sesión de PowerShell (o borra las variables) al terminar. `COTORRA_UPDATER_PUBKEY` debe ser **siempre la misma** clave
+   pública en todas las versiones.
 4. **Generar `latest.json`** (solo Node, sin dependencias; lee el `.sig` y arma la URL pública):
    `npm run release:manifest -- --notes "Qué cambia en esta versión"` (con `COTORRA_APP_URL` y `COTORRA_UPDATER_PUBKEY` definidas;
-   `--out` elige la carpeta de salida). Antes de escribir nada verifica el `.sig` con la clave pública (igual que hace
-   `npm run build` al terminar): si la pubkey no es la pareja de la clave que firmó, falla con un mensaje claro, porque con las
-   claves cruzadas ninguna instalación podría actualizarse. Escribe `latest.json` junto al instalador:
-   `{ "version", "notes", "pub_date", "platforms": { "windows-x86_64": { "signature", "url" } } }`.
+   `--out` elige la carpeta de salida y `--bundle` la carpeta donde están el exe y su `.sig`, por defecto `portable`). Antes de
+   escribir nada verifica el `.sig` con la clave pública (igual que hace `npm run build` al terminar): si la pubkey no es la pareja
+   de la clave que firmó, o la versión firmada no es la del exe, falla con un mensaje claro, porque con las claves cruzadas ninguna
+   instalación podría actualizarse. Escribe `latest.json` junto al exe:
+   `{ "version", "notes", "pub_date", "platforms": { "windows-x86_64": { "signature", "url" } } }`, con la URL
+   `<COTORRA_APP_URL>/desktop/Cotorra_<versión>_x64-portable.exe`.
 5. **Subir al servidor**, a `COTORRA_DESKTOP_DIR` (por defecto `infra/desktop-releases/` en el servidor; ver
-   [../infra/PRODUCCION.md](../infra/PRODUCCION.md)): primero el instalador, **al final** `latest.json`. El `.sig` es opcional en el servidor: la firma que usa el updater ya va dentro de `latest.json`; súbelo solo si quieres conservarlo junto al instalador para auditar (solo cuando
-   aparece, los clientes empiezan a ver la versión nueva). No hace falta reiniciar Caddy ni el compose. Comprueba:
-   `curl -I https://app.example.com/desktop/latest.json` (200, `Cache-Control: no-cache`) y que el instalador de la URL responde.
+   [../infra/PRODUCCION.md](../infra/PRODUCCION.md)): primero el exe, **al final** `latest.json`. El `.sig` es opcional en el servidor:
+   la firma que usa el updater ya va dentro de `latest.json`; súbelo solo si quieres conservarlo junto al exe para auditar. Solo
+   cuando `latest.json` aparece, los clientes empiezan a ver la versión nueva. No hace falta reiniciar Caddy ni el compose. Comprueba:
+   `curl -I https://app.example.com/desktop/latest.json` (200, `Cache-Control: no-cache`) y que la URL del exe responde.
 6. **Probar antes de anunciar** (opcional, sin instalar nada): `cargo test -- --ignored` en `src-tauri` ejecuta la comprobación,
-   descarga y verificación de firma contra un servidor local con un instalador real; ver los comentarios de la prueba
-   `descarga_y_verifica_un_instalador_firmado_real` en `src/updater.rs` (variables `COTORRA_TEST_EXE`, `COTORRA_TEST_SIG`,
-   `COTORRA_TEST_VERSION` y `COTORRA_UPDATER_PUBKEY` al compilar la prueba).
+   descarga y verificación de firma contra un servidor local con un exe real; ver los comentarios de la prueba
+   `descarga_y_verifica_un_ejecutable_firmado_real` en `src/updater.rs` (variables `COTORRA_TEST_EXE` con la ruta del exe firmado,
+   `COTORRA_TEST_SIG`, `COTORRA_TEST_VERSION` y `COTORRA_UPDATER_PUBKEY` al compilar la prueba).
 
 Para retirar una versión mala, vuelve a publicar un `latest.json` con una versión **mayor** (el updater nunca baja de versión).
 
 ## Lista de comprobación manual
 
-Con el stack local y `npm run dev` de `web/`, y `npm run dev` en `desktop/`:
+La hace el usuario con el exe portable firmado (`npm run build`); ningún agente ejecuta la app. Usa la carpeta recomendada y, para
+los puntos 7 a 9, un servidor de prueba (o la web de producción) con una versión 0.1.1 de prueba publicada.
 
-1. Push-to-talk con la ventana **sin foco**: activa PTT en Configuración de usuario > Escritorio, entra a una sala de voz con otra persona, pasa a otra
-   aplicación y mantén el atajo: te oye solo mientras lo mantienes; el panel dice «Transmitiendo».
-2. Compartir pantalla: elige ventana y pantalla completa; prueba «Compartir con audio del sistema» (solo audio de toda la
-   pantalla; el de una ventana suelta puede no estar disponible en Windows).
-3. Notificación de mención: otra persona te menciona con la ventana en segundo plano y oculta en la bandeja; aparece «X te ha
-   mencionado en #canal» sin el texto; haz clic y comprueba que enfoca. (Windows puede suprimir avisos con el modo «No molestar»
-   o un juego a pantalla completa.)
-4. Bandeja: cerrar la ventana la oculta (aviso la primera vez); clic en el icono la muestra; «Silenciar micro» cambia el estado
-   y el texto; «Salir» te saca de la sala (el resto ve tu salida) y cierra.
-5. Inicio con Windows (con el instalador): actívalo, cierra sesión y entra: arranca oculto en la bandeja.
-6. Enlace externo (en un mensaje) y descarga de un adjunto: se abren en el navegador del sistema, no en la ventana (las
-   descargas salen por ahí porque son una navegación al origen de MinIO).
-7. Notificación nativa en ráfaga: más de 20 avisos en un minuto (p. ej. «Notificar cualquier mensaje» en un canal muy activo) y
-   comprueba que el resto se descarta sin romper nada.
-8. Auto-update de extremo a extremo (necesita instalar, por eso es manual): instala el instalador de la versión N, publica la
-   N+1 en el servidor (procedimiento de arriba) y arranca la app. A los ~45 s aparece el aviso «Hay una versión nueva» en la web y
-   «Actualizar a N+1 y reiniciar» en la bandeja. Con una llamada de voz activa, pulsa el botón: sales de la sala (el resto ve tu
-   salida), el instalador se ejecuta en pasivo y la app reinicia en N+1. Repite desde la bandeja. Con la app apagada la versión
-   nueva se detecta en el siguiente arranque. Prueba también un `.sig` alterado o un instalador distinto: no debe aparecer ningún
-   aviso (la comprobación falla en silencio).
-9. Con la ventana real y la CSP de producción, `invoke("plugin:updater|check")` y `invoke("install_update")` sin actualización
-   pendiente: el primero se rechaza con «not allowed» y el segundo devuelve «No hay ninguna actualización lista para instalar».
-10. Actualizar desde una app arrancada con `--minimized` (inicio con Windows): al pulsar «Actualizar y reiniciar» con la ventana abierta, la versión nueva arranca con la ventana visible (comprueba que el instalador NSIS reenvía `--show` tras `/ARGS`).
+1. **Primer arranque sin instalar.** Copia `Cotorra_0.1.0_x64-portable.exe` a `%LOCALAPPDATA%\Programs\Cotorra\Cotorra.exe` y
+   ábrelo con doble clic: la ventana carga la web y permite iniciar sesión sin instalar nada (en Windows 10, con WebView2
+   instalado). Comprueba que los datos aparecen en `%APPDATA%\app.somoscotorra.desktop`.
+2. **SmartScreen.** Con el exe recién descargado, aparece el aviso de SmartScreen y se puede continuar con «Más información >
+   Ejecutar de todas formas».
+3. **Instancia única con dos copias.** Con la app abierta, ejecuta de nuevo el mismo exe (y, si quieres, otra copia en otra
+   carpeta): la segunda se cierra y enfoca la primera.
+4. **Inicio con Windows.** Actívalo, cierra sesión y entra: arranca oculto en la bandeja. Desactívalo, repite: no arranca. Mueve el
+   exe, desactiva y activa la opción y comprueba que arranca desde la ruta nueva.
+5. **Bandeja y notificaciones.** Cerrar la ventana la oculta (aviso la primera vez); clic en el icono la muestra; «Silenciar micro»
+   cambia el estado y el texto; «Salir» te saca de la sala y cierra. Con la ventana en segundo plano, otra persona te menciona: aparece
+   «X te ha mencionado en #canal» sin el texto y un clic enfoca la ventana (la versión portable no registra acceso directo en el menú
+   Inicio: comprueba que el aviso sale).
+6. **Push-to-talk** con la ventana **sin foco**: activa PTT en Configuración de usuario > Escritorio, entra a una sala de voz con otra
+   persona, pasa a otra aplicación y mantén el atajo: te oye solo mientras lo mantienes; el panel dice «Transmitiendo».
+7. **Actualización de extremo a extremo de 0.1.0 a 0.1.1.** Con la 0.1.0 en la carpeta recomendada, publica la 0.1.1 (procedimiento
+   de arriba) y arranca la app. A los ~45 s aparece el aviso «Hay una versión nueva» en la web y «Actualizar a 0.1.1 y reiniciar» en
+   la bandeja. Con una llamada de voz activa, pulsa el botón: sales de la sala (el resto ve tu salida), el exe se reemplaza, la app
+   se vuelve a abrir **visible** y muestra la 0.1.1 (compruébalo también si la 0.1.0 había arrancado con `--minimized`). Junto al exe
+   queda `Cotorra.exe.old`, y desaparece en el arranque siguiente (a los pocos segundos). Repite desde la bandeja.
+8. **Carpeta sin escritura.** Copia la 0.1.0 a una carpeta donde el usuario no pueda escribir (por ejemplo, bajo `Program Files`) y
+   haz la actualización: la web muestra «No se pudo actualizar: mueve Cotorra a una carpeta con permiso de escritura…», el exe
+   queda intacto (sin `.new` ni `.old`) y la actualización sigue pendiente.
+9. **`latest.json` con otra firma.** Publica un `latest.json` con la firma de otra clave, o con la de otra versión: no aparece
+   ningún aviso, no queda nada pendiente y el exe no se toca (la comprobación falla en silencio; el motivo va a stderr).
+10. **Icono nuevo** en el archivo `.exe` (Explorador de archivos), en la ventana (barra de tareas) y en la bandeja.
+
+Comprobaciones que no dependen del portable y se conservan:
+
+- Compartir pantalla: elige ventana y pantalla completa; prueba «Compartir con audio del sistema» (solo audio de toda la
+  pantalla; el de una ventana suelta puede no estar disponible en Windows).
+- Enlace externo (en un mensaje) y descarga de un adjunto: se abren en el navegador del sistema, no en la ventana (las descargas
+  salen por ahí porque son una navegación al origen de MinIO).
+- Notificación nativa en ráfaga: más de 20 avisos en un minuto (p. ej. «Notificar cualquier mensaje» en un canal muy activo) y
+  comprueba que el resto se descarta sin romper nada.
+- Con la ventana real y la CSP de producción, `invoke("plugin:updater|check")` y `invoke("install_update")` sin actualización
+  pendiente: el primero se rechaza con «not allowed» y el segundo devuelve «No hay ninguna actualización lista para instalar».
