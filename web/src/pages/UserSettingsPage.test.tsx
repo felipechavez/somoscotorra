@@ -198,7 +198,7 @@ describe("Voz y audio", () => {
     const mic = await screen.findByRole("option", { name: "Micrófono dos" });
     expect(mic).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Micrófono"), { target: { value: "mic2" } });
-    expect(localStorage.getItem("nexora.voice.input")).toBe("mic2");
+    expect(localStorage.getItem("somoscotorra.voice.input")).toBe("mic2");
     expect(setDevice).not.toHaveBeenCalled();
   });
 

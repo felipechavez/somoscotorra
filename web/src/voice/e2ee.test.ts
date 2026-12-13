@@ -23,6 +23,11 @@ describe("contraseña del canal", () => {
 });
 
 describe("sal por canal", () => {
+  it("la sal lleva el prefijo de la marca y el id del canal, y el proveedor la usa como ratchetSalt", () => {
+    expect(e2eeSalt("c1")).toBe("somoscotorra-e2ee-v1:c1");
+    expect(createKeyProvider("c1").getOptions().ratchetSalt).toBe("somoscotorra-e2ee-v1:c1");
+  });
+
   it("cada canal tiene su sal y el proveedor la usa para derivar la clave", () => {
     expect(e2eeSalt("c1")).not.toBe(e2eeSalt("c2"));
     expect(createKeyProvider("c1").getOptions().ratchetSalt).toBe(e2eeSalt("c1"));

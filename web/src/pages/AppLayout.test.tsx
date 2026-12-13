@@ -54,6 +54,15 @@ describe("AppLayout (rail del usuario)", () => {
     expect(screen.queryByRole("link", { name: /Ajustes/ })).toBeNull();
   });
 
+  it("el logotipo del rail es el isotipo decorativo (alt vacío) y la etiqueta dice COTORRA", async () => {
+    const { container } = renderLayout();
+    await screen.findByRole("button", { name: "Salir" });
+    const img = container.querySelector(".rail-logo-mark img");
+    expect(img?.getAttribute("src")).toBe("/images/cotorra-isotipo-128.png");
+    expect(img?.getAttribute("alt")).toBe("");
+    expect(container.querySelector(".rail-logo-label")?.textContent).toBe("COTORRA");
+  });
+
   it("conserva el texto «Sesión de …» dentro de .rail-user y el botón «Salir»", async () => {
     const { container } = renderLayout();
     await screen.findByRole("button", { name: "Salir" });

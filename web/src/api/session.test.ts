@@ -102,7 +102,7 @@ describe("refresh de sesión", () => {
     await Promise.all([tabA.refreshSession(), tabB.refreshSession()]);
 
     expect(locks).toHaveBeenCalledTimes(2);
-    expect(locks).toHaveBeenCalledWith("nexora-refresh", expect.any(Function));
+    expect(locks).toHaveBeenCalledWith("somoscotorra-refresh", expect.any(Function));
     expect(state.refreshCalls).toBe(2);
     expect(state.revoked).toBe(false);
     expect(tabA.getAccessToken()).toBe("token-1");

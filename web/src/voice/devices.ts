@@ -1,8 +1,8 @@
 export type DeviceKind = "audioinput" | "audiooutput";
 
 const KEYS: Record<DeviceKind, string> = {
-  audioinput: "nexora.voice.input",
-  audiooutput: "nexora.voice.output",
+  audioinput: "somoscotorra.voice.input",
+  audiooutput: "somoscotorra.voice.output",
 };
 
 /** Solo se guarda el deviceId elegido (no es un dato sensible). Un almacenamiento bloqueado no debe romper la voz. */

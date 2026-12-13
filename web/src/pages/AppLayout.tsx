@@ -110,8 +110,8 @@ function Shell() {
             <div className="app">
               <nav className="rail" aria-label="Servidores">
                 <NavLink to="/" end className="rail-logo" aria-label="Inicio" title="Inicio">
-                  <span className="rail-logo-mark" aria-hidden="true"><span>n</span></span>
-                  <span className="rail-logo-label" aria-hidden="true">NEXORA</span>
+                  <span className="rail-logo-mark" aria-hidden="true"><img src="/images/cotorra-isotipo-128.png" alt="" /></span>
+                  <span className="rail-logo-label" aria-hidden="true">COTORRA</span>
                 </NavLink>
                 <ul>
                   {value.servers.map((server) => <RailServer key={server.id} server={server} />)}

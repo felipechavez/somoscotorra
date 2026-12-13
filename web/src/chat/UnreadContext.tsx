@@ -104,7 +104,7 @@ export function UnreadProvider({ servers, children }: { servers: Server[]; child
     if (mentioned && document.hidden && currentPermission() === "granted") {
       try {
         // Sin el texto del mensaje y sin sonido.
-        new Notification("Nexora", { body: `${message.author.displayName} te ha mencionado`, tag: message.channelId, silent: true });
+        new Notification("Cotorra", { body: `${message.author.displayName} te ha mencionado`, tag: message.channelId, silent: true });
       } catch {
         // Algunos navegadores solo permiten notificaciones desde un service worker.
       }

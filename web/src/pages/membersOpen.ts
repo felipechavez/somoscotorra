@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 /** Id del `aside`: el botón de miembros de la cabecera lo referencia en `aria-controls`. */
 export const MEMBERS_DRAWER_ID = "members-drawer";
 
-const STORAGE_KEY = "nexora.members.open";
+const STORAGE_KEY = "somoscotorra.members.open";
 
 /** Cerrado por defecto. Un almacenamiento bloqueado no debe romper la pantalla: el estado vale solo para esta sesión. */
 function loadOpen(): boolean {

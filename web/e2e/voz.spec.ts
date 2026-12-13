@@ -249,7 +249,7 @@ test("los elementos de la llamada se pueden usar con el teclado y el estado se a
   const valores = await selector.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
   const elegido = valores[valores.length - 1]!;
   await selector.selectOption(elegido);
-  await expect.poll(() => a!.page.evaluate(() => localStorage.getItem("nexora.voice.input"))).toBe(elegido);
+  await expect.poll(() => a!.page.evaluate(() => localStorage.getItem("somoscotorra.voice.input"))).toBe(elegido);
 });
 
 test("el indicador de quién habla marca al que emite audio (micrófono falso)", async ({ nuevaSesion, request }) => {

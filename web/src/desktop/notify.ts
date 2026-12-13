@@ -24,8 +24,8 @@ export function messageNotification(
   message: MessageInfo,
 ): MessageNotification | null {
   const where = message.channelName ? ` en #${message.channelName}` : "";
-  if (message.mentioned && settings.notifyMentions) return { title: "Nexora", body: `${message.authorName} te ha mencionado${where}` };
-  if (settings.notifyAll) return { title: "Nexora", body: `${message.authorName} ha escrito${where}` };
+  if (message.mentioned && settings.notifyMentions) return { title: "Cotorra", body: `${message.authorName} te ha mencionado${where}` };
+  if (settings.notifyAll) return { title: "Cotorra", body: `${message.authorName} ha escrito${where}` };
   return null;
 }
 

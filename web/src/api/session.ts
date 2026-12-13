@@ -9,7 +9,7 @@ let accessToken: string | null = null;
 let inflightRefresh: Promise<AuthResponse> | null = null;
 const lostListeners = new Set<() => void>();
 
-export const REFRESH_LOCK = "nexora-refresh";
+export const REFRESH_LOCK = "somoscotorra-refresh";
 export const REFRESH_TIMEOUT_MS = 10_000;
 
 /** El servidor rechazó el token en vigor (p. ej. cambió el stamp): el siguiente token de tiempo real se renueva sí o sí. */

@@ -30,7 +30,7 @@ export function passwordProblem(password: string): string | null {
  * en dos canales da claves distintas. La sal no es secreta; solo evita claves idénticas y tablas precalculadas compartidas.
  */
 export function e2eeSalt(channelId: string): string {
-  return `nexora-e2ee-v1:${channelId}`;
+  return `somoscotorra-e2ee-v1:${channelId}`;
 }
 
 /** Lo que `Room` necesita para cifrar: el proveedor de claves (con la contraseña ya puesta) y el worker que cifra. */

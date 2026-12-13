@@ -59,8 +59,8 @@ describe("puente de escritorio con Tauri", () => {
     expect(isDesktop()).toBe(true);
     expect(await getSettings()).toEqual(SETTINGS);
     expect(api.core.invoke).toHaveBeenCalledWith("get_settings", undefined);
-    await notify("Nexora", "Ana te ha mencionado en #general");
-    expect(api.core.invoke).toHaveBeenCalledWith("notify", { title: "Nexora", body: "Ana te ha mencionado en #general" });
+    await notify("Cotorra", "Ana te ha mencionado en #general");
+    expect(api.core.invoke).toHaveBeenCalledWith("notify", { title: "Cotorra", body: "Ana te ha mencionado en #general" });
     await quitApp();
     expect(api.core.invoke).toHaveBeenCalledWith("quit_app", undefined);
   });

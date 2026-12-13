@@ -180,7 +180,7 @@ test("un archivo demasiado grande se rechaza en el cliente", async ({ nuevaSesio
   const { a } = await escenario(nuevaSesion, request);
   // Archivo disperso en disco (26 MB lógicos, casi ningún byte real): el cliente solo mira `file.size`, así que no hace
   // falta reservar 26 MB de memoria en el worker con un Buffer. Playwright recibe la ruta y no lo lee entero.
-  const dir = mkdtempSync(join(tmpdir(), "nexora-e2e-"));
+  const dir = mkdtempSync(join(tmpdir(), "somoscotorra-e2e-"));
   const ruta = join(dir, "enorme.bin");
   const fd = openSync(ruta, "w");
   try {

@@ -42,9 +42,9 @@ describe("no leídos", () => {
   it("formato del contador y del título", () => {
     expect(formatCount(99)).toBe("99");
     expect(formatCount(100)).toBe("99+");
-    expect(titleFor("Nexora", { unread: 5, mentions: 0 })).toBe("(5) Nexora");
-    expect(titleFor("Nexora", { unread: 5, mentions: 2 })).toBe("(2) Nexora");
-    expect(titleFor("Nexora", { unread: 0, mentions: 0 })).toBe("Nexora");
+    expect(titleFor("Cotorra", { unread: 5, mentions: 0 })).toBe("(5) Cotorra");
+    expect(titleFor("Cotorra", { unread: 5, mentions: 2 })).toBe("(2) Cotorra");
+    expect(titleFor("Cotorra", { unread: 0, mentions: 0 })).toBe("Cotorra");
   });
 });
 

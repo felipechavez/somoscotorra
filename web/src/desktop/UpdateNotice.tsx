@@ -42,7 +42,7 @@ export function UpdateNotice() {
   }
   return (
     <div className="notice update-notice" role="status" data-testid="update-notice">
-      <span>{error ?? `Hay una versión nueva de Nexora (${update.version}).`}</span>
+      <span>{error ?? `Hay una versión nueva de Cotorra (${update.version}).`}</span>
       <button type="button" className="secondary" disabled={busy} onClick={() => void install()}>
         {busy ? "Actualizando…" : "Actualizar y reiniciar"}
       </button>

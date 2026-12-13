@@ -6,7 +6,7 @@ const base = { authorName: "Ana", channelName: "general" };
 describe("messageNotification", () => {
   it("las menciones notifican por defecto, sin el texto del mensaje", () => {
     expect(messageNotification({ notifyMentions: true, notifyAll: false }, { ...base, mentioned: true })).toEqual({
-      title: "Nexora", body: "Ana te ha mencionado en #general",
+      title: "Cotorra", body: "Ana te ha mencionado en #general",
     });
   });
 

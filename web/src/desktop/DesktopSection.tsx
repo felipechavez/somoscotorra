@@ -84,7 +84,7 @@ export function DesktopSection() {
       <div className="field field-check">
         <label>
           <input type="checkbox" checked={settings.autostart} onChange={(e) => void update({ autostart: e.target.checked })} />{" "}
-          Iniciar Nexora con el sistema (arranca minimizado en la bandeja)
+          Iniciar Cotorra con el sistema (arranca minimizado en la bandeja)
         </label>
       </div>
       <Alert message={error} />

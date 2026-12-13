@@ -12,7 +12,8 @@ function AuthShell({ title, children }: { title: string; children: ReactNode }) 
   return (
     <main className="auth-page">
       <div className="auth-card">
-        <h1>Nexora</h1>
+        <img className="auth-logo" src="/images/cotorra-isotipo-128.png" alt="" />
+        <h1>Cotorra</h1>
         <h2>{title}</h2>
         {children}
       </div>
