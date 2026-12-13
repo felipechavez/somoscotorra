@@ -202,7 +202,10 @@ Las releases salen de la rama `release`: `.github/workflows/release.yml` se ejec
 5. **Trae `release` a `main`** (PR de `release` a `main`, o merge local), también con merge commit: así `main` recibe la versión
    nueva y `CHANGELOG.md`. Hazlo después de cada release y no borres la rama `release` al fusionar (ojo si está activado
    «Automatically delete head branches»).
-6. La subida al VPS **sigue siendo manual**: descarga los archivos de la release y haz el paso 5 de «Publicación manual».
+6. Con el despliegue automático activado (variable de repositorio `COTORRA_DEPLOY_ENABLED`; preparación en
+   [../infra/PRODUCCION.md](../infra/PRODUCCION.md#despliegue-automático-al-publicar-una-release)), el job `deploy` actualiza el VPS a
+   esa versión y sube el exe y `latest.json`. Sin él, la subida es manual: descarga los archivos de la release y haz el paso 5 de
+   «Publicación manual».
 
 Si el job de escritorio falla, corrige la causa y usa **Re-run failed jobs** (no «Re-run all jobs»: la release ya existe y el job se
 saltaría). Re-run usa el workflow y el código del mismo commit, así que solo sirve para fallos de configuración o pasajeros; un fallo
