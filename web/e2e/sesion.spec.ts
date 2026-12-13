@@ -101,7 +101,8 @@ test("registro sin invitación con usuarios existentes muestra un error", async 
   await page.goto("/register");
   await page.getByLabel("Correo electrónico").fill(cuenta.email);
   await page.getByLabel("Nombre visible").fill(cuenta.displayName);
-  await page.getByLabel("Contraseña").fill(cuenta.password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
+  await page.getByLabel("Repite la contraseña", { exact: true }).fill(cuenta.password);
   await page.getByRole("button", { name: "Crear cuenta" }).click();
 
   // Según la API el error llega como alerta general o como error del campo del código.

@@ -40,7 +40,8 @@ test("invitación: un segundo usuario entra al servidor y aparece en miembros", 
     await otra.goto(`/invite/${codigo}`);
     await otra.getByLabel("Correo electrónico").fill(invitado.email);
     await otra.getByLabel("Nombre visible").fill(invitado.displayName);
-    await otra.getByLabel("Contraseña").fill(invitado.password);
+    await otra.getByLabel("Contraseña", { exact: true }).fill(invitado.password);
+    await otra.getByLabel("Repite la contraseña", { exact: true }).fill(invitado.password);
     await otra.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(otra.getByRole("heading", { name: servidor, level: 1 })).toBeVisible();
 

@@ -143,8 +143,8 @@ describe("Mi cuenta", () => {
     vi.mocked(accountApi.changePassword).mockRejectedValue(new ApiError(400, "Error", "x", { currentPassword: ["La contraseña actual no es correcta."] }));
     renderAt("/settings/account");
     fireEvent.change(screen.getByLabelText("Contraseña actual"), { target: { value: "mala" } });
-    fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: "clave-nueva-ficticia" } });
-    fireEvent.change(screen.getByLabelText("Repite la contraseña nueva"), { target: { value: "clave-nueva-ficticia" } });
+    fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: "Clave-Nueva-Ficticia-1" } });
+    fireEvent.change(screen.getByLabelText("Repite la contraseña nueva"), { target: { value: "Clave-Nueva-Ficticia-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
     expect(await screen.findByText("La contraseña actual no es correcta.")).toBeTruthy();
     expect(logoutAll).not.toHaveBeenCalled();
@@ -153,10 +153,20 @@ describe("Mi cuenta", () => {
 
   it("una confirmación distinta no hace ninguna petición", () => {
     renderAt("/settings/account");
-    fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: "clave-nueva-ficticia" } });
+    fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: "Clave-Nueva-Ficticia-1" } });
     fireEvent.change(screen.getByLabelText("Repite la contraseña nueva"), { target: { value: "otra" } });
     fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
     expect(screen.getByText("Las contraseñas no coinciden.")).toBeTruthy();
+    expect(accountApi.changePassword).not.toHaveBeenCalled();
+  });
+
+  it("una contraseña nueva que no cumple los requisitos no hace ninguna petición", () => {
+    renderAt("/settings/account");
+    fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: "sin-mayusculas-1" } });
+    fireEvent.change(screen.getByLabelText("Repite la contraseña nueva"), { target: { value: "sin-mayusculas-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+    expect(screen.getByText(/no cumple los requisitos/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mostrar contraseña" })).toBeTruthy();
     expect(accountApi.changePassword).not.toHaveBeenCalled();
   });
 
@@ -164,8 +174,8 @@ describe("Mi cuenta", () => {
     vi.mocked(accountApi.changePassword).mockResolvedValue({ accessToken: "t", expiresIn: 900, user: auth.user });
     renderAt("/settings/account");
     fireEvent.change(screen.getByLabelText("Contraseña actual"), { target: { value: "clave-actual-ficticia" } });
-    fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: "clave-nueva-ficticia" } });
-    fireEvent.change(screen.getByLabelText("Repite la contraseña nueva"), { target: { value: "clave-nueva-ficticia" } });
+    fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: "Clave-Nueva-Ficticia-1" } });
+    fireEvent.change(screen.getByLabelText("Repite la contraseña nueva"), { target: { value: "Clave-Nueva-Ficticia-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
     expect(await screen.findByText(/Contraseña cambiada/)).toBeTruthy();
     expect(updateUser).toHaveBeenCalledWith(auth.user);

@@ -5,6 +5,8 @@ import { useAuth } from "../auth/AuthContext";
 import { Alert } from "../components/Alert";
 import { Avatar } from "../components/Avatar";
 import { Field } from "../components/Field";
+import { PasswordField } from "../components/PasswordField";
+import { meetsPasswordPolicy, PASSWORD_MISMATCH_ERROR, PASSWORD_POLICY_ERROR } from "../components/passwordPolicy";
 import { errorText } from "../hooks";
 import { AvatarImageError, prepareAvatar } from "./avatarImage";
 
@@ -165,7 +167,7 @@ function PasswordForm() {
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const [mismatch, setMismatch] = useState<string | undefined>();
+  const [invalid, setInvalid] = useState<{ next?: string | undefined; confirm?: string | undefined }>({});
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -173,11 +175,12 @@ function PasswordForm() {
     event.preventDefault();
     setError(null);
     setSaved(false);
-    if (next !== confirm) {
-      setMismatch("Las contraseñas no coinciden.");
-      return;
-    }
-    setMismatch(undefined);
+    const found = {
+      next: meetsPasswordPolicy(next) ? undefined : PASSWORD_POLICY_ERROR,
+      confirm: next === confirm ? undefined : PASSWORD_MISMATCH_ERROR,
+    };
+    setInvalid(found);
+    if (found.next || found.confirm) return;
     setBusy(true);
     try {
       // La API devuelve un access token nuevo (el stamp cambió) y `changePassword` lo guarda: la sesión sigue activa.
@@ -197,8 +200,8 @@ function PasswordForm() {
   return (
     <form onSubmit={submit} noValidate>
       <Field label="Contraseña actual" type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} error={api?.field("currentPassword")} />
-      <Field label="Contraseña nueva" type="password" value={next} autoComplete="new-password" hint="Mínimo 10 caracteres." onChange={(e) => setNext(e.target.value)} error={api?.field("newPassword")} />
-      <Field label="Repite la contraseña nueva" type="password" value={confirm} autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} error={mismatch} />
+      <PasswordField label="Contraseña nueva" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} error={invalid.next ?? api?.field("newPassword")} />
+      <Field label="Repite la contraseña nueva" type="password" value={confirm} autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} error={invalid.confirm} />
       <Alert message={generalError(error)} />
       {saved && <p className="hint" role="status">Contraseña cambiada. Se han cerrado tus otras sesiones.</p>}
       <button type="submit" disabled={busy}>Cambiar contraseña</button>

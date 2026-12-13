@@ -5,6 +5,8 @@ import { invitesApi } from "../api/client";
 import type { Server } from "../api/types";
 import { Alert } from "../components/Alert";
 import { Field } from "../components/Field";
+import { PasswordField } from "../components/PasswordField";
+import { meetsPasswordPolicy, PASSWORD_MISMATCH_ERROR, PASSWORD_POLICY_ERROR } from "../components/passwordPolicy";
 import { useAuth } from "../auth/AuthContext";
 import { errorText } from "../hooks";
 
@@ -77,13 +79,21 @@ function RegisterForm({ initialCode, loginState }: { initialCode: string; loginS
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [inviteCode, setInviteCode] = useState(initialCode);
+  const [confirm, setConfirm] = useState("");
+  const [invalid, setInvalid] = useState<{ password?: string | undefined; confirm?: string | undefined }>({});
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError(null);
+    const found = {
+      password: meetsPasswordPolicy(password) ? undefined : PASSWORD_POLICY_ERROR,
+      confirm: password === confirm ? undefined : PASSWORD_MISMATCH_ERROR,
+    };
+    setInvalid(found);
+    if (found.password || found.confirm) return;
+    setBusy(true);
     try {
       await register(email, displayName, password, inviteCode.trim());
       void navigate("/", { replace: true });
@@ -99,7 +109,8 @@ function RegisterForm({ initialCode, loginState }: { initialCode: string; loginS
       <form onSubmit={submit} noValidate>
         <Field label="Correo electrónico" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={apiError?.field("email")} />
         <Field label="Nombre visible" autoComplete="nickname" maxLength={32} value={displayName} onChange={(e) => setDisplayName(e.target.value)} error={apiError?.field("displayName")} />
-        <Field label="Contraseña" type="password" autoComplete="new-password" hint="Mínimo 10 caracteres." value={password} onChange={(e) => setPassword(e.target.value)} error={apiError?.field("password")} />
+        <PasswordField label="Contraseña" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={invalid.password ?? apiError?.field("password")} />
+        <Field label="Repite la contraseña" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={invalid.confirm} />
         <Field label="Código de invitación (opcional)" autoComplete="off" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} error={apiError?.field("inviteCode")} />
         {error && !apiError?.hasFieldErrors && <Alert message={error.message} />}
         <button type="submit" disabled={busy}>Crear cuenta</button>
