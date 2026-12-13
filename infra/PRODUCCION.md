@@ -75,6 +75,209 @@ docker compose -f infra/docker-compose.prod.yml logs -f caddy
 
 La API aplica las migraciones al arrancar. No uses `down -v` en producción: borra los datos.
 
+Con el despliegue automático activado (abajo) el clon queda en un tag (*detached HEAD*), así que `git pull` ya no sirve:
+para actualizar a mano, `git fetch --tags && git checkout X.Y.Z` y el mismo `up -d --build`.
+
+## Despliegue automático al publicar una release
+
+Opcional. Al publicar una release (no en cada push a `main`), el job `deploy` de `.github/workflows/release.yml` entra por
+SSH al VPS y ejecuta `infra/deploy.sh`, que:
+
+1. Recibe la versión, el portable y `latest.json`, y los valida antes de tocar nada.
+2. Descarga el tag y se niega a seguir si el clon tiene cambios en archivos versionados o commits que el tag no contiene
+   (una versión posterior, o `main` por delante de la release).
+3. Hace una copia de seguridad con `infra/backup.sh`; si falla, no despliega.
+4. Hace `checkout` de exactamente ese tag y ejecuta `up -d --build --wait` (hasta 10 minutos para que todo esté sano; el
+   tiempo de compilación va aparte). Desde el `checkout` termina aunque se corte la sesión SSH o se cancele el job.
+5. Solo si todo está sano, copia el portable y **al final** `latest.json` a `COTORRA_DESKTOP_DIR`.
+
+La salida de compose no llega a los logs de GitHub (visibles para cualquiera si el repositorio es público): queda en el VPS,
+en `.git/cotorra-deploy-X.Y.Z.log` dentro del clon. En Actions se ven los pasos del script y la salida de la copia previa
+(rutas del servidor y tamaño de la copia).
+
+No toca `infra/.env`, las copias ni los volúmenes. No reinicia los contenedores cuyo único cambio sea un archivo montado
+(`infra/livekit.prod.yaml`, `infra/prometheus.yml`), igual que el `up` manual: reinícialos tú
+(`docker compose -f infra/docker-compose.prod.yml restart livekit`). El perfil `observabilidad` no se actualiza.
+
+### Qué riesgo asumes
+
+- **Pertenecer al grupo `docker` equivale a ser root** en el servidor: quien controle ese usuario puede montar `/` en un
+  contenedor. No es un usuario con pocos privilegios.
+- La clave SSH del despliegue no da una shell: `restrict` y `command=` solo permiten ejecutar el script. Quien la robe puede,
+  aun así, desplegar un tag que ya exista (no anterior al desplegado) y **reemplazar el portable y `latest.json`**. El updater
+  rechaza lo que no vaya firmado, pero quien descargue el `.exe` a mano desde `/desktop/` no comprueba ninguna firma.
+- El despliegue ejecuta lo que diga el tag (`docker-compose.prod.yml`, Dockerfiles). **Quien pueda publicar en la rama
+  `release`, mover tags o cambiar el workflow puede ejecutar código como root en el VPS**: protege la rama `release` y los tags
+  (Settings > Rules) y la cuenta de GitHub con 2FA.
+
+### Preparación (una sola vez)
+
+El stack tiene que estar ya en marcha (la copia previa lo necesita). En los ejemplos, el usuario es `cotorra-deploy` y el
+clon está en `/srv/somoscotorra`; pon las rutas reales. Los comandos son para Debian/Ubuntu.
+
+El clon no puede tener cambios en archivos versionados (`git status`): si cambiaste algo en el servidor, como la subred del
+compose, súbelo al repositorio o el despliegue se negará. Tampoco puede tener commits que la release no vaya a contener: si
+lo actualizas con `git pull` sobre `main`, no traigas commits posteriores al paso de `main` a `release` que vas a publicar
+(ver «El clon tiene commits que la versión no contiene»).
+
+**1. Usuario.** Sin contraseña, con shell (el comando forzado se ejecuta con ella) y en el grupo `docker`:
+
+```
+sudo adduser --disabled-password --gecos "" cotorra-deploy
+sudo usermod -aG docker cotorra-deploy
+```
+
+**2. Permisos.** El usuario debe ser dueño del clon (incluidos `infra/.env` y el directorio de releases) y del directorio de
+copias. El clon no puede estar dentro de `/root` ni de un directorio personal que no pueda leer; si lo está, muévelo (el
+nombre del proyecto de Compose es fijo, así que los volúmenes se conservan) y ejecuta un `up -d` desde la ruta nueva.
+
+```
+sudo mkdir -p /srv/somoscotorra/infra/desktop-releases /var/backups/somoscotorra
+sudo chown -R cotorra-deploy: /srv/somoscotorra /var/backups/somoscotorra
+```
+
+Si usas `COTORRA_DESKTOP_DIR` o `BACKUP_DIR` propios, aplica lo mismo a esas rutas. Pasa también el cron de copias a
+`sudo crontab -u cotorra-deploy -e` (y quítalo del usuario anterior). Ese usuario no puede crear archivos en `/var/log`:
+crea antes el log con `sudo touch /var/log/somoscotorra-backup.log && sudo chown cotorra-deploy: /var/log/somoscotorra-backup.log`.
+Desde ahora, los comandos manuales de git, compose y copias de esta guía se ejecutan como ese usuario
+(`sudo -u cotorra-deploy -H bash`); con otro, git se queja de *dubious ownership*.
+
+El usuario tiene que poder hacer `git fetch` sin preguntar nada:
+
+```
+sudo -u cotorra-deploy -H git -C /srv/somoscotorra fetch --tags
+```
+
+Si el repositorio es privado, ese `fetch` por HTTPS falla (el script no puede preguntar la contraseña): dale una *deploy
+key* de GitHub **de solo lectura** propia (distinta de la del paso 4) y pasa `origin` a SSH.
+
+```
+sudo -u cotorra-deploy -H ssh-keygen -t ed25519 -N "" -C cotorra-fetch -f /home/cotorra-deploy/.ssh/id_ed25519
+sudo cat /home/cotorra-deploy/.ssh/id_ed25519.pub   # GitHub: repositorio > Settings > Deploy keys, sin «Allow write access»
+sudo -u cotorra-deploy -H git -C /srv/somoscotorra remote set-url origin git@github.com:PROPIETARIO/somoscotorra.git
+sudo -u cotorra-deploy -H git -C /srv/somoscotorra fetch --tags
+```
+
+El primer `fetch` pide confirmar la clave de `github.com`: compárala con las huellas que publica GitHub antes de aceptar.
+
+**3. Script.** Se instala fuera del clon y propiedad de root (desde un clon que ya tenga `infra/deploy.sh`):
+
+```
+sudo install -D -m 755 -o root -g root /srv/somoscotorra/infra/deploy.sh /usr/local/lib/cotorra/deploy.sh
+```
+
+El checkout no actualiza esa copia. Cuando `infra/deploy.sh` cambie, el log del despliegue lo avisa: revisa el cambio y
+repite el `install`.
+
+**4. Clave SSH del despliegue.** En tu equipo, fuera del repositorio y sin contraseña (el job no puede teclearla):
+
+```
+ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f RUTA_FUERA_DEL_REPO/cotorra-deploy
+```
+
+En el VPS, añade **una sola línea** a `/home/cotorra-deploy/.ssh/authorized_keys` con el contenido del `.pub` tras las
+restricciones:
+
+```
+restrict,command="/bin/bash /usr/local/lib/cotorra/deploy.sh /srv/somoscotorra" ssh-ed25519 CLAVE_PUBLICA_DEL_PUB github-actions-deploy
+```
+
+```
+sudo install -d -m 700 -o cotorra-deploy -g cotorra-deploy /home/cotorra-deploy/.ssh
+sudo nano /home/cotorra-deploy/.ssh/authorized_keys
+sudo chown cotorra-deploy: /home/cotorra-deploy/.ssh/authorized_keys
+sudo chmod 600 /home/cotorra-deploy/.ssh/authorized_keys
+```
+
+Prueba desde tu equipo: `ssh -i RUTA_FUERA_DEL_REPO/cotorra-deploy cotorra-deploy@IP_DEL_VPS hola` debe responder
+«versión no válida» (y nunca abrir una shell). Si tu `sshd_config` usa `AllowUsers` o `AllowGroups`, añade el usuario. El
+puerto SSH tiene que ser alcanzable desde los runners de GitHub, que no tienen IP fija.
+
+**5. `known_hosts`.** Toma la clave del servidor **desde el propio servidor** (consola o sesión en la que ya confías), no con
+`ssh-keyscan` a ciegas: `cat /etc/ssh/ssh_host_ed25519_key.pub`. La línea del secret es el host tal como lo pondrás en
+`DEPLOY_SSH_HOST`, seguido del tipo y la clave:
+
+```
+vps.example.com ssh-ed25519 CLAVE_DEL_SERVIDOR
+[vps.example.com]:2222 ssh-ed25519 CLAVE_DEL_SERVIDOR     # si el puerto no es 22
+```
+
+**6. GitHub.** En el entorno `release` (Settings > Environments, limitado a la rama `release`), crea estos secrets:
+
+| Secret | Contenido |
+|---|---|
+| `DEPLOY_SSH_KEY` | La clave privada completa (con las líneas `BEGIN` y `END`) |
+| `DEPLOY_SSH_KNOWN_HOSTS` | La línea del paso 5 |
+| `DEPLOY_SSH_HOST` | Nombre o IP del VPS, igual que en `known_hosts` |
+| `DEPLOY_SSH_USER` | `cotorra-deploy` |
+| `DEPLOY_SSH_PORT` | `22` o el que uses |
+
+Después borra la clave privada de tu equipo (o guárdala en un gestor de secretos). Por último, en Settings > Secrets and
+variables > Actions > Variables, crea la variable **de repositorio** (no de entorno) `COTORRA_DEPLOY_ENABLED` con valor
+`true`. Sin ella, el job se salta y la release sale en verde; para desactivar el despliegue, bórrala.
+
+El workflow se ejecuta desde la rama `release`: tiene que incluir este job (llévalo desde `main` como en cualquier release).
+
+### Si falla
+
+El job queda en rojo y el mensaje dice en qué paso. Corrige la causa y usa **Re-run failed jobs** (disponible 30 días).
+Activar la variable no despliega releases anteriores: un job saltado no se repite.
+
+| Falla | Estado del servidor |
+|---|---|
+| Validación, cambios locales, commits no contenidos, `git fetch` o copia | Sin cambios |
+| `up` (build o servicios no sanos) | El clon queda en el tag nuevo y los contenedores pueden estar a medias. El escritorio no se ha publicado |
+
+Los logs no salen a GitHub: míralos en el VPS, el de compose en `.git/cotorra-deploy-X.Y.Z.log` y los de los servicios con
+`docker compose -f infra/docker-compose.prod.yml logs --since 15m api`. Las compilaciones sucesivas ocupan disco: libéralo
+de vez en cuando con `docker image prune` y `docker builder prune`.
+
+Si se cortó la sesión SSH o se canceló el job, el despliegue puede haber seguido: en ese log, cada intento que llegó al
+`checkout` empieza con `INICIO` y termina con `RESULTADO: correcto` (portable y `latest.json` publicados) o `RESULTADO:
+fallido` (un error o una interrupción, como un apagado ordenado; `latest.json` no se ha actualizado). Si al último
+`INICIO` no le sigue un `RESULTADO`, sigue en marcha o se interrumpió sin poder anotarlo (corte de corriente, `kill -9`).
+
+### El clon tiene commits que la versión no contiene
+
+El script solo avanza: lo que hay en el clon tiene que estar dentro del tag. Falla así si repites el job de una versión
+anterior a la desplegada (para eso, «Volver atrás») o si el clon está en `main` por delante de la release, por ejemplo tras
+un `git pull` con commits posteriores al paso de `main` a `release`, o posterior a traer `release` de vuelta. Mira qué
+sobra, como `cotorra-deploy`:
+
+```
+git fetch --tags
+git log --oneline X.Y.Z..HEAD
+```
+
+- **Sobra código que quieres conservar:** no toques el servidor. Publica otra versión que lo incluya (`main` a `release`,
+  como siempre) y su despliegue pasará. Con `release-please-config.json` solo generan release `feat`, `fix`, `perf` y los
+  cambios incompatibles (`!` o `BREAKING CHANGE`); el resto, incluido `revert`, no la genera por sí solo.
+- **Lo que sobra es prescindible** (por ejemplo, solo el merge que trae `release` a `main`, o documentación): comprueba que
+  no lleve migraciones (`git diff --stat X.Y.Z...HEAD -- api`, con tres puntos: lo que `HEAD` añade respecto al tag),
+  ejecuta `./infra/backup.sh` y **anota la copia de su línea `Copia creada:`**: es la que hay que restaurar si después
+  quieres volver atrás. Luego haz `git checkout X.Y.Z` y usa **Re-run failed jobs** (el job avisará de que el clon ya
+  estaba en la versión; su copia no sustituye a la anotada). Si lleva migraciones ya aplicadas, usa la opción anterior.
+
+### Volver atrás
+
+El script no baja de versión (se niega si el tag no contiene lo que hay en el clon, también al repetir un job antiguo): se
+hace a mano en el VPS, como `cotorra-deploy`.
+
+```
+git checkout X.Y.Z                                                  # la versión anterior
+docker compose -f infra/docker-compose.prod.yml up -d --build --wait
+```
+
+Las migraciones **no se deshacen**. Si la versión fallida cambió el esquema, restaura además la copia hecha antes del
+**primer intento** de desplegar esa versión: `./infra/restore.sh <copia>` (ver «Copias de seguridad y restauración»). Cada
+ejecución, también cada «Re-run failed jobs», hace una copia nueva, y las posteriores al primer intento pueden incluir ya la
+migración a medias: **no uses sin más la más reciente**. En Actions, abre el primer intento del job y busca la línea
+`Copia creada:` (un reintento lo avisa en su log). Si antes hiciste el `checkout` a mano («El clon tiene commits que la
+versión no contiene»), la buena es la copia que anotaste entonces. La retención (`BACKUP_RETENTION_DAYS`) acaba
+borrándola. Se pierde lo escrito después de esa copia. El escritorio no baja de versión: publica una versión mayor con la
+corrección. La forma más limpia de volver atrás suele ser esa: un `fix` y una release nueva (un commit `revert:` solo no
+la genera).
+
 ## Comprobaciones
 
 - `https://APP_DOMAIN/health` responde `{"status":"healthy"}`.
@@ -402,7 +605,7 @@ el ejecutable portable firmado que ese archivo indica. Caddy sirve `/desktop/*` 
   (`.*`) no se sirven.
 - La CSP y el resto de cabeceras de seguridad se aplican igual (el updater lo descarga el lado nativo, no la página).
 
-Publicar una versión: copia al directorio el ejecutable `Cotorra_<versión>_x64-portable.exe` (el `.sig` es opcional: la firma va en `latest.json`) y, **al final**, `latest.json`. No hace falta reiniciar nada. El
+Publicar una versión (lo hace solo el «Despliegue automático al publicar una release», si está activado): copia al directorio el ejecutable `Cotorra_<versión>_x64-portable.exe` (el `.sig` es opcional: la firma va en `latest.json`) y, **al final**, `latest.json`. No hace falta reiniciar nada. El
 procedimiento completo (generar la clave de firma, compilar y firmar, generar `latest.json`) está en
 [../desktop/README.md](../desktop/README.md#publicar-una-versión-auto-update). Resumen de lo que importa al operar:
 

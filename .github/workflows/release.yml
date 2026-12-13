@@ -1,6 +1,8 @@
 # Publicación: release-please mantiene un PR de release a partir de los Conventional Commits de la rama release; al fusionarlo crea el tag
-# y la release, y se compila, firma y adjunta el ejecutable portable de escritorio. La subida al VPS es manual.
-# Configuración en release-please-config.json; secrets y variables a crear, en desktop/README.md («Publicar una versión»).
+# y la release, se compila, firma y adjunta el ejecutable portable de escritorio y, si la variable de repositorio
+# COTORRA_DEPLOY_ENABLED vale "true", se despliega esa versión en el VPS por SSH (infra/PRODUCCION.md, «Despliegue automático»).
+# Configuración en release-please-config.json; secrets y variables a crear, en desktop/README.md («Publicar una versión») y en la
+# guía de producción.
 #
 # Las acciones van fijadas por SHA de commit, igual que en ci.yml.
 name: Release
@@ -100,3 +102,73 @@ jobs:
           exe="$base/Cotorra_${TAG}_x64-portable.exe"
           gh release upload "$TAG" "$exe" "$exe.sig" --clobber
           gh release upload "$TAG" "$base/latest.json" --clobber
+
+  # Despliegue en el VPS, solo de una release. La variable debe ser de repositorio: las de entorno no existen todavía al
+  # evaluar `if`. El servidor ejecuta infra/deploy.sh como comando forzado: de aquí solo recibe la versión y dos archivos.
+  # Si falla, «Re-run failed jobs» lo repite.
+  deploy:
+    name: Desplegar en el VPS
+    needs: [release-please, desktop]
+    if: needs.release-please.outputs.release_created == 'true' && vars.COTORRA_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    # Nunca dos despliegues a la vez ni se interrumpe uno en marcha.
+    concurrency:
+      group: deploy-vps
+      cancel-in-progress: false
+    permissions:
+      # Descargar los archivos de la release.
+      contents: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # De cada secret solo llega si existe, no su valor.
+      - name: Comprobar la configuración
+        env:
+          HAS_DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+          HAS_DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS != '' }}
+          HAS_DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST != '' }}
+          HAS_DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER != '' }}
+          HAS_DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT != '' }}
+        run: |
+          missing=0
+          for name in DEPLOY_SSH_KEY DEPLOY_SSH_KNOWN_HOSTS DEPLOY_SSH_HOST DEPLOY_SSH_USER DEPLOY_SSH_PORT; do
+            has="HAS_$name"
+            if [ "${!has}" != "true" ]; then
+              echo "::error::Falta el secret $name (entorno release). Ver infra/PRODUCCION.md (Despliegue automático)."
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Descargar el portable y latest.json de la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          exe="Cotorra_${TAG}_x64-portable.exe"
+          gh release download "$TAG" --dir "$RUNNER_TEMP/release" --pattern "$exe" --pattern latest.json
+          tar -C "$RUNNER_TEMP/release" -cf "$RUNNER_TEMP/payload.tar" "$exe" latest.json
+      # Cliente ssh del runner. La clave del servidor está fijada en el secret: nada de aceptar claves nuevas.
+      - name: Desplegar por SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+        run: |
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/ssh.XXXXXX")"
+          trap 'rm -rf "$dir"' EXIT
+          # Sin CR: un secret pegado desde Windows deja la clave ilegible.
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$dir/known_hosts"
+          ssh -i "$dir/key" -p "$SSH_PORT" -l "$SSH_USER" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
+            -- "$SSH_HOST" "$TAG" < "$RUNNER_TEMP/payload.tar"
