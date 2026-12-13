@@ -90,6 +90,8 @@ Modera quien es Admin u Owner del servidor, con la jerarquía de la expulsión: 
 
 ## Perfil y cuenta
 
+**Política de contraseñas.** Las contraseñas nuevas (registro y `POST /api/auth/password`) tienen entre 10 y 128 caracteres, con al menos una mayúscula (A-Z), una minúscula (a-z), un número (0-9) y un símbolo (cualquier otro carácter; la ñ, las letras con tilde y el espacio cuentan como símbolo). Si no se cumple, 400 en `errors.password` o `errors.newPassword`. El inicio de sesión, el cambio de correo y el borrado de cuenta no la aplican, así que las cuentas anteriores siguen funcionando. La web la replica en `web/src/components/passwordPolicy.ts`.
+
 Todas las rutas exigen sesión (401 sin ella). Una contraseña actual errónea siempre da 400 (nunca 401, que el cliente tomaría por sesión caducada), suma un fallo de Identity y, al quinto, bloquea la cuenta; con la cuenta bloqueada se responde el mismo 400. Solo cuenta como fallo la contraseña actual errónea: un correo no válido, una contraseña nueva fuera de política o una confirmación distinta de `ELIMINAR` dan 400 sin sumar. Ni los correos ni las contraseñas se registran en logs.
 
 | Qué | Contrato |

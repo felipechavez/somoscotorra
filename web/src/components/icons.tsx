@@ -102,6 +102,41 @@ export function SendIcon(props: IconProps) {
   );
 }
 
+export function EyeIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+      <circle cx="12" cy="12" r="3" />
+    </Glyph>
+  );
+}
+
+export function EyeOffIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M3 3l18 18" />
+    </Glyph>
+  );
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <Glyph strokeWidth={3} {...props}>
+      <path d="M20 6 9 17l-5-5" />
+    </Glyph>
+  );
+}
+
+export function CircleIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="12" cy="12" r="9" />
+    </Glyph>
+  );
+}
+
 /** La «×» del mockup es un carácter de texto; aquí es un trazo para que herede `currentColor` y el tamaño. */
 export function CloseIcon(props: IconProps) {
   return (

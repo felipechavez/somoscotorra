@@ -117,7 +117,7 @@ public static class AccountEndpoints
         var changed = await users.ChangePasswordAsync(user, request.CurrentPassword!, request.NewPassword!);
         if (!changed.Succeeded)
         {
-            errors.Add("newPassword", "La contraseña no cumple los requisitos (mínimo 10 caracteres).");
+            errors.Add("newPassword", "La contraseña no cumple los requisitos (mínimo 10 caracteres, con mayúscula, minúscula, número y símbolo).");
             return errors.ToResult();
         }
 

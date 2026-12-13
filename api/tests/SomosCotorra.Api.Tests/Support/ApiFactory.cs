@@ -33,7 +33,7 @@ public static class Json
 /// <summary>API real contra un PostgreSQL real, con su propia base de datos.</summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncInitializer
 {
-    public const string TestPass = "correct-horse-battery";
+    public const string TestPass = "Correct-Horse-Battery-7";
 
     /// <summary>Configuración aplicada al arrancar. Se puede modificar antes de la primera petición.</summary>
     public Dictionary<string, string?> Settings { get; } = new()

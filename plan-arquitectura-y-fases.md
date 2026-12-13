@@ -82,6 +82,9 @@ Regla: si los usuarios son mayoritariamente Windows → Tauri. Si necesitas macO
 Web primero (texto → voz → pantalla) con .NET + LiveKit, después producción (Fase 6) y, por último, el escritorio con Tauri (Fase 5), porque la app carga la web ya desplegada y su auto-update depende del servidor de producción.
 
 ## Próximo sprint
+- Requisitos de contraseña (plan en `.claude/plans/007-requisitos-de-contrasena/`): mayúscula, minúscula, número, símbolo y mínimo 10 caracteres, exigidos en la API y en la web; barra de fortaleza, lista de requisitos y botón para mostrar la contraseña en el registro y en el cambio de contraseña; repetir la contraseña en el registro.
+
+## Sprint anterior
 - ~~API gateway con YARP.~~ Hecho (`api/src/SomosCotorra.Gateway`, plan en `.claude/plans/005-api-gateway/`): proxy inverso propio en .NET 10 con YARP, en el mismo VPS entre Caddy y la API (Caddy → gateway → API). Reenvía `/api/*`, `/hubs/*` (SignalR) y `/health`; 404 al resto (incluido el webhook de LiveKit, que va directo a la API). Límite global por IP (600/60 s), IP real por forwarded headers (Caddy 172.29.240.2 → gateway 172.29.240.3 → API), 502/504 con ProblemDetails, logs sin tokens y métricas Prometheus en el puerto interno 9464. Sin cambios en la API ni en el contrato del cliente. Varias instancias de la API (afinidad de SignalR) quedan fuera de alcance.
 - ~~Poder agregar sonidos de entrada y salida de un miembro.~~ Hecho en el cliente web (`web/src/voice/sounds.ts`).
 

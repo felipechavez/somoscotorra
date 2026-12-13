@@ -53,9 +53,9 @@ export function nuevaCuenta(prefijo = "e2e"): Cuenta {
   };
 }
 
-/** Secreto efímero de prueba (mínimo 10 caracteres), distinto en cada llamada. */
+/** Secreto efímero de prueba, distinto en cada llamada; el prefijo garantiza la política (10+, mayúscula, minúscula, número y símbolo). */
 export function secretoAleatorio(): string {
-  return "Pw-".concat(aleatorio(9));
+  return "Pw-1".concat(aleatorio(9));
 }
 
 export function sufijo(): string {
@@ -197,7 +197,8 @@ export async function registrarPorUi(page: Page, cuenta: Cuenta, inviteCode: str
   await page.goto("/register");
   await page.getByLabel("Correo electrónico").fill(cuenta.email);
   await page.getByLabel("Nombre visible").fill(cuenta.displayName);
-  await page.getByLabel("Contraseña").fill(cuenta.password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
+  await page.getByLabel("Repite la contraseña", { exact: true }).fill(cuenta.password);
   await page.getByLabel("Código de invitación (opcional)").fill(inviteCode);
   // Se espera la respuesta del registro: con un 429 (límite de /api/auth) no habrá navegación y el fallo debe decir por qué.
   const [respuesta] = await Promise.all([
