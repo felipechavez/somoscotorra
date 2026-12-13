@@ -1,0 +1,100 @@
+# Publicación: release-please mantiene un PR de release a partir de los Conventional Commits de main; al fusionarlo crea el tag
+# y la release, y se compila, firma y adjunta el ejecutable portable de escritorio. La subida al VPS es manual.
+# Configuración en release-please-config.json; secrets y variables a crear, en desktop/README.md («Publicar una versión»).
+#
+# Las acciones van fijadas por SHA de commit, igual que en ci.yml.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      # release-please marca su PR con etiquetas (API de issues).
+      issues: write
+    # Una sola ejecución a la vez sobre el PR de release y los tags.
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Si falla, «Re-run failed jobs» lo repite con las salidas de release-please («Re-run all jobs» no: la release ya existe).
+  desktop:
+    name: Escritorio (portable firmado)
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    # Permite limitar los secrets de firma a la rama main.
+    environment: release
+    permissions:
+      # Adjuntar archivos a la release.
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      COTORRA_APP_URL: ${{ vars.COTORRA_APP_URL }}
+      COTORRA_UPDATER_PUBKEY: ${{ vars.COTORRA_UPDATER_PUBKEY }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      # Antes de compilar; del secret solo llega si existe, no su valor.
+      - name: Comprobar la configuración
+        working-directory: .
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          missing=0
+          fail() { echo "::error::$1 Ver desktop/README.md (Publicar una versión)."; missing=1; }
+          [ -n "$COTORRA_APP_URL" ] || fail "Falta la variable COTORRA_APP_URL (entorno release o repositorio)."
+          [ -n "$COTORRA_UPDATER_PUBKEY" ] || fail "Falta la variable COTORRA_UPDATER_PUBKEY (entorno release o repositorio)."
+          [ "$HAS_SIGNING_KEY" = "true" ] || fail "Falta el secret TAURI_SIGNING_PRIVATE_KEY (entorno release)."
+          exit "$missing"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      # Sin caché de npm ni de Cargo en este job: una caché envenenada acabaría dentro de un ejecutable firmado.
+      # El runner ya trae Rust estable y MSVC.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - name: Compilar y firmar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run build
+      # latest.json es público y la app no muestra las notas: solo un texto corto, sin las notas de la release.
+      - name: Generar latest.json
+        run: npm run release:manifest -- --notes "Cotorra $TAG"
+      # latest.json al final. --clobber permite repetir el job tras una subida a medias.
+      - name: Adjuntar a la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          base="src-tauri/target/release/portable"
+          exe="$base/Cotorra_${TAG}_x64-portable.exe"
+          gh release upload "$TAG" "$exe" "$exe.sig" --clobber
+          gh release upload "$TAG" "$base/latest.json" --clobber

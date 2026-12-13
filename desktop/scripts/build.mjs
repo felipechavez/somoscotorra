@@ -8,6 +8,7 @@
 // La clave pública del updater se compila dentro del exe (`plugins.updater.pubkey`); como no se versiona (tauri.conf.json la lleva
 // vacía), se inyecta aquí con `--config`, que Tauri fusiona con tauri.conf.json. El resto de variables (COTORRA_APP_URL, COTORRA_UPDATER_PUBKEY y
 // TAURI_SIGNING_PRIVATE_KEY[_PASSWORD]) las lee `build.rs` o la CLI de firma directamente del entorno.
+// La clave privada solo llega a `signer sign`: `tauri build` (y con él los `build.rs` de las dependencias) no la recibe.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -31,8 +32,10 @@ if (missing.length > 0) {
 
 const cli = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
 const config = JSON.stringify({ plugins: { updater: { pubkey } } });
-const tauri = (args) => spawnSync(process.execPath, [cli, ...args], { stdio: "inherit", env: process.env });
-const built = tauri(["build", "--no-bundle", "--config", config, ...process.argv.slice(2)]);
+const tauri = (args, env = process.env) => spawnSync(process.execPath, [cli, ...args], { stdio: "inherit", env });
+// En Windows los nombres de variable no distinguen mayúsculas, pero la copia del entorno sí: se compara en mayúsculas.
+const buildEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("TAURI_SIGNING_PRIVATE_KEY")));
+const built = tauri(["build", "--no-bundle", "--config", config, ...process.argv.slice(2)], buildEnv);
 if (built.status !== 0) process.exit(built.status ?? 1);
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");

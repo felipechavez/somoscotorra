@@ -185,7 +185,50 @@ Los ejecutables se firman con una clave de minisign que genera la CLI de Tauri. 
 repositorio.** Si se pierde (o se filtra y hay que cambiarla), las instalaciones existentes **no podrán actualizarse**: solo
 aceptan paquetes firmados con la clave pública con la que se compilaron, así que habría que pedir a todos que descarguen a mano
 una versión nueva compilada con otra clave. Guarda la privada y su contraseña en un gestor de secretos, con copia de seguridad fuera
-del repositorio y del servidor.
+del repositorio y del servidor. Para la publicación automática hay además una copia como secret de GitHub Actions (no sustituye a la
+copia de seguridad: un secret no se puede volver a leer).
+
+### Publicación automática (GitHub Actions)
+
+`.github/workflows/release.yml` se ejecuta con cada push a `main`:
+
+1. release-please mantiene un PR «chore(main): release X.Y.Z» con la versión nueva en `desktop/` y `web/` y las notas en
+   `CHANGELOG.md`, calculadas a partir de los Conventional Commits (mientras la versión sea 0.x, `feat` y los cambios incompatibles
+   suben la menor y `fix` el parche).
+2. Al **fusionar** ese PR crea el tag (`X.Y.Z`, sin «v») y la release de GitHub.
+3. El job de escritorio compila y firma el portable en `windows-latest` y adjunta a la release el exe, su `.sig` y `latest.json`.
+4. La subida al VPS **sigue siendo manual**: descarga los archivos de la release y haz el paso 5 de más abajo.
+
+Si el job de escritorio falla, corrige la causa y usa **Re-run failed jobs** (no «Re-run all jobs»: la release ya existe y el job se
+saltaría). Re-run usa el workflow y el código del mismo commit, así que solo sirve para fallos de configuración o pasajeros; un fallo
+del código se corrige publicando otra versión.
+
+Si release-please llega a crear la release pero su job falla después, repetirlo **no** activa el job de escritorio (ya no hay
+release nueva que crear) y la release queda sin archivos. Salida: compila en local desde el tag (`git fetch --tags`,
+`git checkout X.Y.Z` y los pasos 3 y 4 de «Publicación manual») y adjúntalos desde `desktop/`, con `latest.json` al final:
+
+```
+gh release upload X.Y.Z src-tauri/target/release/portable/Cotorra_X.Y.Z_x64-portable.exe src-tauri/target/release/portable/Cotorra_X.Y.Z_x64-portable.exe.sig
+gh release upload X.Y.Z src-tauri/target/release/portable/latest.json
+```
+
+Configuración en GitHub, una sola vez:
+
+- **Settings > Actions > General > Workflow permissions:** activa «Allow GitHub Actions to create and approve pull requests».
+- **Settings > Environments:** crea el entorno `release` y, en «Deployment branches and tags», permite solo `main`.
+- Secrets del entorno `release` (no del repositorio, para que el límite a `main` se aplique): `TAURI_SIGNING_PRIVATE_KEY` (contenido
+  del archivo de la clave privada) y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (si la clave tiene contraseña). Usa **la pareja de claves de
+  siempre**.
+- Variables del entorno `release` (o del repositorio): `COTORRA_APP_URL` (origen HTTPS de la web, p. ej. `https://app.example.com`) y
+  `COTORRA_UPDATER_PUBKEY` (contenido del `.pub`).
+
+El PR de release lo crea `GITHUB_TOKEN`, así que **no dispara `ci.yml`**; el CI corre sobre `main` al fusionarlo, a la vez que la
+publicación (que no lo espera). Revisa que `main` esté en verde antes de fusionar.
+
+### Publicación manual (en local)
+
+Sigue valiendo, por ejemplo sin GitHub Actions. No la mezcles con la automática para la misma versión, y deja la subida de versión en
+manos de release-please si usas sus PR.
 
 **La clave de siempre.** Este cambio de nombre no genera ninguna clave nueva: `COTORRA_UPDATER_PUBKEY` y `TAURI_SIGNING_PRIVATE_KEY`
 son la **misma pareja de claves** que ya se usaba, cualquiera que sea el nombre de sus archivos. Si una compilación usa otra
@@ -197,7 +240,7 @@ pareja, las instalaciones existentes rechazarán la actualización.
    Si ya tienes la pareja de siempre, úsala tal cual.
 2. **Subir la versión**, igual en tres sitios: `version` en `src-tauri/tauri.conf.json`, en `src-tauri/Cargo.toml` (y `Cargo.lock`, que
    se actualiza al compilar) y en `package.json`. El script de publicación se niega a continuar si no coinciden. Debe ser mayor
-   que la anterior (semver).
+   que la anterior (semver). Con la publicación automática este paso lo hace el PR de release.
 3. **Compilar y firmar**, desde `desktop/`, con todo por entorno (PowerShell; ajusta los nombres de archivo a los de tu pareja de claves):
    ```
    $env:COTORRA_APP_URL = "https://app.example.com"
