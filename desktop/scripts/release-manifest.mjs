@@ -2,11 +2,11 @@
 // Genera `latest.json` (formato estático del updater de Tauri v2) a partir de la salida de `npm run build`.
 // Sin dependencias: solo Node. Uso, desde desktop/:
 //
-//   NEXORA_APP_URL=https://app.example.com NEXORA_UPDATER_PUBKEY=<contenido del .pub> node scripts/release-manifest.mjs [--notes "texto"] [--out carpeta] [--bundle carpeta]
+//   COTORRA_APP_URL=https://app.example.com COTORRA_UPDATER_PUBKEY=<contenido del .pub> node scripts/release-manifest.mjs [--notes "texto"] [--out carpeta] [--bundle carpeta]
 //
 // Lee el instalador NSIS y su `.sig` de la carpeta del bundle, comprueba que la versión sea la misma en tauri.conf.json,
 // Cargo.toml y package.json, y escribe en `--out` (por defecto, la carpeta del bundle) `latest.json` con la URL pública
-// `<NEXORA_APP_URL>/desktop/<instalador>`. Verifica el `.sig` con NEXORA_UPDATER_PUBKEY antes de escribir nada. Después se suben a COTORRA_DESKTOP_DIR del servidor el instalador y latest.json
+// `<COTORRA_APP_URL>/desktop/<instalador>`. Verifica el `.sig` con COTORRA_UPDATER_PUBKEY antes de escribir nada. Después se suben a COTORRA_DESKTOP_DIR del servidor el instalador y latest.json
 // (este último al final, para que nadie vea un manifiesto que apunta a un archivo que aún no está). La clave privada no
 // interviene: la firma ya la hizo `tauri build` y aquí solo se lee el `.sig` (texto público).
 
@@ -43,11 +43,11 @@ export function appOrigin(raw) {
   try {
     url = new URL(String(raw ?? "").trim());
   } catch {
-    throw new Error("Define NEXORA_APP_URL con la URL HTTPS de la web (por ejemplo https://app.example.com).");
+    throw new Error("Define COTORRA_APP_URL con la URL HTTPS de la web (por ejemplo https://app.example.com).");
   }
-  if (url.protocol !== "https:") throw new Error("NEXORA_APP_URL debe ser HTTPS: el updater no acepta otro transporte en producción.");
+  if (url.protocol !== "https:") throw new Error("COTORRA_APP_URL debe ser HTTPS: el updater no acepta otro transporte en producción.");
   if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
-    throw new Error("NEXORA_APP_URL debe ser solo el origen (sin ruta, consulta, fragmento ni credenciales).");
+    throw new Error("COTORRA_APP_URL debe ser solo el origen (sin ruta, consulta, fragmento ni credenciales).");
   }
   return url.origin;
 }
@@ -86,9 +86,9 @@ function main() {
     cargo: cargoVersion(readFileSync(join(desktopDir, "src-tauri", "Cargo.toml"), "utf8")),
     npm: JSON.parse(readFileSync(join(desktopDir, "package.json"), "utf8")).version,
   });
-  const origin = appOrigin(process.env.NEXORA_APP_URL);
+  const origin = appOrigin(process.env.COTORRA_APP_URL);
   const bundle = resolve(options.bundle ?? join(desktopDir, "src-tauri", "target", "release", "bundle", "nsis"));
-  const installerName = `Nexora_${version}_x64-setup.exe`;
+  const installerName = `Cotorra_${version}_x64-setup.exe`;
   const installer = join(bundle, installerName);
   const sigFile = `${installer}.sig`;
   for (const file of [installer, sigFile]) {
@@ -98,8 +98,8 @@ function main() {
   }
   const signature = readFileSync(sigFile, "utf8");
   // Antes de publicar: el .sig debe verificarse con la clave pública compilada en la app (si no, nadie podría actualizar).
-  const pubkey = process.env.NEXORA_UPDATER_PUBKEY?.trim();
-  if (!pubkey) throw new Error("Define NEXORA_UPDATER_PUBKEY (la misma con la que compilaste) para verificar la firma antes de publicar.");
+  const pubkey = process.env.COTORRA_UPDATER_PUBKEY?.trim();
+  if (!pubkey) throw new Error("Define COTORRA_UPDATER_PUBKEY (la misma con la que compilaste) para verificar la firma antes de publicar.");
   checkRelease({ pubkey, signature, data: readFileSync(installer), version });
   const manifest = buildManifest({ version, notes: options.notes, signature, installerName, origin });
   const out = resolve(options.out ?? bundle);

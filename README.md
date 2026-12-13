@@ -220,14 +220,14 @@ Un enlace `/invite/<código>` rellena el código en el registro o, con sesión i
 
 ## Escritorio
 
-`desktop/` es la app de escritorio (Tauri v2, Windows): una ventana que **carga la web remota** (`https://APP_DOMAIN`; la URL se fija al compilar con `NEXORA_APP_URL`) y añade push-to-talk con atajo global, bandeja del sistema, notificaciones nativas (menciones, sin el texto del mensaje), inicio con Windows y una sola instancia. El puente con la web está en `web/src/desktop/` (sin dependencias; en el navegador no hace nada) y sus ajustes aparecen en la página de ajustes solo en escritorio. Se actualiza sola con el updater oficial de Tauri (paquetes firmados que Caddy sirve en `https://APP_DOMAIN/desktop/`; la web muestra un aviso y el menú de la bandeja ofrece «Actualizar y reiniciar»). La IPC solo se permite al origen exacto de la web y con los permisos mínimos. Comandos, seguridad, limitaciones y lista de comprobación manual en [desktop/README.md](desktop/README.md); la CSP en [infra/PRODUCCION.md](infra/PRODUCCION.md).
+`desktop/` es la app de escritorio (Tauri v2, Windows): una ventana que **carga la web remota** (`https://APP_DOMAIN`; la URL se fija al compilar con `COTORRA_APP_URL`) y añade push-to-talk con atajo global, bandeja del sistema, notificaciones nativas (menciones, sin el texto del mensaje), inicio con Windows y una sola instancia. El puente con la web está en `web/src/desktop/` (sin dependencias; en el navegador no hace nada) y sus ajustes aparecen en la página de ajustes solo en escritorio. Se actualiza sola con el updater oficial de Tauri (paquetes firmados que Caddy sirve en `https://APP_DOMAIN/desktop/`; la web muestra un aviso y el menú de la bandeja ofrece «Actualizar y reiniciar»). La IPC solo se permite al origen exacto de la web y con los permisos mínimos. Comandos, seguridad, limitaciones y lista de comprobación manual en [desktop/README.md](desktop/README.md); la CSP en [infra/PRODUCCION.md](infra/PRODUCCION.md).
 
 ```
 cd desktop
 npm ci
 npm run dev      # con la API del compose y el `npm run dev` de web/ levantados
 # instalador NSIS firmado (clave de firma y pública por entorno, nunca en el repositorio; ver desktop/README.md)
-NEXORA_APP_URL=https://app.example.com NEXORA_UPDATER_PUBKEY=<contenido del .pub> TAURI_SIGNING_PRIVATE_KEY=<ruta de la privada> npm run build
+COTORRA_APP_URL=https://app.example.com COTORRA_UPDATER_PUBKEY=<contenido del .pub> TAURI_SIGNING_PRIVATE_KEY=<ruta de la privada> npm run build
 ```
 
 El CI (`.github/workflows/ci.yml`) tiene un job `desktop` en `windows-latest` que ejecuta `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` y `cargo test --locked` en `desktop/src-tauri` (con caché de Cargo por `Cargo.lock`) y las pruebas del script de publicación; no construye el instalador. Publicar una versión: [desktop/README.md](desktop/README.md#publicar-una-versión-auto-update) y [infra/PRODUCCION.md](infra/PRODUCCION.md).

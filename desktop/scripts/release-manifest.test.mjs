@@ -27,7 +27,7 @@ test("genera el manifiesto estático de Tauri v2", () => {
     version: "0.2.0",
     notes: "Correcciones",
     signature: "  ZmlybWEtZmljdGljaWE=\n",
-    installerName: "Nexora_0.2.0_x64-setup.exe",
+    installerName: "Cotorra_0.2.0_x64-setup.exe",
     origin: "https://app.example.com",
     now: new Date("2026-01-02T03:04:05Z"),
   });
@@ -36,7 +36,7 @@ test("genera el manifiesto estático de Tauri v2", () => {
     notes: "Correcciones",
     pub_date: "2026-01-02T03:04:05.000Z",
     platforms: {
-      "windows-x86_64": { signature: "ZmlybWEtZmljdGljaWE=", url: "https://app.example.com/desktop/Nexora_0.2.0_x64-setup.exe" },
+      "windows-x86_64": { signature: "ZmlybWEtZmljdGljaWE=", url: "https://app.example.com/desktop/Cotorra_0.2.0_x64-setup.exe" },
     },
   });
   assert.throws(() => buildManifest({ version: "0.2.0", signature: " \n", installerName: "x.exe", origin: "https://a.example.com" }), /vacío/);

@@ -59,7 +59,7 @@ mod tests {
     fn temp_file(name: &str) -> std::path::PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "nexora-desktop-test-{}-{}",
+            "somoscotorra-desktop-test-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         ));

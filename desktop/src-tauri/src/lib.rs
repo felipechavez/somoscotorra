@@ -1,4 +1,4 @@
-//! Nexora de escritorio: la ventana carga la web remota y Rust aporta solo lo nativo (push-to-talk global, bandeja,
+//! Cotorra de escritorio: la ventana carga la web remota y Rust aporta solo lo nativo (push-to-talk global, bandeja,
 //! notificaciones, inicio con el sistema, una sola instancia). Ver `desktop/README.md`.
 
 mod commands;
@@ -30,7 +30,7 @@ use webview_policy::Navigation;
 
 pub const MAIN_WINDOW: &str = "main";
 /// Origen con el que se compiló la aplicación (lo valida y fija `build.rs`).
-const APP_ORIGIN: &str = env!("NEXORA_APP_ORIGIN");
+const APP_ORIGIN: &str = env!("COTORRA_APP_ORIGIN");
 /// Notificaciones nativas que la web puede pedir por minuto (el resto se rechaza).
 const NOTIFY_PER_MINUTE: usize = 20;
 /// Argumento con el que el sistema lanza la aplicación al iniciar sesión: arranca oculta en la bandeja.
@@ -69,7 +69,7 @@ fn create_main_window(app: &AppHandle, origin: AppOrigin, visible: bool) -> taur
 
     let window =
         WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::External(origin.url().clone()))
-            .title("Nexora")
+            .title("Cotorra")
             .inner_size(1280.0, 800.0)
             .min_inner_size(900.0, 600.0)
             .visible(visible)
@@ -122,7 +122,7 @@ fn tell_about_tray_once(app: &AppHandle) {
     let _ = app
         .notification()
         .builder()
-        .title("Nexora sigue en ejecución")
+        .title("Cotorra sigue en ejecución")
         .body("La aplicación queda en la bandeja del sistema. Para cerrarla del todo, usa «Salir» en el menú de su icono.")
         .show();
 }
@@ -195,7 +195,7 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error al ejecutar Nexora");
+        .expect("error al ejecutar Cotorra");
 }
 
 #[cfg(test)]
@@ -205,10 +205,14 @@ mod tests {
     #[test]
     fn solo_arranca_oculta_con_minimized_y_sin_show() {
         assert!(!launches_hidden::<&str>(&[]));
-        assert!(!launches_hidden(&["nexora.exe"]));
-        assert!(launches_hidden(&["nexora.exe", "--minimized"]));
+        assert!(!launches_hidden(&["somoscotorra.exe"]));
+        assert!(launches_hidden(&["somoscotorra.exe", "--minimized"]));
         // Tras actualizar: el instalador reenvía --minimized y el updater añade --show al final.
-        assert!(!launches_hidden(&["nexora.exe", "--minimized", "--show"]));
-        assert!(!launches_hidden(&["nexora.exe", "--show"]));
+        assert!(!launches_hidden(&[
+            "somoscotorra.exe",
+            "--minimized",
+            "--show"
+        ]));
+        assert!(!launches_hidden(&["somoscotorra.exe", "--show"]));
     }
 }

@@ -4,9 +4,9 @@
 //! en la capacidad remota, así que la web no puede consultar ni instalar nada por su cuenta. A la web solo se le avisa con el
 //! evento `update-available` y se le dejan dos comandos propios (`get_pending_update` e `install_update`).
 //!
-//! Flujo: tras un breve retraso al arrancar y cada 6 h se pide `latest.json` (`NEXORA_APP_URL/desktop/latest.json`). Si hay una
+//! Flujo: tras un breve retraso al arrancar y cada 6 h se pide `latest.json` (`COTORRA_APP_URL/desktop/latest.json`). Si hay una
 //! versión mayor, se descarga el instalador y se verifica su firma con la clave pública fijada al compilar
-//! (`NEXORA_UPDATER_PUBKEY`); solo entonces queda «pendiente», se avisa a la web y a la bandeja. `install_update` no acepta
+//! (`COTORRA_UPDATER_PUBKEY`); solo entonces queda «pendiente», se avisa a la web y a la bandeja. `install_update` no acepta
 //! nada que no sea esa actualización pendiente ya verificada. En desarrollo el updater está desactivado.
 
 use std::{sync::Mutex, time::Duration};
@@ -22,9 +22,9 @@ use crate::{
 };
 
 /// Clave pública de minisign (base64) con la que se verifican los instaladores. Vacía en desarrollo.
-const PUBKEY: &str = env!("NEXORA_UPDATER_PUBKEY");
+const PUBKEY: &str = env!("COTORRA_UPDATER_PUBKEY");
 /// `latest.json` derivado del origen de la web (lo calcula `build.rs`).
-const ENDPOINT: &str = env!("NEXORA_UPDATER_ENDPOINT");
+const ENDPOINT: &str = env!("COTORRA_UPDATER_ENDPOINT");
 /// Solo se actualiza en compilaciones de producción y con la clave inyectada.
 pub const ENABLED: bool = !cfg!(debug_assertions) && !PUBKEY.is_empty();
 
@@ -215,7 +215,7 @@ mod tests {
             "version": version,
             "notes": "Prueba",
             "pub_date": "2026-01-01T00:00:00Z",
-            "platforms": { platform: { "signature": "ZmlybWE=", "url": "http://127.0.0.1:1/nexora.exe" } }
+            "platforms": { platform: { "signature": "ZmlybWE=", "url": "http://127.0.0.1:1/somoscotorra.exe" } }
         })
         .to_string()
     }
@@ -269,7 +269,7 @@ mod tests {
     fn serve_file(bytes: Vec<u8>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!(
-            "http://127.0.0.1:{}/nexora.exe",
+            "http://127.0.0.1:{}/somoscotorra.exe",
             listener.local_addr().unwrap().port()
         );
         std::thread::spawn(move || {
@@ -289,16 +289,16 @@ mod tests {
     }
 
     /// Prueba de extremo a extremo con un instalador real firmado, servido por un servidor local. No instala nada.
-    /// Variables: `NEXORA_TEST_INSTALLER` (ruta del `.exe`), `NEXORA_TEST_SIG` (ruta del `.sig`), `NEXORA_TEST_VERSION`
-    /// (la versión de ese instalador) y, **al compilar la prueba**, `NEXORA_UPDATER_PUBKEY`
+    /// Variables: `COTORRA_TEST_EXE` (ruta del `.exe`), `COTORRA_TEST_SIG` (ruta del `.sig`), `COTORRA_TEST_VERSION`
+    /// (la versión de ese instalador) y, **al compilar la prueba**, `COTORRA_UPDATER_PUBKEY`
     /// (la clave pública de la privada que lo firmó). Se ejecuta con `cargo test -- --ignored`.
     #[test]
     #[ignore = "necesita un instalador firmado real (ver desktop/README.md)"]
     fn descarga_y_verifica_un_instalador_firmado_real() {
         let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("falta {name}"));
-        let installer = std::fs::read(var("NEXORA_TEST_INSTALLER")).unwrap();
-        let signature = std::fs::read_to_string(var("NEXORA_TEST_SIG")).unwrap();
-        let version = var("NEXORA_TEST_VERSION");
+        let installer = std::fs::read(var("COTORRA_TEST_EXE")).unwrap();
+        let signature = std::fs::read_to_string(var("COTORRA_TEST_SIG")).unwrap();
+        let version = var("COTORRA_TEST_VERSION");
         let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
         let check = |announced: &str, bytes: Vec<u8>| {
             let body = serde_json::json!({

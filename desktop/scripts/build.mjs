@@ -3,7 +3,7 @@
 //
 // La CLI de Tauri necesita la clave pública del updater en su configuración para firmar y comprobar el paquete
 // (`plugins.updater.pubkey`); como esa clave no se versiona (tauri.conf.json la lleva vacía), se inyecta aquí con
-// `--config`, que Tauri fusiona con tauri.conf.json. El resto de variables (NEXORA_APP_URL, NEXORA_UPDATER_PUBKEY y
+// `--config`, que Tauri fusiona con tauri.conf.json. El resto de variables (COTORRA_APP_URL, COTORRA_UPDATER_PUBKEY y
 // TAURI_SIGNING_PRIVATE_KEY[_PASSWORD]) las lee `build.rs` o la CLI directamente del entorno.
 
 import { spawnSync } from "node:child_process";
@@ -14,9 +14,9 @@ import { fileURLToPath } from "node:url";
 import { checkRelease } from "./minisign.mjs";
 
 const missing = [];
-if (!process.env.NEXORA_APP_URL?.trim()) missing.push("NEXORA_APP_URL (URL HTTPS de la web, p. ej. https://app.example.com)");
-const pubkey = process.env.NEXORA_UPDATER_PUBKEY?.trim();
-if (!pubkey) missing.push("NEXORA_UPDATER_PUBKEY (contenido del archivo .pub de `tauri signer generate`)");
+if (!process.env.COTORRA_APP_URL?.trim()) missing.push("COTORRA_APP_URL (URL HTTPS de la web, p. ej. https://app.example.com)");
+const pubkey = process.env.COTORRA_UPDATER_PUBKEY?.trim();
+if (!pubkey) missing.push("COTORRA_UPDATER_PUBKEY (contenido del archivo .pub de `tauri signer generate`)");
 if (!process.env.TAURI_SIGNING_PRIVATE_KEY?.trim() && !process.env.TAURI_SIGNING_PRIVATE_KEY_PATH?.trim()) {
   missing.push("TAURI_SIGNING_PRIVATE_KEY (contenido o ruta de la clave privada; y TAURI_SIGNING_PRIVATE_KEY_PASSWORD si tiene contraseña)");
 }
@@ -31,13 +31,13 @@ const result = spawnSync(process.execPath, [cli, "build", "--config", config, ..
 if (result.status !== 0) process.exit(result.status ?? 1);
 
 // Con claves cruzadas (pubkey de una pareja y firma de otra) el build sale bien, pero ninguna instalación podría actualizarse y
-// el fallo sería invisible: se comprueba aquí que el .sig generado se verifica con NEXORA_UPDATER_PUBKEY.
+// el fallo sería invisible: se comprueba aquí que el .sig generado se verifica con COTORRA_UPDATER_PUBKEY.
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 try {
   const { version } = JSON.parse(readFileSync(join(desktop, "src-tauri", "tauri.conf.json"), "utf8"));
-  const installer = join(desktop, "src-tauri", "target", "release", "bundle", "nsis", `Nexora_${version}_x64-setup.exe`);
+  const installer = join(desktop, "src-tauri", "target", "release", "bundle", "nsis", `Cotorra_${version}_x64-setup.exe`);
   checkRelease({ pubkey, signature: readFileSync(`${installer}.sig`, "utf8"), data: readFileSync(installer), version });
-  console.log("Firma del instalador verificada con NEXORA_UPDATER_PUBKEY.");
+  console.log("Firma del instalador verificada con COTORRA_UPDATER_PUBKEY.");
 } catch (error) {
   console.error(`ERROR: el instalador generado no se puede publicar. ${error instanceof Error ? error.message : error}`);
   process.exit(1);

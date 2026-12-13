@@ -1,4 +1,4 @@
-//! Valida `NEXORA_APP_URL` y `NEXORA_UPDATER_PUBKEY`, los expone al código y genera la capacidad de IPC limitada al origen.
+//! Valida `COTORRA_APP_URL` y `COTORRA_UPDATER_PUBKEY`, los expone al código y genera la capacidad de IPC limitada al origen.
 //!
 //! La ventana carga la web remota, así que la capacidad no puede ser un JSON fijo: su `remote.urls` debe ser el origen
 //! exacto con el que se compiló la aplicación. Se escribe en `OUT_DIR` (nada generado en el árbol de fuentes).
@@ -21,39 +21,39 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=NEXORA_APP_URL");
-    println!("cargo:rerun-if-env-changed=NEXORA_UPDATER_PUBKEY");
+    println!("cargo:rerun-if-env-changed=COTORRA_APP_URL");
+    println!("cargo:rerun-if-env-changed=COTORRA_UPDATER_PUBKEY");
     println!("cargo:rerun-if-changed=src/origin.rs");
 
     let release = env::var("PROFILE").is_ok_and(|p| p == "release");
-    let raw = env::var("NEXORA_APP_URL")
+    let raw = env::var("COTORRA_APP_URL")
         .ok()
         .filter(|v| !v.trim().is_empty());
     let raw = match (raw, release) {
         (Some(raw), _) => raw,
         (None, false) => origin::DEFAULT_DEV_URL.to_string(),
         (None, true) => panic!(
-            "Define NEXORA_APP_URL con la URL HTTPS de la web (por ejemplo https://app.example.com) para compilar en producción."
+            "Define COTORRA_APP_URL con la URL HTTPS de la web (por ejemplo https://app.example.com) para compilar en producción."
         ),
     };
     let app = origin::AppOrigin::parse(&raw, release).unwrap_or_else(|e| panic!("{e}"));
-    println!("cargo:rustc-env=NEXORA_APP_ORIGIN={}", app.as_origin());
+    println!("cargo:rustc-env=COTORRA_APP_ORIGIN={}", app.as_origin());
 
     // Clave pública del auto-update: por entorno, nunca versionada. Obligatoria en producción; en desarrollo puede faltar
     // (el updater queda desactivado). El endpoint se deriva del origen, así que clave y origen van siempre juntos.
-    let pubkey = env::var("NEXORA_UPDATER_PUBKEY")
+    let pubkey = env::var("COTORRA_UPDATER_PUBKEY")
         .ok()
         .filter(|v| !v.trim().is_empty());
     let pubkey = match (pubkey, release) {
         (Some(key), _) => origin::validate_updater_pubkey(&key).unwrap_or_else(|e| panic!("{e}")),
         (None, false) => String::new(),
         (None, true) => panic!(
-            "Define NEXORA_UPDATER_PUBKEY con el contenido del archivo .pub de `tauri signer generate` para compilar en producción (ver desktop/README.md)."
+            "Define COTORRA_UPDATER_PUBKEY con el contenido del archivo .pub de `tauri signer generate` para compilar en producción (ver desktop/README.md)."
         ),
     };
-    println!("cargo:rustc-env=NEXORA_UPDATER_PUBKEY={pubkey}");
+    println!("cargo:rustc-env=COTORRA_UPDATER_PUBKEY={pubkey}");
     println!(
-        "cargo:rustc-env=NEXORA_UPDATER_ENDPOINT={}",
+        "cargo:rustc-env=COTORRA_UPDATER_ENDPOINT={}",
         app.updater_endpoint()
     );
 
@@ -71,7 +71,7 @@ fn main() {
     let local = !release;
     let capability = serde_json::json!({
         "identifier": "remote-app",
-        "description": "IPC del puente de escritorio, solo para la web de Nexora (origen fijado al compilar).",
+        "description": "IPC del puente de escritorio, solo para la web de Cotorra (origen fijado al compilar).",
         "windows": ["main"],
         "remote": { "urls": [app.capability_pattern()] },
         "local": local,

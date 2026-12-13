@@ -22,7 +22,7 @@ const UNMUTE_LABEL: &str = "Activar micro";
 const QUIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, OPEN, "Abrir Nexora", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, OPEN, "Abrir Cotorra", true, None::<&str>)?;
     // Solo tiene sentido dentro de una llamada: la web activa la entrada con `set_tray_state`.
     let mute = MenuItem::with_id(app, MUTE, MUTE_LABEL, false, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Salir", true, None::<&str>)?;
@@ -35,7 +35,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     *lock(&state.tray_menu) = Some(menu.clone());
 
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("Nexora")
+        .tooltip("Cotorra")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

@@ -18,14 +18,14 @@ npm run build    # instalador NSIS firmado en src-tauri/target/release/bundle/ns
 npm run test:scripts   # pruebas del script que genera latest.json
 ```
 
-- La URL de la web se fija **al compilar** con `NEXORA_APP_URL` (solo el origen, sin ruta). Por defecto, `http://localhost:5173`
-  (el `npm run dev` de `web/`; levántalo antes, junto a la API del compose). `npm run build` **exige** `NEXORA_APP_URL` con HTTPS:
-  `NEXORA_APP_URL=https://app.example.com npm run build` (en PowerShell: `$env:NEXORA_APP_URL = "https://app.example.com"`).
+- La URL de la web se fija **al compilar** con `COTORRA_APP_URL` (solo el origen, sin ruta). Por defecto, `http://localhost:5173`
+  (el `npm run dev` de `web/`; levántalo antes, junto a la API del compose). `npm run build` **exige** `COTORRA_APP_URL` con HTTPS:
+  `COTORRA_APP_URL=https://app.example.com npm run build` (en PowerShell: `$env:COTORRA_APP_URL = "https://app.example.com"`).
   Cambiar la variable recompila el crate.
-- `npm run build` exige además `NEXORA_UPDATER_PUBKEY` (la clave pública del updater: el contenido del archivo `.pub`, una línea en
+- `npm run build` exige además `COTORRA_UPDATER_PUBKEY` (la clave pública del updater: el contenido del archivo `.pub`, una línea en
   base64) y, para firmar el paquete de actualización, `TAURI_SIGNING_PRIVATE_KEY` (y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). La clave
   pública se inyecta al compilar (la lee `build.rs`, que rechaza un valor vacío, mal formado o que sea la clave privada) y el
-  endpoint se deriva de la URL de la web: `${NEXORA_APP_URL}/desktop/latest.json`. Nada de esto se versiona. Ver «Publicar una versión».
+  endpoint se deriva de la URL de la web: `${COTORRA_APP_URL}/desktop/latest.json`. Nada de esto se versiona. Ver «Publicar una versión».
 - Instalador NSIS, no MSI: instala por usuario sin permisos de administrador, no necesita descargar WiX y es el formato que usará
   el updater de Tauri.
 - Rust (desde `desktop/src-tauri`): `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` y `cargo test --locked`
@@ -41,7 +41,7 @@ ventana no la usa). Los iconos salen de `src-tauri/icons/source.png` (imagen pro
 
 - **IPC con contenido remoto.** Tauri inyecta `window.__TAURI__` (`withGlobalTauri`) en la página remota, pero cada comando se valida
   contra las capacidades. `build.rs` genera en `OUT_DIR` la capacidad `remote-app` con `remote.urls` = el origen exacto de
-  `NEXORA_APP_URL` (`https://app.example.com/*`) y solo estos permisos: los siete comandos propios (`get_settings`, `set_settings`,
+  `COTORRA_APP_URL` (`https://app.example.com/*`) y solo estos permisos: los siete comandos propios (`get_settings`, `set_settings`,
   `notify`, `set_tray_state`, `quit_app`, `get_pending_update`, `install_update`) y `core:event:allow-listen/unlisten`. En
   producción la capacidad lleva `"local": false` (no vale para las URL locales de la app; en desarrollo Tauri trata el `devUrl`
   como local, así que ahí se deja activa). Ni shell, ni fs, ni http, ni los plugins del lado web, **tampoco el del updater**: la
@@ -86,7 +86,7 @@ ventana no la usa). Los iconos salen de `src-tauri/icons/source.png` (imagen pro
 - **Menú contextual del navegador desactivado** (Atrás, Guardar como, Inspeccionar…): el clic derecho no hace nada salvo en
   campos de texto y con texto seleccionado (cortar/copiar/pegar). Lo aplica la web (`web/src/desktop/contextMenu.ts`).
 - **Actualizaciones.** Con el updater oficial de Tauri (`tauri-plugin-updater`, versión fijada). La comprobación la hace solo Rust
-  (la web no tiene los permisos del plugin): 45 s después de arrancar y cada 6 h pide `${NEXORA_APP_URL}/desktop/latest.json`. Si
+  (la web no tiene los permisos del plugin): 45 s después de arrancar y cada 6 h pide `${COTORRA_APP_URL}/desktop/latest.json`. Si
   anuncia una versión mayor, descarga el instalador y verifica su firma con la clave pública fijada al compilar (y que la versión
   firmada coincida con la anunciada: `requireSignedVersion`, contra bajadas de versión). Solo entonces avisa a la web (evento
   `update-available`; un aviso discreto con «Actualizar y reiniciar») y añade «Actualizar a X y reiniciar» al menú de la bandeja.
@@ -116,17 +116,17 @@ del repositorio y del servidor.
    que la anterior (semver).
 3. **Compilar y firmar**, desde `desktop/`, con todo por entorno (PowerShell):
    ```
-   $env:NEXORA_APP_URL = "https://app.example.com"
-   $env:NEXORA_UPDATER_PUBKEY = (Get-Content C:\ruta\fuera\del\repo\nexora-updater.key.pub -Raw)
+   $env:COTORRA_APP_URL = "https://app.example.com"
+   $env:COTORRA_UPDATER_PUBKEY = (Get-Content C:\ruta\fuera\del\repo\nexora-updater.key.pub -Raw)
    $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content C:\ruta\fuera\del\repo\nexora-updater.key -Raw)
    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<contraseña>"   # la que elegiste al generarla
    npm run build
    ```
    Salen `Nexora_<versión>_x64-setup.exe` y `Nexora_<versión>_x64-setup.exe.sig` en `src-tauri/target/release/bundle/nsis/`. Cierra la
-   sesión de PowerShell (o borra las variables) al terminar. `NEXORA_UPDATER_PUBKEY` debe ser **siempre la misma** clave pública
+   sesión de PowerShell (o borra las variables) al terminar. `COTORRA_UPDATER_PUBKEY` debe ser **siempre la misma** clave pública
    en todas las versiones.
 4. **Generar `latest.json`** (solo Node, sin dependencias; lee el `.sig` y arma la URL pública):
-   `npm run release:manifest -- --notes "Qué cambia en esta versión"` (con `NEXORA_APP_URL` y `NEXORA_UPDATER_PUBKEY` definidas;
+   `npm run release:manifest -- --notes "Qué cambia en esta versión"` (con `COTORRA_APP_URL` y `COTORRA_UPDATER_PUBKEY` definidas;
    `--out` elige la carpeta de salida). Antes de escribir nada verifica el `.sig` con la clave pública (igual que hace
    `npm run build` al terminar): si la pubkey no es la pareja de la clave que firmó, falla con un mensaje claro, porque con las
    claves cruzadas ninguna instalación podría actualizarse. Escribe `latest.json` junto al instalador:
@@ -137,8 +137,8 @@ del repositorio y del servidor.
    `curl -I https://app.example.com/desktop/latest.json` (200, `Cache-Control: no-cache`) y que el instalador de la URL responde.
 6. **Probar antes de anunciar** (opcional, sin instalar nada): `cargo test -- --ignored` en `src-tauri` ejecuta la comprobación,
    descarga y verificación de firma contra un servidor local con un instalador real; ver los comentarios de la prueba
-   `descarga_y_verifica_un_instalador_firmado_real` en `src/updater.rs` (variables `NEXORA_TEST_INSTALLER`, `NEXORA_TEST_SIG`,
-   `NEXORA_TEST_VERSION` y `NEXORA_UPDATER_PUBKEY` al compilar la prueba).
+   `descarga_y_verifica_un_instalador_firmado_real` en `src/updater.rs` (variables `COTORRA_TEST_EXE`, `COTORRA_TEST_SIG`,
+   `COTORRA_TEST_VERSION` y `COTORRA_UPDATER_PUBKEY` al compilar la prueba).
 
 Para retirar una versión mala, vuelve a publicar un `latest.json` con una versión **mayor** (el updater nunca baja de versión).
 

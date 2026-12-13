@@ -19,7 +19,7 @@ function lines(base64, what) {
  * Devuelve el comentario firmado (`trusted comment`). Lanza un Error con un mensaje claro si no coincide.
  */
 export function verifyMinisign({ pubkey, signature, data }) {
-  const pub = lines(pubkey, "NEXORA_UPDATER_PUBKEY");
+  const pub = lines(pubkey, "COTORRA_UPDATER_PUBKEY");
   const sig = lines(signature, "El archivo .sig");
   if (sig.length < 4 || !sig[2].startsWith("trusted comment:")) throw new Error("El archivo .sig no trae el comentario firmado.");
   const pk = Buffer.from(pub[1], "base64");
@@ -27,12 +27,12 @@ export function verifyMinisign({ pubkey, signature, data }) {
   if (pk.length !== 42 || sg.length !== 74) throw new Error("La clave pública o la firma tienen un tamaño inválido.");
   if (sg.toString("latin1", 0, 2) !== "ED") throw new Error("Algoritmo de firma no admitido (se esperaba minisign prehash «ED»).");
   if (!pk.subarray(2, 10).equals(sg.subarray(2, 10))) {
-    throw new Error("La firma NO corresponde a NEXORA_UPDATER_PUBKEY (distinto identificador de clave): ¿mezclaste claves? Las instalaciones no podrían actualizarse.");
+    throw new Error("La firma NO corresponde a COTORRA_UPDATER_PUBKEY (distinto identificador de clave): ¿mezclaste claves? Las instalaciones no podrían actualizarse.");
   }
   const key = createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, pk.subarray(10)]), format: "der", type: "spki" });
   const digest = createHash("blake2b512").update(data).digest();
   if (!verify(null, digest, key, sg.subarray(10))) {
-    throw new Error("La firma del instalador no es válida para NEXORA_UPDATER_PUBKEY (¿instalador modificado o firmado con otra clave?).");
+    throw new Error("La firma del instalador no es válida para COTORRA_UPDATER_PUBKEY (¿instalador modificado o firmado con otra clave?).");
   }
   const trusted = sig[2].slice("trusted comment:".length).trim();
   const global = Buffer.from(sig[3], "base64");

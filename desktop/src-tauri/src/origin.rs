@@ -1,4 +1,4 @@
-//! Origen de la aplicación web que carga la ventana. Se fija al compilar con `NEXORA_APP_URL` y lo comparten
+//! Origen de la aplicación web que carga la ventana. Se fija al compilar con `COTORRA_APP_URL` y lo comparten
 //! `build.rs` (valida la variable y genera la capacidad de IPC) y el código de la aplicación (navegación y permisos).
 
 use url::{Host, Url};
@@ -35,7 +35,7 @@ fn decode_base64(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Comprobación superficial de `NEXORA_UPDATER_PUBKEY` (el contenido de `<clave>.pub`, una línea en base64 que decodifica
+/// Comprobación superficial de `COTORRA_UPDATER_PUBKEY` (el contenido de `<clave>.pub`, una línea en base64 que decodifica
 /// a un archivo de minisign): evita compilar con un valor vacío o con la clave **privada** pegada por error. La firma real
 /// la verifica el updater al descargar.
 #[allow(dead_code)] // lo usa build.rs
@@ -45,21 +45,21 @@ pub fn validate_updater_pubkey(raw: &str) -> Result<String, String> {
         .and_then(|b| String::from_utf8(b).ok())
         .filter(|_| key.len() >= 60);
     let Some(text) = decoded else {
-        return Err("NEXORA_UPDATER_PUBKEY debe ser el contenido del archivo .pub de `tauri signer generate` (base64 en una línea)".into());
+        return Err("COTORRA_UPDATER_PUBKEY debe ser el contenido del archivo .pub de `tauri signer generate` (base64 en una línea)".into());
     };
     let first = text.lines().next().unwrap_or_default();
     if first.contains("secret key") {
         return Err(
-            "NEXORA_UPDATER_PUBKEY contiene una clave PRIVADA: usa solo el archivo .pub".into(),
+            "COTORRA_UPDATER_PUBKEY contiene una clave PRIVADA: usa solo el archivo .pub".into(),
         );
     }
     if !first.starts_with("untrusted comment:") || !first.contains("public key") {
-        return Err("NEXORA_UPDATER_PUBKEY no parece una clave pública de minisign/Tauri (¿has pegado otra cosa?)".into());
+        return Err("COTORRA_UPDATER_PUBKEY no parece una clave pública de minisign/Tauri (¿has pegado otra cosa?)".into());
     }
     Ok(key.to_string())
 }
 
-/// Origen exacto (esquema, host y puerto) de la web de Nexora.
+/// Origen exacto (esquema, host y puerto) de la web de Cotorra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppOrigin {
     url: Url,
@@ -70,28 +70,30 @@ impl AppOrigin {
     /// En compilaciones de producción (`release`) exige HTTPS; en depuración admite HTTP únicamente en bucle local.
     pub fn parse(raw: &str, release: bool) -> Result<Self, String> {
         let url = Url::parse(raw.trim())
-            .map_err(|e| format!("NEXORA_APP_URL no es una URL válida: {e}"))?;
-        let host = url.host().ok_or("NEXORA_APP_URL necesita un host")?;
+            .map_err(|e| format!("COTORRA_APP_URL no es una URL válida: {e}"))?;
+        let host = url.host().ok_or("COTORRA_APP_URL necesita un host")?;
         if matches!(host, Host::Ipv6(_)) {
-            return Err("NEXORA_APP_URL no admite direcciones IPv6".into());
+            return Err("COTORRA_APP_URL no admite direcciones IPv6".into());
         }
         match url.scheme() {
             "https" => {}
             "http" if release => {
-                return Err("las compilaciones de producción exigen HTTPS en NEXORA_APP_URL".into())
+                return Err(
+                    "las compilaciones de producción exigen HTTPS en COTORRA_APP_URL".into(),
+                )
             }
             "http" if is_loopback(&host) => {}
             "http" => {
                 return Err("HTTP solo se admite en localhost o 127.0.0.1 (depuración)".into())
             }
-            other => return Err(format!("esquema no admitido en NEXORA_APP_URL: {other}")),
+            other => return Err(format!("esquema no admitido en COTORRA_APP_URL: {other}")),
         }
         if !url.username().is_empty() || url.password().is_some() {
-            return Err("NEXORA_APP_URL no puede llevar credenciales".into());
+            return Err("COTORRA_APP_URL no puede llevar credenciales".into());
         }
         if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
             return Err(
-                "NEXORA_APP_URL debe ser solo el origen (sin ruta, consulta ni fragmento)".into(),
+                "COTORRA_APP_URL debe ser solo el origen (sin ruta, consulta ni fragmento)".into(),
             );
         }
         Ok(Self { url })
