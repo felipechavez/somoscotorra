@@ -87,17 +87,28 @@ describe("AuthProvider", () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  /**
+   * Anota el estado en pantalla en cada vaciado de la caché. Se vacía en un efecto, que puede ir por detrás del DOM:
+   * hay que esperar la llamada, y la lista delata además cualquier vaciado anterior a quedar anónimo.
+   */
+  function recordCacheClears() {
+    const statuses: string[] = [];
+    vi.mocked(clearAvatarCache).mockClear().mockImplementation(() => {
+      statuses.push(document.querySelector("p")?.textContent?.split("|")[0] ?? "");
+    });
+    return statuses;
+  }
+
   it("vacía la caché de avatares al pasar a anónimo (logout) y no antes", async () => {
     vi.stubGlobal("fetch", serverWithLogout(() => new Response(null, { status: 204 })));
-    vi.mocked(clearAvatarCache).mockClear();
+    const clears = recordCacheClears();
     render(<AuthProvider><LogoutProbe /></AuthProvider>);
     await waitFor(() => expect(screen.getByText("authenticated")).toBeTruthy());
     expect(clearAvatarCache).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText("Salir"));
 
-    await waitFor(() => expect(screen.getByText("anonymous")).toBeTruthy());
-    expect(clearAvatarCache).toHaveBeenCalled();
+    await waitFor(() => expect(clears).toEqual(["anonymous"]));
   });
 
   it.each([
@@ -105,15 +116,14 @@ describe("AuthProvider", () => {
     ["Borrar", "/api/auth/delete-account"],
   ])("«%s» vacía la caché de avatares", async (label, path) => {
     vi.stubGlobal("fetch", serverWithAccount(path, () => new Response(null, { status: 204 })));
-    vi.mocked(clearAvatarCache).mockClear();
+    const clears = recordCacheClears();
     render(<AuthProvider><AccountProbe /></AuthProvider>);
     await waitFor(() => expect(screen.getByText(/^authenticated\|/)).toBeTruthy());
     expect(clearAvatarCache).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText(label));
 
-    await waitFor(() => expect(screen.getByText(/^anonymous\|/)).toBeTruthy());
-    expect(clearAvatarCache).toHaveBeenCalled();
+    await waitFor(() => expect(clears).toEqual(["anonymous"]));
   });
 
   it("vacía la caché de avatares cuando se pierde la sesión (restauración fallida)", async () => {
@@ -123,7 +133,8 @@ describe("AuthProvider", () => {
     vi.mocked(clearAvatarCache).mockClear();
     render(<AuthProvider><Probe /></AuthProvider>);
     await waitFor(() => expect(screen.getByText("anonymous:-")).toBeTruthy());
-    expect(clearAvatarCache).toHaveBeenCalled();
+    // El vaciado va en un efecto, que puede ejecutarse después de que el DOM ya muestre el estado.
+    await waitFor(() => expect(clearAvatarCache).toHaveBeenCalled());
   });
 
   it("queda anónimo si no hay sesión que restaurar", async () => {
