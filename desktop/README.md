@@ -190,14 +190,19 @@ copia de seguridad: un secret no se puede volver a leer).
 
 ### Publicación automática (GitHub Actions)
 
-`.github/workflows/release.yml` se ejecuta con cada push a `main`:
+Las releases salen de la rama `release`: `.github/workflows/release.yml` se ejecuta con cada push a ella, no a `main`.
 
-1. release-please mantiene un PR «chore(main): release X.Y.Z» con la versión nueva en `desktop/` y `web/` y las notas en
-   `CHANGELOG.md`, calculadas a partir de los Conventional Commits (mientras la versión sea 0.x, `feat` y los cambios incompatibles
-   suben la menor y `fix` el parche).
-2. Al **fusionar** ese PR crea el tag (`X.Y.Z`, sin «v») y la release de GitHub.
-3. El job de escritorio compila y firma el portable en `windows-latest` y adjunta a la release el exe, su `.sig` y `latest.json`.
-4. La subida al VPS **sigue siendo manual**: descarga los archivos de la release y haz el paso 5 de más abajo.
+1. Para publicar, pasa `main` a `release` con un PR (o un merge local que envías tú). Fusiónalo con **merge commit**, nunca con
+   squash ni rebase: release-please necesita los commits originales y las dos ramas no deben divergir.
+2. release-please mantiene en `release` un PR «chore(release): release X.Y.Z» con la versión nueva en `desktop/` y `web/` y las
+   notas en `CHANGELOG.md`, calculadas a partir de los Conventional Commits (mientras la versión sea 0.x, `feat` y los cambios
+   incompatibles suben la menor y `fix` el parche).
+3. Al **fusionar** ese PR crea el tag (`X.Y.Z`, sin «v») y la release de GitHub.
+4. El job de escritorio compila y firma el portable en `windows-latest` y adjunta a la release el exe, su `.sig` y `latest.json`.
+5. **Trae `release` a `main`** (PR de `release` a `main`, o merge local), también con merge commit: así `main` recibe la versión
+   nueva y `CHANGELOG.md`. Hazlo después de cada release y no borres la rama `release` al fusionar (ojo si está activado
+   «Automatically delete head branches»).
+6. La subida al VPS **sigue siendo manual**: descarga los archivos de la release y haz el paso 5 de «Publicación manual».
 
 Si el job de escritorio falla, corrige la causa y usa **Re-run failed jobs** (no «Re-run all jobs»: la release ya existe y el job se
 saltaría). Re-run usa el workflow y el código del mismo commit, así que solo sirve para fallos de configuración o pasajeros; un fallo
@@ -215,15 +220,16 @@ gh release upload X.Y.Z src-tauri/target/release/portable/latest.json
 Configuración en GitHub, una sola vez:
 
 - **Settings > Actions > General > Workflow permissions:** activa «Allow GitHub Actions to create and approve pull requests».
-- **Settings > Environments:** crea el entorno `release` y, en «Deployment branches and tags», permite solo `main`.
-- Secrets del entorno `release` (no del repositorio, para que el límite a `main` se aplique): `TAURI_SIGNING_PRIVATE_KEY` (contenido
+- **Settings > Environments:** crea el entorno `release` y, en «Deployment branches and tags», permite solo la rama `release`.
+- Secrets del entorno `release` (no del repositorio, para que el límite a `release` se aplique): `TAURI_SIGNING_PRIVATE_KEY` (contenido
   del archivo de la clave privada) y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (si la clave tiene contraseña). Usa **la pareja de claves de
   siempre**.
 - Variables del entorno `release` (o del repositorio): `COTORRA_APP_URL` (origen HTTPS de la web, p. ej. `https://app.example.com`) y
   `COTORRA_UPDATER_PUBKEY` (contenido del `.pub`).
 
-El PR de release lo crea `GITHUB_TOKEN`, así que **no dispara `ci.yml`**; el CI corre sobre `main` al fusionarlo, a la vez que la
-publicación (que no lo espera). Revisa que `main` esté en verde antes de fusionar.
+`ci.yml` solo corre en push y PR a `main`: **no corre** en el PR de `main` a `release`, ni en el PR de release, ni en los envíos a
+`release`, y la publicación no lo espera. Antes de pasar `main` a `release`, comprueba que `main` esté en verde. La versión y el
+`CHANGELOG.md` del PR de release pasan por CI por primera vez al traerlos a `main` (paso 5).
 
 ### Publicación manual (en local)
 
