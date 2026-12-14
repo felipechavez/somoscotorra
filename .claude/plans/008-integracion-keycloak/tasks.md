@@ -10,6 +10,7 @@ El usuario aprobó implementar el incremento R, instalar `@fontsource-variable/i
 
 Notas del incremento R:
 
+- Panel decorativo (petición posterior del usuario: «haz que parezca mas real pero sin perder las animaciones»): las tarjetas reutilizan las clases de la sala de voz y del chat reales. Sustituye lo que dicen D-25 (intent.md), RF-22 y plan.md sobre el panel: ya no hay cronómetro ni etiqueta «VOZ» (la app no los muestra), «Tú» pasa a «Dani (tú)», los avatares usan `--avatar` (sin tonos propios), los participantes van en lista con estado y barras, el nombre ya no cambia de color con el turno y se añade un compositor inerte.
 - Instrument Sans se usa como dependencia npm (`5.3.1`) referenciada desde `styles.css`, en lugar de copiar los `woff2` a `web/src/assets/fonts/` (ahí quedan la licencia y la anotación en el README).
 - Además de `sesion.spec.ts`, se ajustaron `perfil.spec.ts` (`exact: true`) y `capturas.spec.ts` (titulares).
 - T-52: `npm run build`, `npm run lint`, `npm test` y `acceso.spec.ts` (contra el build con la CSP de `infra/Caddyfile`, sin API) en verde. Falta ejecutar la e2e completa: Docker no estaba en marcha.
