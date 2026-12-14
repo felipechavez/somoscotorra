@@ -13,6 +13,7 @@
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "5.3.1",
     "@microsoft/signalr": "^11.0.0",
     "livekit-client": "2.26.2",
     "react": "^19.3.1",

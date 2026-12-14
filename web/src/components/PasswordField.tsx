@@ -1,6 +1,6 @@
-import { useId, useState, type InputHTMLAttributes } from "react";
-import { Field } from "./Field";
-import { CheckIcon, CircleIcon, EyeIcon, EyeOffIcon } from "./icons";
+import { useId, type InputHTMLAttributes } from "react";
+import { CheckIcon, CircleIcon } from "./icons";
+import { PasswordInput } from "./PasswordInput";
 import { PASSWORD_RULES, passwordStrength } from "./passwordPolicy";
 
 interface PasswordFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value"> {
@@ -12,32 +12,12 @@ interface PasswordFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 /** Campo de contraseña nueva: botón para verla, barra de seguridad y lista de requisitos. */
 export function PasswordField({ value, ...field }: PasswordFieldProps) {
   const id = useId();
-  const [visible, setVisible] = useState(false);
   const { level, label } = passwordStrength(value);
   return (
-    <Field
+    <PasswordInput
       {...field}
       value={value}
-      type={visible ? "text" : "password"}
-      // Al verla como texto, que el navegador no la corrija ni la envíe a un corrector ortográfico.
-      autoCapitalize="none"
-      autoCorrect="off"
-      spellCheck={false}
       aria-describedby={`${id}-strength ${id}-rules`}
-      trailing={
-        <button
-          type="button"
-          className="ghost password-toggle"
-          aria-label="Mostrar contraseña"
-          aria-pressed={visible}
-          title={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
-          // Con el ratón, el foco se queda en el campo.
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setVisible((v) => !v)}
-        >
-          {visible ? <EyeOffIcon /> : <EyeIcon />}
-        </button>
-      }
     >
       <div className="password-strength" data-level={level}>
         <div className="password-bar" aria-hidden="true">
@@ -64,6 +44,6 @@ export function PasswordField({ value, ...field }: PasswordFieldProps) {
           );
         })}
       </ul>
-    </Field>
+    </PasswordInput>
   );
 }

@@ -23,11 +23,11 @@ test("capturas de las pantallas principales", async ({ page }, testInfo) => {
   }
 
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Vuelve a la conversación." })).toBeVisible();
   await capturar("01-login");
 
   await page.goto("/register");
-  await expect(page.getByRole("heading", { name: "Crear cuenta" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Únete a la conversación." })).toBeVisible();
   await capturar("02-registro");
 
   await registrarPorUi(page, nuevaCuenta("capturas"), codigoBase());

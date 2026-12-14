@@ -91,7 +91,7 @@ function pngMinimo(): Buffer {
 async function iniciarSesionPorUi(page: Page, correo: string, password: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Correo electrónico").fill(correo);
-  await page.getByLabel("Contraseña").fill(password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
 }
 

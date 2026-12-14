@@ -53,3 +53,6 @@ desktop/src-tauri/target/
 desktop/src-tauri/gen/
 # Releases de escritorio del servidor (instaladores y latest.json): nunca al repositorio
 infra/desktop-releases/
+
+# Material de diseño de referencia: no se versiona ni se usa en el build
+design/
