@@ -96,11 +96,7 @@
   --room-border: #3d4a22;
   --ink-soft: rgba(17, 17, 20, 0.12); /* controles sobre la tarjeta lima de voz */
   --ink-softer: rgba(17, 17, 20, 0.2);
-  /* Decoración de las pantallas de acceso: avatares ficticios y pulso de quien habla. */
-  --tone-peach: #f2b8a0;
-  --tone-sky: #a8c8f0;
-  --tone-sand: #e6d38a;
-  --tone-lilac: #c8b6f0;
+  /* Pulso de quien habla en el panel decorativo de las pantallas de acceso. */
   --accent-pulse: rgba(198, 243, 107, 0.55);
   /* Formas */
   --r-sm: 10px;
@@ -228,76 +224,81 @@ button.password-toggle:hover { color: var(--text); }
 .auth-switch a { font-weight: 600; }
 .auth-footer { margin: 0; color: var(--dim); font-size: 0.75rem; }
 
-/* Panel decorativo: se queda a la vista mientras la columna del formulario se desplaza. */
+/* Panel decorativo: se queda a la vista mientras la columna del formulario se desplaza.
+   Sus tarjetas reutilizan las clases de la sala de voz (12) y del chat (11); aquí solo se ajustan tamaños, con `.auth-preview`
+   delante para ganar a esas reglas, que van después. */
 .auth-preview {
   position: sticky; top: 0.75rem; align-self: start; height: calc(100vh - 1.5rem); min-width: 0; overflow: hidden;
-  margin: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; gap: 2.5rem;
-  padding: clamp(1.5rem, 4vw, 3rem); border-radius: 24px; background: var(--accent); color: var(--accent-contrast);
+  margin: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem;
+  padding: clamp(1.5rem, 3vw, 2.5rem); border-radius: 24px; background: var(--accent); color: var(--accent-contrast);
 }
 .auth-preview-headline {
-  margin: 0; max-width: 9ch; font-family: var(--font-sans); font-weight: 800;
-  font-size: clamp(2.5rem, 5.5vw, 4.75rem); line-height: 0.92; letter-spacing: -0.045em;
+  margin: 0; max-width: 14ch; font-family: var(--font-sans); font-weight: 800;
+  font-size: clamp(2.5rem, 4.5vw, 4rem); line-height: 0.92; letter-spacing: -0.045em;
 }
-.auth-preview-cards { display: flex; flex-direction: column; gap: 0.875rem; width: 100%; max-width: 27.5rem; align-self: flex-end; }
-.auth-preview-card {
-  display: flex; flex-direction: column; gap: 0.875rem; padding: 1.125rem; border-radius: 18px;
-  background: var(--bg-rail); color: var(--text); box-shadow: 0 24px 48px -16px var(--shadow);
+.auth-preview-cards { display: flex; flex-direction: column; gap: 0.75rem; width: 100%; max-width: 27.5rem; align-self: flex-end; color: var(--text); }
+.auth-preview .voice-room, .auth-chat { flex: none; box-shadow: 0 24px 48px -16px var(--shadow); }
+.auth-preview p { margin: 0; }
+.auth-preview .voice-participants { gap: 0.625rem; }
+.auth-preview .voice-participants .avatar.small { outline: 2px solid var(--border-dashed); outline-offset: 2px; box-shadow: none; }
+.auth-chat {
+  display: flex; flex-direction: column; gap: 0.75rem; padding: 14px; border-radius: var(--r-lg);
+  background: var(--bg-main); border: 1px solid var(--border);
 }
-.auth-preview-card p { margin: 0; }
-.auth-room-head { display: flex; align-items: center; gap: 0.625rem; font-size: 0.9375rem; }
-.auth-room-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-.auth-room-name { font-weight: 600; }
-.auth-room-kind { font-family: var(--font-mono); font-size: 0.6875rem; color: var(--dim); }
-.auth-room-timer { margin-left: auto; font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); }
-.auth-people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem; }
-.auth-person { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
-.auth-avatar {
-  flex: none; display: grid; place-items: center; width: 3.25rem; height: 3.25rem; border-radius: 50%;
-  color: var(--accent-contrast); font-family: var(--font-sans); font-weight: 700; font-size: 1.125rem;
-  outline: 2px solid transparent; outline-offset: 3px;
-}
-.auth-avatar.small { width: 1.75rem; height: 1.75rem; font-size: 0.75rem; }
-.auth-avatar[data-tone="1"] { background: var(--tone-peach); }
-.auth-avatar[data-tone="2"] { background: var(--tone-sky); }
-.auth-avatar[data-tone="3"] { background: var(--tone-sand); }
-.auth-avatar[data-tone="4"] { background: var(--tone-lilac); }
-.auth-person-name { font-size: 0.75rem; color: var(--dim); }
-/* Turno de quien habla: cuatro personas, 2 s cada una, escalonadas con retardos. */
-.auth-person .auth-avatar { animation: auth-turn 8s infinite, auth-pulse 8s ease-out infinite; }
-.auth-person .auth-person-name { animation: auth-turn-name 8s infinite; }
-.auth-person:nth-child(2) > * { animation-delay: 2s; }
-.auth-person:nth-child(3) > * { animation-delay: 4s; }
-.auth-person:nth-child(4) > * { animation-delay: 6s; }
+.auth-preview .content-title { font-size: 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-subtle); }
+.auth-preview .content-hash { font-size: 1rem; }
+.auth-chat ul { display: flex; flex-direction: column; gap: 0.625rem; }
+.auth-preview .auth-chat .message { margin: 0; padding: 0; gap: 0.625rem; }
+.auth-preview .message-avatar { width: 2rem; height: 2rem; }
+.auth-preview .message-main { gap: 0; }
+.auth-preview .message-author { font-size: 0.875rem; }
+.auth-preview .message-text { font-size: 0.875rem; line-height: 1.4; }
+.auth-preview .composer-row { align-items: center; padding: 6px; }
+.auth-preview .attach, .auth-preview .send { width: 2rem; height: 2rem; cursor: default; }
+.auth-preview .attach:hover { background: var(--surface-4); }
+.auth-preview .send { background: var(--surface-4); color: var(--text-faint); }
+.auth-composer-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; color: var(--dim); }
+/* Turno de quien habla: cuatro personas, 2 s cada una, escalonadas con retardos. En reposo (y con movimiento reducido), «conectado». */
+.auth-state { display: grid; }
+.auth-state > span { grid-area: 1 / 1; }
+.auth-state-talking, .auth-person .speaking-bars { opacity: 0; }
+.auth-preview .auth-person .avatar.small { animation: auth-turn 8s infinite, auth-pulse 8s ease-out infinite; }
+.auth-person .auth-state-talking, .auth-person .speaking-bars { animation: auth-show 8s infinite; }
+.auth-person .auth-state-idle { animation: auth-hide 8s infinite; }
+.auth-preview .auth-person:nth-child(2) :is(.avatar, .auth-state > span, .speaking-bars) { animation-delay: 2s; }
+.auth-preview .auth-person:nth-child(3) :is(.avatar, .auth-state > span, .speaking-bars) { animation-delay: 4s; }
+.auth-preview .auth-person:nth-child(4) :is(.avatar, .auth-state > span, .speaking-bars) { animation-delay: 6s; }
 @keyframes auth-turn {
   0%, 24.9% { outline-color: var(--accent); }
-  25%, 100% { outline-color: transparent; }
+  25%, 100% { outline-color: var(--border-dashed); }
 }
-@keyframes auth-turn-name {
-  0%, 24.9% { color: var(--text); }
-  25%, 100% { color: var(--dim); }
+@keyframes auth-show {
+  0%, 24.9% { opacity: 1; }
+  25%, 100% { opacity: 0; }
 }
-/* Dos pulsos de 1 s durante el turno. */
+@keyframes auth-hide {
+  0%, 24.9% { opacity: 0; }
+  25%, 100% { opacity: 1; }
+}
+/* Dos pulsos de 1 s durante el turno, desde el borde del anillo. */
 @keyframes auth-pulse {
-  0% { box-shadow: 0 0 0 0 var(--accent-pulse); }
+  0% { box-shadow: 0 0 0 4px var(--accent-pulse); }
   12.4% { box-shadow: 0 0 0 10px transparent; }
-  12.5% { box-shadow: 0 0 0 0 var(--accent-pulse); }
+  12.5% { box-shadow: 0 0 0 4px var(--accent-pulse); }
   24.9% { box-shadow: 0 0 0 10px transparent; }
   25%, 100% { box-shadow: 0 0 0 0 transparent; }
 }
-.auth-channel { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--dim); }
-.auth-message { display: flex; align-items: flex-start; gap: 0.625rem; }
-.auth-message > div { min-width: 0; }
-.auth-message-author { font-size: 0.8125rem; font-weight: 600; }
-.auth-message-author span { font-weight: 400; font-size: 0.75rem; color: var(--dim); }
-.auth-message-text { font-size: 0.875rem; line-height: 1.4; color: var(--text-message); }
-/* Ventanas bajas (escritorio a 900×600): el panel se compacta para no recortar la vista previa. */
-@media (max-height: 45rem) {
+/* Ventanas bajas (escritorio a 900×600): el panel se compacta para que quepan las dos tarjetas enteras. */
+@media (max-height: 48rem) {
   .auth-main { gap: 1rem; padding-block: 1.5rem; }
-  .auth-preview {gap: 1rem; padding: 1.5rem; }
-  .auth-preview-headline { font-size: 2.25rem; max-width: 12ch; }
+  .auth-preview { gap: 1rem; padding: 1.25rem 1.5rem; }
+  .auth-preview-headline { font-size: 2rem; }
   .auth-preview-cards { gap: 0.625rem; }
-  .auth-preview-card { gap: 0.625rem; padding: 0.875rem; }
-  .auth-avatar:not(.small) { width: 2.5rem; height: 2.5rem; font-size: 1rem; }
+  .auth-preview .voice-room, .auth-chat { gap: 0.5rem; padding: 0.625rem 0.75rem; }
+  .auth-preview .voice-participants { gap: 0.375rem; }
+  .auth-preview .voice-participants .avatar.small { width: 1.75rem; height: 1.75rem; font-size: 0.75rem; }
+  .auth-chat ul { gap: 0.375rem; }
+  .auth-preview .content-title { padding-bottom: 0.375rem; }
 }
 /* Una sola columna y sin panel por debajo de 880 px. */
 @media (max-width: 55rem) {
