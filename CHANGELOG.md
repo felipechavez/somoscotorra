@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/felipechavez/somoscotorra/compare/0.3.0...0.4.0) (2026-12-15)
+
+
+### Funcionalidades
+
+* **web:** acercar el panel de acceso a la sala de voz y el chat reales ([8b503f0](https://github.com/felipechavez/somoscotorra/commit/8b503f0ae0efbc74d28cc334bff30bf7ff6a5593))
+* **web:** rediseñar las pantallas de acceso ([0a73ea3](https://github.com/felipechavez/somoscotorra/commit/0a73ea323ff0f7774352aa7bbe39668764b81ace))
+
 ## [0.3.0](https://github.com/felipechavez/somoscotorra/compare/0.2.0...0.3.0) (2026-12-13)
 
 
