@@ -42,6 +42,8 @@ builder.Services.AddOptions<GatewayRateLimitingOptions>()
     .Bind(builder.Configuration.GetSection(GatewayRateLimitingOptions.Section))
     .Validate(o => !o.Enabled || (o.GlobalPermitLimit > 0 && o.GlobalWindowSeconds > 0),
         "RateLimiting: GlobalPermitLimit y GlobalWindowSeconds deben ser mayores que 0.")
+    .Validate(o => !o.Enabled || (o.IdpLoginPermitLimit > 0 && o.IdpLoginWindowSeconds > 0),
+        "RateLimiting: IdpLoginPermitLimit y IdpLoginWindowSeconds deben ser mayores que 0.")
     .ValidateOnStart();
 builder.Services.AddRateLimiter(limiter =>
 {
@@ -56,6 +58,20 @@ builder.Services.AddRateLimiter(limiter =>
             {
                 PermitLimit = options.GlobalPermitLimit,
                 Window = TimeSpan.FromSeconds(options.GlobalWindowSeconds),
+                QueueLimit = 0,
+            });
+    });
+    // Fuerza bruta contra Keycloak (POST al realm, ruta "idp-login"): Caddy no tiene limitador.
+    limiter.AddPolicy("idp-login", context =>
+    {
+        var options = context.RequestServices.GetRequiredService<IOptions<GatewayRateLimitingOptions>>().Value;
+        if (!options.Enabled) return RateLimitPartition.GetNoLimiter("off");
+        return RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = options.IdpLoginPermitLimit,
+                Window = TimeSpan.FromSeconds(options.IdpLoginWindowSeconds),
                 QueueLimit = 0,
             });
     });
@@ -101,6 +117,15 @@ if (!Uri.TryCreate(address, UriKind.Absolute, out var destination)
         $"{ApiDestinationOptions.AddressKey} es obligatorio y debe ser una URL absoluta http o https.");
 }
 
+// Keycloak es opcional (solo las rutas /idp): sin destino, esas rutas responden 503 y el resto funciona igual.
+var idpAddress = app.Configuration[IdpDestinationOptions.AddressKey];
+if (!string.IsNullOrEmpty(idpAddress) && (!Uri.TryCreate(idpAddress, UriKind.Absolute, out var idp)
+    || (idp.Scheme != Uri.UriSchemeHttp && idp.Scheme != Uri.UriSchemeHttps)))
+{
+    throw new InvalidOperationException(
+        $"{IdpDestinationOptions.AddressKey} debe ser una URL absoluta http o https.");
+}
+
 // Orden: IP real, enrutado y límite (el límite va después del enrutado para respetar DisableRateLimiting).
 if (app.Configuration.GetValue<bool>($"{ForwardedHeadersSettings.Section}:Enabled"))
     app.UseForwardedHeaders();
@@ -136,6 +161,11 @@ app.Run();
 public static class ApiDestinationOptions
 {
     public const string AddressKey = "ReverseProxy:Clusters:api:Destinations:primary:Address";
+}
+
+public static class IdpDestinationOptions
+{
+    public const string AddressKey = "ReverseProxy:Clusters:keycloak:Destinations:primary:Address";
 }
 
 public partial class Program;

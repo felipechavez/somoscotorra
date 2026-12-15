@@ -5,6 +5,7 @@
 web/node_modules
 web/dist
 web/idp-theme/dist
+web/idp-theme/public
 web/e2e
 web/e2e-capturas
 web/playwright-report

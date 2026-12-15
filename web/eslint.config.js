@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "playwright-report", "test-results", "e2e-capturas"] },
+  { ignores: ["**/dist", "idp-theme/src/kc.gen.tsx", "**/keycloakify-dev-resources", "playwright-report", "test-results", "e2e-capturas"] },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
