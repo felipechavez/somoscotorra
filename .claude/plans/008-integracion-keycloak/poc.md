@@ -35,7 +35,7 @@ Fecha: 2026-12-14. Solo en local, con usuarios y contraseñas ficticios y secret
 
 ## Entorno
 
-Proyecto compose propio `cotorra-poc`, con puertos en `127.0.0.1` distintos de los habituales (Vite 15173, gateway 18080, API 18081, Keycloak 18090, PostgreSQL 15432) y un constructor `buildx` propio. Ficheros desechables en `C:\Users\felipechavez\AppData\Local\Temp\claude\s\623236403064\scratchpad\poc` (se pueden perder al limpiar el equipo).
+Proyecto compose propio `cotorra-poc`, con puertos en `127.0.0.1` distintos de los habituales (Vite 15173, gateway 18080, API 18081, Keycloak 18090, PostgreSQL 15432) y un constructor `buildx` propio. Ficheros desechables en `<scratchpad>/poc`, un directorio temporal de la sesión fuera del repositorio (se pueden perder al limpiar el equipo).
 
 ```
 C="docker compose -p cotorra-poc --env-file <scratchpad>/poc/.env -f infra/docker-compose.yml -f <scratchpad>/poc/override.yml --profile idp"
@@ -238,3 +238,28 @@ No están hechos el proxy de Vite, las rutas del gateway, las páginas propias, 
 La repetición de P12 usó otra vez el proyecto `cotorra-poc` y se limpió igual (incluida la imagen temporal `cotorra-poc-theme`).
 
 Se eliminaron los contenedores, volúmenes, red e imágenes del proyecto `cotorra-poc`, el constructor `cotorra-poc-builder` y las imágenes descargadas para la prueba (`keycloak:26.8.2`, `moby/buildkit` y `node:22-alpine`); el Vite temporal está detenido. Los contenedores, volúmenes, redes e imágenes que ya existían siguen como estaban. Queda en el equipo `keycloakify` en `web/node_modules`.
+
+## Ampliación por MFA (T-54)
+
+Fecha: 2026-12-15. Keycloak 26.8.2 (la imagen de «Versiones»), en contenedores temporales locales y con usuarios ficticios.
+
+**Resultado: sale bien. No cambia el diseño del plan; sí la forma del flujo del navegador.**
+
+| Id | Resultado |
+|---|---|
+| P13 | `RECOVERY_CODES`, `WEB_AUTHN`, `PASSKEYS` y `STEP_UP_AUTHENTICATION` figuran como `DEFAULT` y activas en `/admin/serverinfo` (ninguna en vista previa). Páginas: `login-config-totp`, `login-otp`, `login-recovery-authn-code-config`, `login-recovery-authn-code-input`, `webauthn-register`, `webauthn-authenticate`, `webauthn-error` y `select-authenticator` |
+| P14 | `acr` = `"2"` en el id_token tras el alta, al entrar, con la sesión SSO y tras `max_age=0`. No hace falta `amr` (no llega) |
+| P15 | El QR carga con `img-src 'self' data:` y el resto de la CSP de P3, sin violaciones |
+| P16 | Alta y uso de passkey como segundo factor en Chromium con el autenticador virtual, RP ID `localhost` |
+
+También comprobado: un código de recuperación solo sirve una vez; tras 5 fallos del segundo factor se rechaza el código correcto; pedir `acr_values=1` o ninguno no evita el segundo factor; una cuenta creada por la Admin API sin segundo factor tiene que dar de alta TOTP; las acciones deshabilitadas no abren nada con `kc_action`.
+
+Lo que hubo que ajustar en el realm (está en `realm-cotorra.json`):
+
+- El alta obligatoria es un subflujo propio condicionado con `conditional-credential`. Con `conditional-sub-flow-executed`, Keycloak volvía a pedir la contraseña en bucle tras el código.
+- El flujo del navegador no tiene un nivel «solo contraseña»: la contraseña y el segundo factor van en el mismo subflujo. Con dos niveles, un cliente sin `minimum.acr.value` (como `security-admin-console`) cambiaba la contraseña de una cuenta con TOTP usando solo la contraseña.
+- La contraseña directa se deniega en todo el realm (`directGrantFlow`): con `admin-cli`, una cuenta sin segundo factor obtenía token.
+- El registro lleva su propio subflujo de nivel 2: sin él, una cuenta nueva entraba sin segundo factor, y compartir el del navegador producía el mismo bucle.
+- El cliente `cotorra-api` lleva `default.acr.values` y `minimum.acr.value` a 2.
+- Los códigos de recuperación se piden tras el alta de TOTP con la opción `add-recovery-codes` de `CONFIGURE_TOTP`.
+

@@ -2,7 +2,29 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO). El resto está sin implementar. El incremento 0 (prueba de concepto) es una puerta: no se empieza el incremento 1 sin el visto bueno del usuario. El incremento R (rediseño del acceso, T-49 a T-53, numeradas al final para no renumerar) no depende de la puerta y debe estar hecho antes del incremento 1.
+Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO). El resto está sin implementar.
+
+**Prueba de concepto:** `poc.md` está escrito y lo ha revisado el `supervisor`. Sus hallazgos ya están en el plan (RF-03, RF-04, RF-05, RF-07, RF-16, RNF-03, T-05, T-06, T-09, T-16, T-39 y las decisiones abiertas A-01 a A-07 de [intent.md](intent.md)).
+- Verificado: P4, la importación de los hashes de Identity v3.
+- Sin verificar:
+  - el escritorio (P8);
+  - Caddy (CSP y bloqueos de `/idp` con la imagen de producción);
+  - el proxy de Vite persistido;
+  - el tema con el indicador de fortaleza.
+- **MFA dentro del alcance** (decisiones 11 y 12 del usuario): TOTP, códigos de recuperación y passkeys como segundo factor. Las tareas nuevas son T-54 a T-63, numeradas al final para no renumerar el resto. El soporte en Keycloak 26.8.2 está sin verificar (T-54), igual que las passkeys en el escritorio (T-55, prueba manual del usuario).
+- **Decisiones del usuario 13 a 16 (cierran A-08 a A-11):**
+  - MFA obligatoria para todos;
+  - cierre de todas las sesiones en el corte (tarea T-64);
+  - transición corta;
+  - passkeys como segundo factor ahora y el inicio solo con passkey más adelante.
+  
+  Duraciones **propuestas** (D-14, pendientes de confirmar): fase `dual` de 24 h como máximo y ventana de reversión de 7 días.
+- **Decisión 17 del usuario («si»):**
+  - D-01 (`/idp`) confirmada;
+  - la puerta T-04 queda aprobada con la condición de que T-54 salga bien;
+  - la prueba del escritorio (P8 y T-55) se hace antes de producción;
+  - se empieza por T-54 y sigue el incremento 1.
+- **T-04 sigue sin marcar.** El usuario pidió «dale, avanza», pero no ha dado el visto bueno de la puerta ni ha confirmado las decisiones abiertas. El incremento 0 (prueba de concepto) es una puerta: no se empieza el incremento 1 sin el visto bueno del usuario. El incremento R (rediseño del acceso, T-49 a T-53, numeradas al final para no renumerar) no depende de la puerta y debe estar hecho antes del incremento 1.
 
 Decisiones del usuario sobre el rediseño (decisiones 7 a 10 de [intent.md](intent.md)): Instrument Sans autoalojada, panel animado, los titulares de D-29 y el botón «Entrar» en `/login` con `oidc`.
 
@@ -38,7 +60,7 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
 
 - [ ] **T-01** Entorno local de Keycloak para la PdC.
   - Requisitos: RF-01 (P1, P10, P11), RF-02.
-  - Archivos: `infra/keycloak.Dockerfile` y su `.dockerignore`, `infra/keycloak/init-db.sh`, `infra/keycloak/realm-cotorra.json` (borrador), `infra/docker-compose.yml`, `infra/.env.example`; esqueleto mínimo de `web/idp-theme/` y `web/vite.idp.config.ts`.
+  - Archivos: `infra/keycloak.Dockerfile` y su `.dockerignore`, `infra/keycloak/init-db.sh`, `infra/keycloak/realm-cotorra.json` (borrador), `infra/docker-compose.yml`, `infra/.env.example`; esqueleto mínimo de `web/idp-theme/`, con su `vite.config.ts` propio (`web/idp-theme/vite.config.ts`; Keycloakify 11 no admite `web/vite.idp.config.ts`).
   - Dependencias: ninguna. Java y Maven no están instalados: el JAR se construye en Docker, o se instalan con aprobación del usuario.
   - Hecho cuando: `keycloak` arranca sano detrás de Vite y del gateway en `http://localhost:5173/idp`, carga el JAR del tema y se miden la RAM y el tiempo de arranque.
 - [ ] **T-02** Flujos OIDC con una app mínima desechable, fuera del repositorio (directorio temporal).
@@ -58,12 +80,28 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
 - [ ] **T-04** Informe `poc.md`, revisión del `supervisor` y puerta de decisión del usuario.
   - Requisitos: RF-01.
   - Archivos: `.claude/plans/008-integracion-keycloak/poc.md` (nuevo).
-  - Dependencias: T-01 a T-03.
+  - Dependencias: T-01 a T-03 y T-54 (ampliación por MFA). No depende de T-55.
   - Hecho cuando:
     - `poc.md` responde a P1-P12 con versiones exactas y evidencias, sin secretos;
     - el `supervisor` lo revisa;
     - el usuario da el visto bueno y, si P4 falla, elige la alternativa (a) o (b) de D-13;
     - las versiones de Keycloak y Keycloakify quedan fijadas.
+
+- [x] **T-54** Ampliación de la PdC por MFA.
+  - Requisitos: RF-01 (P13-P16), RF-23, RF-24, RF-25, RNF-02.
+  - Archivos: `.claude/plans/008-integracion-keycloak/poc.md` (sección nueva). Los scripts son desechables y quedan fuera del repositorio.
+  - Dependencias: T-01. Necesita descargar la imagen fijada de Keycloak (no está en el equipo).
+  - Hecho cuando: `poc.md` responde a P13-P16 con evidencias:
+    - soporte completo (no en vista previa) en 26.8.2 de TOTP, los códigos de recuperación y WebAuthn como segundo factor, y sus `.ftl`;
+    - `acr` de nivel 2 en el id_token, también tras `max_age=0`;
+    - el QR con `img-src 'self' data:`;
+    - una passkey en Chromium con el autenticador virtual y RP ID `localhost`.
+    Lo que falle se consulta al usuario sin bloquear TOTP.
+- [ ] **T-55** Prueba manual de passkeys en la app de escritorio (la hace el usuario).
+  - Requisitos: RF-01 (P17), RF-28.
+  - Archivos: este `tasks.md` (anotar el resultado).
+  - Dependencias: T-56 y T-57 (realm y tema con WebAuthn en local). Los agentes no interactúan con el equipo del usuario ni con Windows Hello.
+  - Hecho cuando: el resultado (pasa, falla o parcial) queda anotado con las versiones de Windows y de WebView2, junto con si una passkey creada en el navegador sirve en el escritorio. Es puerta **solo** de las passkeys en el escritorio y no bloquea T-04, TOTP ni los incrementos.
 
 ## R. Rediseño del acceso en la app
 
@@ -119,29 +157,36 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
 
 ## 1. Keycloak local, realm y tema
 
-- [ ] **T-05** Imagen de Keycloak, base de datos y compose local definitivos.
-  - Requisitos: RF-02, RNF-08.
-  - Archivos: `infra/keycloak.Dockerfile` (tres etapas, digests), `infra/keycloak.Dockerfile.dockerignore`, `infra/keycloak/init-db.sh`, `infra/docker-compose.yml` (`keycloak-db-init`, `keycloak`, variables de la API y del gateway), `infra/.env.example`.
+- [x] **T-05** Imagen de Keycloak, base de datos y compose local definitivos.
+  - Requisitos: RF-02, RNF-03, RNF-08.
+  - Archivos: `infra/keycloak.Dockerfile` (tres etapas, digests), `infra/keycloak.Dockerfile.dockerignore`, `infra/keycloak/init-db.sh`, `infra/docker-compose.yml` (`keycloak-db-init` y `keycloak` fuera del perfil `idp` de la PdC, `KC_LOG_LEVEL`, variables de la API y del gateway), `infra/.env.example`.
   - Dependencias: T-04.
-  - Hecho cuando: se cumplen los CA de RF-02 en local, incluido `keycloak-db-init` dos veces sin tocar `somoscotorra`; la configuración no tiene secretos literales.
-- [ ] **T-06** Realm `cotorra`.
+  - Hecho cuando:
+    - se cumplen los CA de RF-02 en local, incluido `keycloak-db-init` dos veces sin tocar `somoscotorra`;
+    - la configuración no tiene secretos literales;
+    - `keycloak` tiene `KC_LOG_LEVEL=info,org.keycloak.services.resources.admin.UserResource:error,org.keycloak.services.resources.admin.UsersResource:error` (`poc.md`, P12), y crear o fijar por la Admin API una contraseña que incumple la política no deja ningún correo en los logs.
+- [x] **T-06** Realm `cotorra`.
   - Requisitos: RF-03, RF-05.
   - Archivos: `infra/keycloak/realm-cotorra.json`.
   - Dependencias: T-05.
-  - Hecho cuando: se cumplen los CA de RF-03: registro con nombre visible y repetición, sin «He olvidado mi contraseña», bloqueo tras 5 fallos, sin contraseña directa en `cotorra-api`, cuenta de servicio con los permisos mínimos, sin listeners de eventos y consola de cuenta inaccesible.
-- [ ] **T-07** Rutas `/idp` y límite `idp-login` en el gateway.
+  - Hecho cuando:
+    - se cumplen los CA de RF-03: registro con nombre visible y repetición, sin «He olvidado mi contraseña», bloqueo tras 5 fallos, sin contraseña directa en `cotorra-api`, cuenta de servicio con los permisos mínimos (más el scope `kc-admin-api`), sin listeners de eventos y consola de cuenta inaccesible (`account` y `account-console` deshabilitados);
+    - **solo están habilitadas** `UPDATE_PASSWORD` y las de MFA (`CONFIGURE_TOTP`, `webauthn-register` y `CONFIGURE_RECOVERY_AUTHN_CODES`). Las demás (`webauthn-register-passwordless`, porque el inicio solo con passkey queda para más adelante, `UPDATE_PROFILE`, `UPDATE_EMAIL`, `VERIFY_EMAIL`, `delete_account`, `delete_credential`…) están deshabilitadas, y `?kc_action=` con cualquiera de ellas no abre nada. `UPDATE_PROFILE` permitiría editar el nombre en contra de RF-03, y quitar factores lo hace la API (D-38);
+    - la política usa `[\s\S]*` (RF-05);
+    - el registro abierto queda como dice la decisión abierta A-01 cuando el usuario la tome; hasta entonces no se abre en producción.
+- [x] **T-07** Rutas `/idp` y límite `idp-login` en el gateway.
   - Requisitos: RF-02, RNF-02, RNF-04.
   - Archivos: `api/src/SomosCotorra.Gateway/appsettings.json`, `api/src/SomosCotorra.Gateway/Program.cs` y sus opciones; `api/tests/SomosCotorra.Gateway.Tests/RoutingTests.cs`, `RateLimitingTests.cs`.
   - Dependencias: T-05.
   - Hecho cuando: el realm y los recursos se reenvían; `/idp/admin/*` y `/idp/realms/master/*` dan 404; el 21.º POST a `login-actions` en 60 s da 429; hay pruebas de las seis categorías; `dotnet test api/tests/SomosCotorra.Gateway.Tests/SomosCotorra.Gateway.Tests.csproj` en verde.
-- [ ] **T-08** Proxy de `/idp` en Vite.
+- [x] **T-08** Proxy de `/idp` en Vite.
   - Requisitos: RF-02.
   - Archivos: `web/vite.config.ts`.
   - Dependencias: T-05.
   - Hecho cuando: `npm run dev` sirve las páginas de Keycloak en `http://localhost:5173/idp/...`.
-- [ ] **T-09** Tema de Keycloakify.
+- [x] **T-09** Tema de Keycloakify.
   - Requisitos: RF-04, RF-22, RNF-09, RNF-11, RNF-12.
-  - Archivos: `web/idp-theme/**` (`main.tsx`, `KcPage.tsx`, `Template.tsx` sobre `AuthLayout` con `doUseDefaultCss=false`, `i18n.ts`, `pages/{Login,Register,LoginUpdatePassword,Error,Info}.tsx` y sus pruebas), `web/vite.idp.config.ts`, `web/package.json` (`keycloakify` exacto y `build:idp-theme`), `web/package-lock.json`, `tsconfig`/ESLint, `web/vite.config.ts` (`include` de Vitest).
+  - Archivos: `web/idp-theme/src/**` (`main.tsx`, `login/KcPage.tsx`, `login/Template.tsx` sobre `AuthLayout` con `doUseDefaultCss=false`, `login/i18n.ts`, páginas `Login`, `Register`, `LoginUpdatePassword`, `Error` e `Info` y sus pruebas), `web/idp-theme/vite.config.ts` (el de la PdC; no `web/vite.idp.config.ts`), `web/package.json` (`keycloakify` exacto y `build:idp-theme`), `web/package-lock.json`, `tsconfig`/ESLint, `web/vite.config.ts` (`include` de Vitest).
   - Dependencias: T-04, T-06, T-53.
   - Hecho cuando:
     - se cumplen los CA de RF-04, RF-22 (lado del tema), RNF-09, RNF-11 y RNF-12;
@@ -149,22 +194,50 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
     - el login usa `PasswordInput`;
     - las páginas por defecto se ven legibles dentro de `AuthLayout`;
     - no hay copias de `PasswordField.tsx`, `passwordPolicy.ts` ni `AuthLayout.tsx` (una sola definición de `PASSWORD_RULES`);
-    - el JAR se genera y Keycloak lo carga sin violaciones de CSP (fuentes y logo incluidos).
-- [ ] **T-10** Tabla de vectores de la política.
+    - el JAR se genera y Keycloak lo carga sin violaciones de CSP (fuentes y logo incluidos);
+    - los botones del ojo tienen icono (en la PdC salían vacíos) y ninguna página queda sin estilos;
+    - el indicador de fortaleza (barra y lista) funciona **dentro del tema** en `register` y `login-update-password`, demostrado con Vitest y en Keycloak real (en la PdC no se demostró);
+    - una prueba comprueba que el mensaje de `regexPattern` de `i18n.ts` es igual a `PASSWORD_POLICY_ERROR` (P5);
+    - el mensaje de cuenta bloqueada sigue lo que el usuario decida en A-05 (por defecto se recomienda igualarlo al de credenciales erróneas).
+- [x] **T-10** Tabla de vectores de la política.
   - Requisitos: RF-05.
   - Archivos: `web/src/components/passwordPolicy.vectors.json` (nuevo), `web/src/components/passwordPolicy.test.ts`, `api/tests/SomosCotorra.Api.Tests/PasswordPolicyTests.cs`.
   - Dependencias: T-06.
   - Hecho cuando: la tabla incluye todos los casos de RF-05; Vitest e Identity dan el resultado esperado en todos (la comprobación en Keycloak va en T-31).
+- [x] **T-56** MFA en el realm.
+  - Requisitos: RF-23, RNF-13.
+  - Archivos: `infra/keycloak/realm-cotorra.json` (política OTP, política WebAuthn con el RP ID por entorno, códigos de recuperación y flujo del navegador con niveles de autenticación), `infra/docker-compose.yml` y `infra/.env.example` (RP ID).
+  - Dependencias: T-06, T-54.
+  - Hecho cuando: se cumplen los CA de RF-23 en local (segundo factor `REQUIRED` para todos y alta obligatoria de TOTP en la primera entrada, códigos de un solo uso, elección entre passkey y TOTP, fallos del segundo factor contados por la fuerza bruta) y el id_token trae `acr` de nivel 2 tras el segundo factor.
+- [x] **T-57** Pantallas de MFA en el tema.
+  - Requisitos: RF-24, RNF-02, RNF-09.
+  - Archivos: `web/idp-theme/src/login/` (páginas de alta y uso de TOTP y passkey, error de WebAuthn, selección de método y códigos de recuperación, más sus pruebas).
+  - Dependencias: T-09, T-56.
+  - Hecho cuando: se cumplen los CA de RF-24 (sobre `AuthLayout`, sin violaciones de CSP con `img-src data:`, `one-time-code`, códigos copiables sin recursos externos, Vitest con `kcContext` simulado).
 - [ ] **T-11** CI: job `idp-theme` e imagen de Keycloak.
   - Requisitos: RNF-07, RNF-08.
   - Archivos: `.github/workflows/ci.yml`.
   - Dependencias: T-05, T-09.
   - Hecho cuando: el job nuevo (acciones fijadas por SHA, Temurin 21, Node 22) genera el JAR e `imagenes` construye `infra/keycloak.Dockerfile`; el resto de jobs no cambia.
-- [ ] **T-12** Revisión del supervisor del incremento 1.
+  - Estado: **pendiente** hasta que la CI se ejecute en GitHub y salga en verde. La revisión del incremento 1 no la pudo comprobar en local.
+- [x] **T-12** Revisión del supervisor del incremento 1. Resultado: **APROBADO** en la segunda ronda.
+  - Se cambió el flujo del realm a un único nivel 2 (contraseña y segundo factor juntos; detalle en RF-23), porque con dos niveles se podía cambiar la contraseña sin segundo factor.
+  - Avisos: un realm ya importado con el flujo anterior hay que borrarlo para que se importe el corregido. Un cliente con un flujo propio quedaría fuera de la MFA.
   - Requisitos: RF-02 a RF-05, RNF-02, RNF-04, RNF-07 a RNF-09.
   - Archivos: ninguno (revisión).
   - Dependencias: T-05 a T-11.
   - Hecho cuando: hay informe `APROBADO` o `CAMBIOS REQUERIDOS`.
+
+Notas de la implementación del incremento 1 y de T-54 (pendiente la revisión de T-12):
+
+- Corrección tras la primera revisión de T-12 (MFA eludible): el flujo del navegador tiene un solo nivel (contraseña y segundo factor juntos, `acr` 2), la contraseña directa se deniega en todo el realm, `admin-cli` y `security-admin-console` quedan deshabilitados y el gateway aplica `idp-login` a todos los POST del realm. Sustituye a los dos niveles separados que describen RF-23 y plan.md. Un realm ya importado no cambia: hay que borrarlo (o borrar la base `keycloak`) para que se vuelva a importar.
+- El escáner tiene una excepción autorizada por el usuario para la lista de tipos de factor del realm (`.githooks/lib/leak-rules.mjs`).
+
+- T-54: sale bien (`poc.md`, «Ampliación por MFA»).
+- T-06: el registro sigue abierto en el realm; A-01 continúa sin decidir.
+- T-09: A-05 aplicado con la opción recomendada (la cuenta bloqueada responde como una credencial errónea); pendiente de que el usuario lo confirme.
+- T-10: el máximo de 128 se añadió a `meetsPasswordPolicy` para que la web coincida con la API y el realm.
+- T-11: escrito; sin ejecutar en GitHub.
 
 ## 2. API: modos, OIDC y perfil local
 
@@ -187,12 +260,21 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
   - Requisitos: RF-07, RNF-01, RNF-04, RNF-08.
   - Archivos: `SomosCotorra.Api.csproj` (`Microsoft.AspNetCore.Authentication.OpenIdConnect` alineado con 10.0.16), `Program.cs`, `Auth/Oidc/OidcEndpoints.cs`, `Auth/Oidc/ReturnTo.cs` (nuevos), `Invites/InviteEndpoints.cs` (`PeekAsync`).
   - Dependencias: T-13, T-14.
-  - Hecho cuando: se cumplen los CA de RF-07 (S256, sin redirección abierta, invitación sin consumir, `reauth` sin cookie a `/login?error=session`); las cookies de correlación y nonce son `Lax` con `Path=/api/auth/oidc`.
+  - Hecho cuando:
+    - se cumplen los CA de RF-07 (S256, comprobado en la petición PAR mientras se mantenga PAR, A-06; sin redirección abierta; invitación sin consumir; `reauth` sin cookie a `/login?error=session`);
+    - las cookies de correlación y nonce son `Lax` con `Path=/api/auth/oidc`;
+    - **`redirect_uri` sale de la configuración** (`Oidc:RedirectUri`, fijado en `ProtocolMessage.RedirectUri`) y no del `Host`, que el gateway no reenvía (`poc.md`, «Otros hallazgos», 2);
+    - el `SignInScheme` que exige el manejador está resuelto sin emitir cookies (hallazgo 4).
 - [ ] **T-17** Callback, sesión propia y alta del perfil local.
   - Requisitos: RF-08, RF-09, RNF-01.
   - Archivos: `Auth/Oidc/OidcCallback.cs`, `Auth/Oidc/LocalProfile.cs` (nuevos), `Auth/AuthEndpoints.cs` (`StartSessionAsync` con `idpSessionId` y `RegistrationLockKey` como `internal`).
   - Dependencias: T-15, T-16.
   - Hecho cuando: se cumplen los CA de RF-08 y RF-09: sesión con `sub` local; rechazo de `iss`, `aud`, nonce o firma inválidos; primer usuario; `invite_required`; concurrencia con una sola invitación y con el mismo `sub`; `account_conflict` sin vincular; `MemberJoined`.
+- [ ] **T-58** Verificación del segundo factor en el callback.
+  - Requisitos: RF-25, RF-12.
+  - Archivos: `Auth/Oidc/OidcCallback.cs`, `Program.cs` (`acr_values` siempre en `oidc`, sin opción para desactivarlo), `Support/FakeOidcProvider.cs` (`acr` de nivel 2 por defecto, omisible para las pruebas negativas), `OidcTests.cs`.
+  - Dependencias: T-17, T-54 (P14).
+  - Hecho cuando: se cumplen los CA de RF-25 en los cuatro propósitos (entrada, registro, `reauth` y `update_password`), con pruebas de las seis categorías.
 - [ ] **T-18** Cierre de sesión y cierre de todas las sesiones con Keycloak.
   - Requisitos: RF-10.
   - Archivos: `Auth/AuthEndpoints.cs` (`Logout`), `Account/AccountEndpoints.cs` (`LogoutAll`).
@@ -241,6 +323,11 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
   - Archivos: `Auth/Idp/IdpReconciliationService.cs` (nuevo), `Auth/SessionValidator.cs`, `Auth/TokenService.cs` (`IdpDisabledAt`), `Program.cs`.
   - Dependencias: T-21.
   - Hecho cuando: se cumplen los CA de RF-15, incluida la salvaguarda (listado vacío o con el 50 % ausente: nadie pierde la sesión) y `DeleteOrphans=false`.
+- [ ] **T-59** Gestión de la MFA en la API.
+  - Requisitos: RF-26, RNF-03.
+  - Archivos: `Account/MfaEndpoints.cs` (nuevo), `Auth/Idp/IIdpAdminClient.cs` y `KeycloakAdminClient.cs` (`ListCredentialsAsync`, `DeleteCredentialAsync`), `Auth/Oidc/OidcEndpoints.cs` (`action=configure_totp|webauthn_register|recovery_codes`), `Program.cs`, `EndpointMapTests.cs`, `MfaTests.cs` (nuevo).
+  - Dependencias: T-22, T-58.
+  - Hecho cuando: se cumplen los CA de RF-26 de la API (sin secretos en `GET`, 404 si la credencial es ajena, 403 sin reautenticación, 409 al quitar el último factor obligatorio, stamp rotado y otras sesiones revocadas), con las seis categorías.
 - [ ] **T-27** Pruebas de cuenta y reconciliación.
   - Requisitos: RF-11 a RF-15, RNF-03.
   - Archivos: `OidcAccountTests.cs`, `IdpReconciliationTests.cs` (nuevos).
@@ -264,6 +351,24 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
   - Archivos: `Auth/Idp/IdpMigrationCommand.cs` (nuevo), `Program.cs` (despacho antes de `WebApplication.CreateBuilder`, `Program.cs:27`).
   - Dependencias: T-15, T-29.
   - Hecho cuando: funcionan `--dry-run`, `--sync` (rechazado en `oidc`), `--verify`, `--registration on|off` y `--report-local-gaps`; la salida solo tiene IDs y totales; el código de salida es distinto de 0 ante fallos o huecos; no se migran los usuarios borrados.
+- [ ] **T-60** Subcomandos `idp-admin` y recuento de MFA.
+  - Requisitos: RF-27, RF-16, RNF-03.
+  - Archivos: `Auth/Idp/IdpAdminCommand.cs` (nuevo), `Program.cs` (despacho), `Auth/Idp/IdpMigrationCommand.cs` (recuento de MFA en `--verify`), `IdpAdminCommandTests.cs` (nuevo).
+  - Dependencias: T-30, T-59.
+  - Hecho cuando: se cumplen los CA de `mfa-reset` en RF-27 (borra los segundos factores, rota el stamp y revoca las sesiones; sin correos en la salida) y `--verify` informa de la MFA sin fallar por su ausencia.
+  - `mfa-reset` borra **todas** las credenciales de segundo factor: TOTP (`otp`), passkeys (`webauthn`) **y códigos de recuperación** (`recovery-authn-codes`). El flujo del realm solo obliga a dar de alta TOTP si no queda ninguna: con los códigos sin borrar, la cuenta seguiría entrando con ellos. La prueba comprueba los tres tipos.
+- [ ] **T-64** Cierre de todas las sesiones en el corte (`idp-admin revoke-all-sessions`).
+  - Requisitos: RF-20, RF-27, RNF-06 (decisión 14 del usuario).
+  - Archivos: `Auth/Idp/IdpAdminCommand.cs` (subcomando `revoke-all-sessions`), `IdpAdminCommandTests.cs`, `infra/PRODUCCION.md` (paso del corte, en T-63).
+  - Dependencias: T-60.
+  - Hecho cuando:
+    - sin `--yes` no cambia nada;
+    - con `--yes` rota el stamp de todos los usuarios activos y revoca todas las familias de refresh por lotes;
+    - todos los refresh previos fallan y todos los JWT previos dan 401;
+    - una segunda ejecución no falla;
+    - la salida solo da totales;
+    - la guía lo sitúa antes del `up -d api` del corte, cuyo reinicio cierra el hub;
+    - pruebas de las seis categorías.
 - [ ] **T-31** Pruebas contra un Keycloak real.
   - Requisitos: RF-05, RF-16, RNF-07.
   - Archivos: `api/tests/SomosCotorra.Api.Tests/KeycloakRealTests.cs` (nuevo; patrón de `LiveKitRealTests.cs`), realm de prueba en los recursos de las pruebas.
@@ -292,6 +397,16 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
   - Archivos: `src/pages/AuthPages.test.tsx`, `src/auth/oidc.test.ts`, `src/account/ReauthGate.test.tsx` (nuevos o ampliados), `src/pages/UserSettingsPage.test.tsx`.
   - Dependencias: T-33, T-34.
   - Hecho cuando: cubren los dos modos, incluido que `/login` en `oidc` muestra «Entrar» y no navega sola (decisión 10 del usuario); `npm run build`, `npm run lint` y `npm test` están en verde.
+- [ ] **T-61** Sección «Seguridad» en la configuración de usuario.
+  - Requisitos: RF-26, RF-28, RF-18.
+  - Archivos: `src/account/SecuritySection.tsx` (nuevo, con sus pruebas), `src/App.tsx` (`/settings/security`), `src/pages/UserSettingsPage.tsx` (menú), `src/api/client.ts` (`mfa`, `deleteMfa`), `src/auth/oidc.ts` (acciones y texto de `mfa_required`).
+  - Dependencias: T-34, T-59.
+  - Hecho cuando: se cumplen los CA web de RF-26 (métodos listados, botones a `start?action=…`, quitar con `ReauthGate`, sin la sección en `local` ni en `dual`) y, en el escritorio, la passkey se ofrece según el resultado de T-55.
+- [ ] **T-62** e2e de MFA.
+  - Requisitos: RF-23 a RF-27, RNF-07.
+  - Archivos: `e2e/support.ts` (generador TOTP RFC 6238 con `node:crypto`, autenticador virtual de Chromium por CDP), `e2e/mfa.spec.ts` (nuevo), `e2e/global-setup.ts` (usuario base con TOTP, porque la MFA es obligatoria).
+  - Dependencias: T-36, T-57, T-61, T-60.
+  - Hecho cuando: cubren el alta de TOTP en la primera entrada, la entrada con TOTP, un código erróneo, un código de recuperación, el alta y uso de una passkey, quitar un factor con reautenticación y `mfa-reset`; sin dependencias npm nuevas; `npm run test:e2e` en verde.
 - [ ] **T-36** Helpers de e2e con el tema real.
   - Requisitos: RNF-07.
   - Archivos: `e2e/support.ts` (`registrarConKeycloak`, `entrarConKeycloak`), `e2e/global-setup.ts`.
@@ -312,9 +427,9 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
 
 - [ ] **T-39** Compose de producción y variables.
   - Requisitos: RF-02, RNF-05.
-  - Archivos: `infra/docker-compose.prod.yml` (`keycloak-db-init`; `keycloak` con `mem_limit`, heap, `x-logging`, healthcheck, `127.0.0.1:8090` y `KC_PROXY_TRUSTED_ADDRESSES`; variables de la API y del gateway), `infra/env.prod.example`.
+  - Archivos: `infra/docker-compose.prod.yml` (`keycloak-db-init`; `keycloak` con `mem_limit`, heap, `x-logging`, healthcheck, `127.0.0.1:8090`, `KC_PROXY_TRUSTED_ADDRESSES` y `KC_LOG_LEVEL`; variables de la API y del gateway), `infra/env.prod.example`.
   - Dependencias: T-38.
-  - Hecho cuando: `docker compose -f infra/docker-compose.prod.yml config` es válido sin secretos literales y la subred e IP fijas no cambian.
+  - Hecho cuando: `docker compose -f infra/docker-compose.prod.yml config` es válido sin secretos literales; la subred e IP fijas no cambian; `keycloak` tiene el mismo `KC_LOG_LEVEL` que en local (T-05, RNF-03), de modo que los `WARN` de `UserResource` y `UsersResource` no registran correos.
 - [ ] **T-40** Caddy: `/idp`, bloqueos y CSP separada.
   - Requisitos: RF-02, RNF-02.
   - Archivos: `infra/Caddyfile`.
@@ -330,13 +445,19 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
   - Archivos: `infra/PRODUCCION.md` (secciones «Keycloak» y «Transición a Keycloak y vuelta atrás»; actualizar «Copias de seguridad y restauración» y «Content-Security-Policy y Permissions-Policy»).
   - Dependencias: T-30, T-39 a T-41.
   - Hecho cuando: la guía cubre los pasos de RF-20, la administración por túnel SSH, el consumo medido, la alternativa con subdominio y el primer despliegue (incluido el caso de que la construcción no quepa en `--wait-timeout 600`); no tiene secretos ni datos reales.
+- [ ] **T-63** MFA en producción y en la guía.
+  - Requisitos: RF-20, RF-23, RF-27, RNF-02, RNF-13.
+  - Archivos: `infra/docker-compose.prod.yml` y `infra/env.prod.example` (RP ID desde `APP_DOMAIN`), `infra/Caddyfile` (`img-src 'self' data:` solo en `/idp`), `infra/PRODUCCION.md`.
+  - Dependencias: T-39, T-40, T-42, T-60.
+  - Hecho cuando: la guía cubre NTP, la MFA del realm `master` y la sustitución del administrador inicial (D-40), `mfa-reset` con verificación de identidad fuera de banda, el aviso previo a los usuarios (cierre de sesiones y alta de TOTP el día del cambio), la fase `dual` de 24 h como máximo, `revoke-all-sessions` en el corte, la ventana de reversión de 7 días (D-14, propuesta) y la advertencia del RP ID; la CSP de la app no cambia.
 - [ ] **T-43** Ensayo de transición y reversión en local.
   - Requisitos: RF-20, RNF-05, RNF-06, RNF-10.
   - Archivos: ninguno (ensayo); el resultado se anota en este `tasks.md`.
   - Dependencias: T-37, T-42.
   - Hecho cuando:
     - con usuarios ficticios sembrados en modo `local`, todos entran tras el corte con su contraseña anterior;
-    - una sesión previa sigue viva;
+    - **ninguna sesión previa sigue viva** tras `revoke-all-sessions` y el reinicio (T-64), y todos vuelven a entrar con contraseña y alta de TOTP;
+    - la fase `dual` cabe holgadamente en el máximo de 24 h propuesto (se anota cuánto dura);
     - el portable del escritorio entra sin salir de su ventana (sin inyectar teclas ni abrir el navegador del usuario);
     - la reversión a `local` funciona sin restaurar copias;
     - Keycloak queda por debajo de 1 GB.
@@ -375,7 +496,7 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
 |---|---|
 | RF-01 Prueba de concepto y puerta | T-01, T-02, T-03, T-04 |
 | RF-02 Keycloak en la infraestructura | T-01, T-05, T-07, T-08, T-39, T-40 |
-| RF-03 Realm `cotorra` | T-06 |
+| RF-03 Realm `cotorra` | T-06, T-56 |
 | RF-04 Tema de Keycloakify | T-09, T-53 |
 | RF-05 Política coherente | T-03, T-06, T-10, T-31 |
 | RF-06 Modos de autenticación | T-13, T-20 |
@@ -392,18 +513,25 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
 | RF-17 Web: entrada, registro e invitación | T-33, T-35, T-37 |
 | RF-18 Web: configuración de usuario | T-34, T-35, T-37 |
 | RF-19 Copias y restauración | T-41 |
-| RF-20 Transición y reversión | T-30, T-42, T-43 |
+| RF-20 Transición y reversión | T-30, T-42, T-43, T-63, T-64 |
 | RF-21 Retirada del modo local | T-46, T-47, T-48 |
 | RF-22 Rediseño de las pantallas de acceso | T-49, T-50, T-51, T-52, T-53, T-09, T-33 |
+| RF-23 MFA en el realm | T-54, T-56, T-62 |
+| RF-24 Pantallas de MFA en el tema | T-54, T-57, T-62 |
+| RF-25 La API verifica el segundo factor | T-54, T-58 |
+| RF-26 Gestión de la MFA | T-59, T-61, T-62 |
+| RF-27 Pérdida del dispositivo y administración | T-60, T-62, T-63, T-64 |
+| RF-28 Passkeys en el escritorio | T-55, T-61 |
 | RNF-01 Seguridad del flujo OIDC | T-16, T-17, T-20 |
-| RNF-02 Aislamiento y CSP de `/idp` | T-02, T-07, T-40, T-42 |
+| RNF-02 Aislamiento y CSP de `/idp` | T-02, T-07, T-40, T-42, T-54, T-57, T-63 |
 | RNF-03 Privacidad y logs | T-03, T-15, T-20, T-24, T-27, T-30 |
 | RNF-04 Límites y fuerza bruta | T-06, T-07, T-16, T-20 |
 | RNF-05 Recursos y arranque | T-01, T-39, T-42, T-43 |
-| RNF-06 Compatibilidad con clientes | T-02, T-37, T-43 |
-| RNF-07 Pruebas y CI | T-11, T-19, T-20, T-31, T-36, T-44 |
+| RNF-06 Compatibilidad con clientes | T-02, T-37, T-43, T-64 |
+| RNF-07 Pruebas y CI | T-11, T-19, T-20, T-31, T-36, T-44, T-62 |
 | RNF-08 Dependencias y versiones | T-04, T-05, T-09, T-11, T-16, T-44 |
 | RNF-09 Accesibilidad del tema | T-09 |
 | RNF-10 Reversibilidad | T-14, T-30, T-43 |
 | RNF-11 Rediseño compatible con la CSP | T-49, T-50, T-09, T-40 |
 | RNF-12 Tamaños, movimiento y accesibilidad del rediseño | T-49, T-50, T-52, T-09 |
+| RNF-13 Hora sincronizada y RP ID estable | T-56, T-63 |
