@@ -62,17 +62,17 @@ test("cerrar sesión revoca la cookie: recargar o abrir / lleva a /login y se pu
   const refrescoIr = page.waitForResponse((r) => r.url().endsWith("/api/auth/refresh"));
   await page.goto("/");
   expect((await refrescoIr).status()).toBe(401);
-  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Vuelve a la conversación." })).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
 
   const refrescoRecarga = page.waitForResponse((r) => r.url().endsWith("/api/auth/refresh"));
   await page.reload();
   expect((await refrescoRecarga).status()).toBe(401);
-  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Vuelve a la conversación." })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Servidores" })).toHaveCount(0);
 
   await page.getByLabel("Correo electrónico").fill(cuenta.email);
-  await page.getByLabel("Contraseña").fill(cuenta.password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("navigation", { name: "Servidores" })).toBeVisible();
 });
@@ -80,7 +80,7 @@ test("cerrar sesión revoca la cookie: recargar o abrir / lleva a /login y se pu
 test("ruta protegida sin sesión redirige a /login", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Vuelve a la conversación." })).toBeVisible();
 });
 
 test("login con credenciales incorrectas muestra un error y no inicia sesión", async ({ page, request }) => {
@@ -88,7 +88,7 @@ test("login con credenciales incorrectas muestra un error y no inicia sesión", 
 
   await page.goto("/login");
   await page.getByLabel("Correo electrónico").fill(usuario.cuenta.email);
-  await page.getByLabel("Contraseña").fill(nuevaCuenta().password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(nuevaCuenta().password);
   await page.getByRole("button", { name: "Entrar" }).click();
 
   await expect(page.getByRole("alert")).toBeVisible();

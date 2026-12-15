@@ -37,6 +37,16 @@
   src: url("./assets/fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+@font-face {
+  font-family: "Instrument Sans"; font-style: normal; font-weight: 400 600; font-display: swap;
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Sans"; font-style: normal; font-weight: 400 600; font-display: swap;
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   /* Fondos y superficies */
@@ -86,6 +96,8 @@
   --room-border: #3d4a22;
   --ink-soft: rgba(17, 17, 20, 0.12); /* controles sobre la tarjeta lima de voz */
   --ink-softer: rgba(17, 17, 20, 0.2);
+  /* Pulso de quien habla en el panel decorativo de las pantallas de acceso. */
+  --accent-pulse: rgba(198, 243, 107, 0.55);
   /* Formas */
   --r-sm: 10px;
   --r-md: 12px;
@@ -95,6 +107,7 @@
   /* Tipografía */
   --font-sans: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-auth: "Instrument Sans", var(--font-sans); /* solo en .auth-layout */
   color-scheme: dark;
   font-family: var(--font-sans);
   font-size: 16px;
@@ -179,12 +192,119 @@ button.password-toggle:hover { color: var(--text); }
 .inline-form .field { margin-bottom: 0; }
 
 /* 4. Autenticación */
-.auth-page { min-height: 100%; display: grid; place-items: center; padding: 1rem; }
-.auth-card { width: 100%; max-width: 24rem; background: var(--bg-sidebar); padding: 2rem; border-radius: var(--r-xl); border: 1px solid var(--border); }
-.auth-card h1 { color: var(--accent); }
-.auth-logo { display: block; width: 48px; height: 48px; border-radius: var(--r-md); margin-bottom: 0.75rem; }
-.auth-card form button[type="submit"] { width: 100%; margin-top: 0.5rem; }
-.auth-switch { margin-top: 1rem; color: var(--muted); font-size: 0.9rem; }
+.auth-layout {
+  min-height: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--bg-rail); font-family: var(--font-auth);
+}
+.auth-main { display: flex; flex-direction: column; min-width: 0; gap: 2rem; padding: clamp(1.5rem, 5vw, 3.5rem); }
+.auth-brand {
+  display: flex; align-items: center; gap: 0.75rem; color: var(--accent);
+  font-family: var(--font-sans); font-weight: 800; font-size: 1.375rem; letter-spacing: -0.02em;
+}
+.auth-logo { display: block; width: 36px; height: 36px; border-radius: var(--r-sm); }
+/* margin-block: auto centra sin recortar la parte de arriba cuando el formulario es más alto que la ventana. */
+.auth-form { display: flex; flex-direction: column; gap: 1.25rem; width: 100%; max-width: 23.75rem; margin: auto; }
+.auth-title {
+  margin: 0 0 0.625rem; font-family: var(--font-sans); font-weight: 700; font-size: clamp(2.25rem, 5vw, 3rem);
+  line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance;
+}
+.auth-subtitle { margin: 0; color: var(--muted); font-size: 0.9375rem; line-height: 1.5; text-wrap: pretty; }
+.auth-form .field { gap: 0.5rem; margin-bottom: 1rem; }
+.auth-form .field label { font-size: 0.8125rem; font-weight: 500; }
+.auth-form .field input {
+  min-height: 3rem; padding-inline: 1rem; font-size: 0.9375rem; border-radius: var(--r-md); background: var(--bg-sidebar);
+}
+.auth-form .field-control input { padding-right: 3.25rem; }
+.auth-form .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.auth-form .field input[aria-invalid="true"] { border-color: var(--danger); }
+.auth-form form button[type="submit"] {
+  width: 100%; min-height: 3.25rem; margin-top: 0.5rem; border-radius: var(--r-md); font-size: 1rem;
+}
+.auth-switch { margin: 0; text-align: center; color: var(--muted); font-size: 0.875rem; }
+.auth-switch a { font-weight: 600; }
+.auth-footer { margin: 0; color: var(--dim); font-size: 0.75rem; }
+
+/* Panel decorativo: se queda a la vista mientras la columna del formulario se desplaza.
+   Sus tarjetas reutilizan las clases de la sala de voz (12) y del chat (11); aquí solo se ajustan tamaños, con `.auth-preview`
+   delante para ganar a esas reglas, que van después. */
+.auth-preview {
+  position: sticky; top: 0.75rem; align-self: start; height: calc(100vh - 1.5rem); min-width: 0; overflow: hidden;
+  margin: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem;
+  padding: clamp(1.5rem, 3vw, 2.5rem); border-radius: 24px; background: var(--accent); color: var(--accent-contrast);
+}
+.auth-preview-headline {
+  margin: 0; max-width: 14ch; font-family: var(--font-sans); font-weight: 800;
+  font-size: clamp(2.5rem, 4.5vw, 4rem); line-height: 0.92; letter-spacing: -0.045em;
+}
+.auth-preview-cards { display: flex; flex-direction: column; gap: 0.75rem; width: 100%; max-width: 27.5rem; align-self: flex-end; color: var(--text); }
+.auth-preview .voice-room, .auth-chat { flex: none; box-shadow: 0 24px 48px -16px var(--shadow); }
+.auth-preview p { margin: 0; }
+.auth-preview .voice-participants { gap: 0.625rem; }
+.auth-preview .voice-participants .avatar.small { outline: 2px solid var(--border-dashed); outline-offset: 2px; box-shadow: none; }
+.auth-chat {
+  display: flex; flex-direction: column; gap: 0.75rem; padding: 14px; border-radius: var(--r-lg);
+  background: var(--bg-main); border: 1px solid var(--border);
+}
+.auth-preview .content-title { font-size: 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-subtle); }
+.auth-preview .content-hash { font-size: 1rem; }
+.auth-chat ul { display: flex; flex-direction: column; gap: 0.625rem; }
+.auth-preview .auth-chat .message { margin: 0; padding: 0; gap: 0.625rem; }
+.auth-preview .message-avatar { width: 2rem; height: 2rem; }
+.auth-preview .message-main { gap: 0; }
+.auth-preview .message-author { font-size: 0.875rem; }
+.auth-preview .message-text { font-size: 0.875rem; line-height: 1.4; }
+.auth-preview .composer-row { align-items: center; padding: 6px; }
+.auth-preview .attach, .auth-preview .send { width: 2rem; height: 2rem; cursor: default; }
+.auth-preview .attach:hover { background: var(--surface-4); }
+.auth-preview .send { background: var(--surface-4); color: var(--text-faint); }
+.auth-composer-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; color: var(--dim); }
+/* Turno de quien habla: cuatro personas, 2 s cada una, escalonadas con retardos. En reposo (y con movimiento reducido), «conectado». */
+.auth-state { display: grid; }
+.auth-state > span { grid-area: 1 / 1; }
+.auth-state-talking, .auth-person .speaking-bars { opacity: 0; }
+.auth-preview .auth-person .avatar.small { animation: auth-turn 8s infinite, auth-pulse 8s ease-out infinite; }
+.auth-person .auth-state-talking, .auth-person .speaking-bars { animation: auth-show 8s infinite; }
+.auth-person .auth-state-idle { animation: auth-hide 8s infinite; }
+.auth-preview .auth-person:nth-child(2) :is(.avatar, .auth-state > span, .speaking-bars) { animation-delay: 2s; }
+.auth-preview .auth-person:nth-child(3) :is(.avatar, .auth-state > span, .speaking-bars) { animation-delay: 4s; }
+.auth-preview .auth-person:nth-child(4) :is(.avatar, .auth-state > span, .speaking-bars) { animation-delay: 6s; }
+@keyframes auth-turn {
+  0%, 24.9% { outline-color: var(--accent); }
+  25%, 100% { outline-color: var(--border-dashed); }
+}
+@keyframes auth-show {
+  0%, 24.9% { opacity: 1; }
+  25%, 100% { opacity: 0; }
+}
+@keyframes auth-hide {
+  0%, 24.9% { opacity: 0; }
+  25%, 100% { opacity: 1; }
+}
+/* Dos pulsos de 1 s durante el turno, desde el borde del anillo. */
+@keyframes auth-pulse {
+  0% { box-shadow: 0 0 0 4px var(--accent-pulse); }
+  12.4% { box-shadow: 0 0 0 10px transparent; }
+  12.5% { box-shadow: 0 0 0 4px var(--accent-pulse); }
+  24.9% { box-shadow: 0 0 0 10px transparent; }
+  25%, 100% { box-shadow: 0 0 0 0 transparent; }
+}
+/* Ventanas bajas (escritorio a 900×600): el panel se compacta para que quepan las dos tarjetas enteras. */
+@media (max-height: 48rem) {
+  .auth-main { gap: 1rem; padding-block: 1.5rem; }
+  .auth-preview { gap: 1rem; padding: 1.25rem 1.5rem; }
+  .auth-preview-headline { font-size: 2rem; }
+  .auth-preview-cards { gap: 0.625rem; }
+  .auth-preview .voice-room, .auth-chat { gap: 0.5rem; padding: 0.625rem 0.75rem; }
+  .auth-preview .voice-participants { gap: 0.375rem; }
+  .auth-preview .voice-participants .avatar.small { width: 1.75rem; height: 1.75rem; font-size: 0.75rem; }
+  .auth-chat ul { gap: 0.375rem; }
+  .auth-preview .content-title { padding-bottom: 0.375rem; }
+}
+/* Una sola columna y sin panel por debajo de 880 px. */
+@media (max-width: 55rem) {
+  .auth-layout { grid-template-columns: minmax(0, 1fr); }
+  .auth-preview { display: none; }
+}
 
 /* 5. Carcasa y rail */
 .app { display: grid; grid-template-columns: 76px 1fr; height: 100%; }

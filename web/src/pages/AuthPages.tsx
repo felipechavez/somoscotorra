@@ -1,27 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../api/errors";
 import { invitesApi } from "../api/client";
 import type { Server } from "../api/types";
 import { Alert } from "../components/Alert";
+import { AuthLayout } from "../components/AuthLayout";
 import { Field } from "../components/Field";
 import { PasswordField } from "../components/PasswordField";
+import { PasswordInput } from "../components/PasswordInput";
 import { meetsPasswordPolicy, PASSWORD_MISMATCH_ERROR, PASSWORD_POLICY_ERROR } from "../components/passwordPolicy";
 import { useAuth } from "../auth/AuthContext";
 import { errorText } from "../hooks";
 
-function AuthShell({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <main className="auth-page">
-      <div className="auth-card">
-        <img className="auth-logo" src="/images/cotorra-isotipo-128.png" alt="" />
-        <h1>Cotorra</h1>
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </main>
-  );
-}
+const INVITE_TITLE = "Te han invitado a Cotorra.";
 
 function Splash() {
   return <p className="splash" role="status">Cargando…</p>;
@@ -58,21 +49,33 @@ export function LoginPage() {
 
   const apiError = error instanceof ApiError ? error : null;
   return (
-    <AuthShell title="Iniciar sesión">
+    <AuthLayout
+      title="Vuelve a la conversación."
+      subtitle="Tus canales siguen hablando. Entra para ponerte al día."
+      footer={
+        <p className="auth-switch">
+          ¿No tienes cuenta? <Link to="/register" state={{ from }}>Regístrate</Link>
+        </p>
+      }
+    >
       <form onSubmit={submit} noValidate>
         <Field label="Correo electrónico" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={apiError?.field("email")} />
-        <Field label="Contraseña" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={apiError?.field("password")} />
+        <PasswordInput label="Contraseña" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={apiError?.field("password")} />
         {error && !apiError?.hasFieldErrors && <Alert message={error.message} />}
-        <button type="submit" disabled={busy}>Entrar</button>
+        <button type="submit" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button>
       </form>
-      <p className="auth-switch">
-        ¿No tienes cuenta? <Link to="/register" state={{ from }}>Regístrate</Link>
-      </p>
-    </AuthShell>
+    </AuthLayout>
   );
 }
 
-function RegisterForm({ initialCode, loginState }: { initialCode: string; loginState?: LocationState }) {
+interface RegisterFormProps {
+  initialCode: string;
+  loginState?: LocationState;
+  title: string;
+  subtitle: string;
+}
+
+function RegisterForm({ initialCode, loginState, title, subtitle }: RegisterFormProps) {
   const { register } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -105,7 +108,15 @@ function RegisterForm({ initialCode, loginState }: { initialCode: string; loginS
 
   const apiError = error instanceof ApiError ? error : null;
   return (
-    <AuthShell title="Crear cuenta">
+    <AuthLayout
+      title={title}
+      subtitle={subtitle}
+      footer={
+        <p className="auth-switch">
+          ¿Ya tienes cuenta? <Link to="/login" state={loginState}>Inicia sesión</Link>
+        </p>
+      }
+    >
       <form onSubmit={submit} noValidate>
         <Field label="Correo electrónico" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={apiError?.field("email")} />
         <Field label="Nombre visible" autoComplete="nickname" maxLength={32} value={displayName} onChange={(e) => setDisplayName(e.target.value)} error={apiError?.field("displayName")} />
@@ -115,10 +126,7 @@ function RegisterForm({ initialCode, loginState }: { initialCode: string; loginS
         {error && !apiError?.hasFieldErrors && <Alert message={error.message} />}
         <button type="submit" disabled={busy}>Crear cuenta</button>
       </form>
-      <p className="auth-switch">
-        ¿Ya tienes cuenta? <Link to="/login" state={loginState}>Inicia sesión</Link>
-      </p>
-    </AuthShell>
+    </AuthLayout>
   );
 }
 
@@ -127,7 +135,14 @@ export function RegisterPage() {
   const from = (useLocation().state as LocationState | null)?.from;
   if (status === "loading") return <Splash />;
   if (status === "authenticated") return <Navigate to="/" replace />;
-  return <RegisterForm initialCode="" {...(from ? { loginState: { from } } : {})} />;
+  return (
+    <RegisterForm
+      initialCode=""
+      title="Únete a la conversación."
+      subtitle="Crea tu cuenta y entra con tu comunidad."
+      {...(from ? { loginState: { from } } : {})}
+    />
+  );
 }
 
 /** La API responde 403 al aceptar una invitación solo cuando hay un veto vigente en ese servidor. */
@@ -156,13 +171,22 @@ export function InvitePage() {
   }, [status, code, navigate]);
 
   if (status === "loading") return <Splash />;
-  if (status === "anonymous") return <RegisterForm initialCode={code} loginState={{ from: `/invite/${encodeURIComponent(code)}` }} />;
+  if (status === "anonymous") {
+    return (
+      <RegisterForm
+        initialCode={code}
+        title={INVITE_TITLE}
+        subtitle="Crea tu cuenta para unirte. Si ya tienes una, inicia sesión."
+        loginState={{ from: `/invite/${encodeURIComponent(code)}` }}
+      />
+    );
+  }
   if (error) {
     return (
-      <AuthShell title="Invitación">
+      <AuthLayout title={INVITE_TITLE} subtitle="No se ha podido usar esta invitación.">
         <Alert message={error} />
         <Link to="/">Volver al inicio</Link>
-      </AuthShell>
+      </AuthLayout>
     );
   }
   return <Splash />;
