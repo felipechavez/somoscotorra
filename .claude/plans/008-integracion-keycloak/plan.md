@@ -41,9 +41,9 @@ Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web,
 
 **Diseño del login (`design/Cotorra Login UI redesign/`)**
 
-- `design/` no está versionada ni ignorada: `git status` la muestra como `?? design/` y `git check-ignore` no encuentra ninguna regla.
+- `design/` no se versiona: el usuario aprobó ignorarla y `.gitignore:58` la excluye desde `0a73ea3`. Al planificar no estaba ignorada.
 - El prototipo `Cotorra Login.dc.html` es solo la pantalla de entrada. Usa estilos en línea en todo el marcado, Google Fonts (Instrument Sans, Bricolage Grotesque y JetBrains Mono 500, líneas 11-12) y un entorno de ejecución (`support.js`) que carga React de `unpkg.com`. Nada de eso es compatible con la CSP de la app (`infra/Caddyfile:75`) ni se reutiliza.
-- La paleta coincide casi exactamente con los tokens (`web/src/styles.css:41-94`): #C8F26A frente a `--accent` #c6f36b, #111113 frente a `--bg-rail` #111114, y #9A9AA6 = `--muted`. Bricolage y JetBrains Mono ya están autoalojadas (`web/src/styles.css:10-39`, `web/src/assets/fonts/`). Instrument Sans, no: el usuario decidió autoalojarla (D-26). El procedimiento ya existe: `woff2` de Fontsource descargados sin instalar el paquete, con su OFL y su origen anotados en `web/src/assets/fonts/README.md:1-13`.
+- La paleta coincide casi exactamente con los tokens (`web/src/styles.css:41-94`): #C8F26A frente a `--accent` #c6f36b, #111113 frente a `--bg-rail` #111114, y #9A9AA6 = `--muted`. Bricolage y JetBrains Mono ya están autoalojadas (`web/src/styles.css:10-39`, `web/src/assets/fonts/`). Instrument Sans, no: el usuario decidió autoalojarla y aprobó instalarla como dependencia npm (D-26). A diferencia de las otras dos, cuyos `woff2` se copiaron (`web/src/assets/fonts/README.md:1-13`), se referencia desde el paquete.
 - El logo del diseño mide 48×48 px (2,8 KB) y se pinta a 36 px. El isotipo existente `web/public/images/cotorra-isotipo-128.png` pesa 11 KB y ya se usa en el login (`AuthPages.tsx:17`).
 - La ventana de escritorio mide 1280×800 por defecto y 900×600 como mínimo (`desktop/src-tauri/src/lib.rs:76-77`). La regla de rejilla del diseño da dos columnas a partir de unos 880 px.
 - Las e2e dependen del encabezado «Iniciar sesión» (`web/e2e/sesion.spec.ts:65`, `:71`, `:83`) y de `getByLabel("Contraseña")` sin `exact` en el login (`:75`, `:91`). Con un ojo en el login, esas búsquedas serían ambiguas por el botón «Mostrar contraseña». El registro ya usa `exact: true` (`web/e2e/support.ts:200`, `sesion.spec.ts:104`).
@@ -73,22 +73,24 @@ No depende de Keycloak ni de la prueba de concepto. Se puede hacer en paralelo a
 - **Componentes (T-49).**
   - `web/src/components/AuthLayout.tsx`, con las props `title`, `subtitle`, `children` y `footer?`:
     - columna del formulario: cabecera con el isotipo a 36 px y «Cotorra», `h1` y subtítulo, `children` y pie «© {año} Cotorra»;
-    - `AuthPreview`: el panel decorativo `aria-hidden`.
+    - `AuthPreview`: el panel decorativo `aria-hidden`. Lleva el titular «Habla, escribe, quédate.», la sala de voz «Sala de estar» con contador y cuatro participantes ficticios (Lucía, Mateo, Vale y «Dani (tú)»), cada uno con estado y barras, y el canal `#planes-del-finde` con dos mensajes y un compositor decorativo inerte. No tiene cronómetro ni etiqueta «VOZ».
   - `web/src/components/PasswordInput.tsx`: el campo con el ojo del sprint 007, sacado de `PasswordField.tsx:13-41`. `PasswordField` pasa a componerlo y conserva su DOM (barra y lista).
   - Ni el uno ni el otro dependen de React Router, la API ni el contexto de autenticación: el tema podrá importarlos.
-- **Fuente (T-50).** Instrument Sans autoalojada (D-26):
-  - se descargan los `woff2` `instrument-sans-{latin,latin-ext}-wght-normal.woff2` de `@fontsource-variable/instrument-sans` (versión fijada al implementar) y la licencia como `OFL-InstrumentSans.txt`;
-  - se mide el peso de cada archivo y se anota en `web/src/assets/fonts/README.md`;
-  - dos `@font-face` (`font-weight: 400 600`, `font-display: swap` y los rangos Unicode del paquete) y el token `--font-auth: "Instrument Sans", var(--font-sans)`, que solo usa `.auth-layout`.
-  
-  La descarga desde la red la hace el implementador con la aprobación del usuario. Si no se puede descargar, se detiene y lo consulta.
+- **Fuente (T-50).** Instrument Sans autoalojada como dependencia npm (D-26, aprobada por el usuario):
+  - `@fontsource-variable/instrument-sans` **5.3.1**, versión exacta en `dependencies` de `web/package.json`;
+  - dos `@font-face` en `web/src/styles.css` que referencian `@fontsource-variable/instrument-sans/files/instrument-sans-{latin,latin-ext}-wght-normal.woff2` desde el paquete, **sin copiar los `woff2`**; Vite los copia al build con hash, en la app y en el JAR del tema;
+  - `font-display: swap`, los rangos Unicode del paquete y el token `--font-auth: "Instrument Sans", var(--font-sans)`, que solo usa `.auth-layout`;
+  - `web/src/assets/fonts/` solo recibe `OFL-InstrumentSans.txt` y la anotación en `README.md` (paquete, versión y peso medido: 30 092 y 11 144 bytes).
 - **Estilos (T-50).** Sección «4 Autenticación» de `web/src/styles.css` (sustituye a `:182-187`):
   - clases `.auth-layout`, `.auth-main`, `.auth-brand`, `.auth-title`, `.auth-form`, `.auth-footer`, `.auth-preview` y sus partes;
   - el estilo de los campos dentro de `.auth-form` (48 px de alto, `--r-md`, borde `--border-subtle` y foco con `--accent-soft`);
-  - panel animado (decisión 8 del usuario): `@keyframes` del pulso y del turno de quien habla (cuatro avatares con retardos escalonados, sin JavaScript), desactivados en el bloque de `prefers-reduced-motion`;
+  - panel animado (decisión 8 del usuario), aceptado tal cual en `fa788d0`:
+    - reutiliza las clases de la sala de voz y del chat reales (`voice-room`, `voice-participants`, `speaking-bars`, `message`, `composer-row`);
+    - `@keyframes` del turno de quien habla (cuatro personas, 2 s cada una, con retardos escalonados, que alternan entre «conectado» y «hablando») y de las barras, sin JavaScript;
+    - todo se desactiva en el bloque de `prefers-reduced-motion`;
   - `@media (max-width: 55rem)` oculta `.auth-preview`;
   - `margin-block: auto` para centrar sin recortar.
-  Sin tokens nuevos salvo los que haga falta derivar del diseño (por ejemplo, el color de cada avatar ficticio del panel, como `data-tone`).
+  Sin tokens nuevos: los avatares del panel usan `--avatar`, sin tonos propios.
 - **Páginas (T-51).** `web/src/pages/AuthPages.tsx`:
   - `AuthShell` se sustituye por `AuthLayout`, con los titulares de D-29;
   - el login usa `PasswordInput`, y el botón muestra «Entrando…» mientras envía;
@@ -309,7 +311,7 @@ Solo tras la ventana de reversión y con la aprobación del usuario registrada e
 - **`web/`**
   - Configuración: `package.json` (`keycloakify` y `build:idp-theme`), `package-lock.json`, `vite.config.ts`, `vite.idp.config.ts` (nuevo) y `tsconfig`/ESLint.
   - Tema: `idp-theme/**` (nuevo).
-  - Rediseño: `src/components/AuthLayout.tsx`, `src/components/PasswordInput.tsx` (nuevos, con sus pruebas), `src/components/PasswordField.tsx` (compone `PasswordInput`), `src/styles.css` (sección 1 con los `@font-face` y `--font-auth`, y sección 4), `src/assets/fonts/instrument-sans-{latin,latin-ext}-wght-normal.woff2` y `OFL-InstrumentSans.txt` (nuevos), `src/assets/fonts/README.md` y `e2e/acceso.spec.ts` (nuevo).
+  - Rediseño: `src/components/AuthLayout.tsx`, `src/components/PasswordInput.tsx` (nuevos, con sus pruebas), `src/components/PasswordField.tsx` (compone `PasswordInput`), `src/styles.css` (sección 1 con los `@font-face` y `--font-auth`, y sección 4), `package.json` y `package-lock.json` (`@fontsource-variable/instrument-sans` 5.3.1), `src/assets/fonts/OFL-InstrumentSans.txt` (nuevo), `src/assets/fonts/README.md`, `e2e/acceso.spec.ts` (nuevo), y ajustes en `e2e/sesion.spec.ts`, `e2e/perfil.spec.ts` y `e2e/capturas.spec.ts`.
   - `src/components/passwordPolicy.vectors.json` (nuevo) y `passwordPolicy.test.ts`.
   - `src/pages/AuthPages.tsx` y sus pruebas, `src/auth/{AuthContext.tsx,oidc.ts}`, `src/api/{client,session}.ts` y `src/account/{AccountSection,DangerZoneSection,ReauthGate}.tsx`.
   - e2e: `global-setup.ts`, `support.ts`, `sesion.spec.ts`, `perfil.spec.ts` y `keycloak.spec.ts` (nuevo).
@@ -338,7 +340,8 @@ Solo tras la ventana de reversión y con la aprobación del usuario registrada e
 - **Las páginas por defecto de Keycloakify se ven sin estilo** con `doUseDefaultCss=false`. Se revisan en T-09; si hace falta, se añaden unas reglas mínimas para las clases `kc*`, o se tematiza también esa página.
 - **El panel decorativo pesa o distrae:** es solo HTML y CSS, sin temporizadores ni imágenes, se oculta en pantallas estrechas y respeta el movimiento reducido.
 - **Fuente nueva:**
-  - peso: dos `woff2` variables, que solo se descargan en las pantallas de acceso por los rangos Unicode;
+  - peso: dos `woff2` variables (30 092 y 11 144 bytes) del paquete npm, que solo se descargan en las pantallas de acceso y según los rangos Unicode;
+  - versión: fijada en 5.3.1; una actualización del paquete cambia la fuente, así que debe revisarse;
   - salto de tipografía: con `font-display: swap`, la primera visita puede pintar un instante con la fuente de respaldo;
   - licencia: OFL 1.1, que se incluye en el repositorio.
   
@@ -363,7 +366,7 @@ Nueve incrementos. Cada uno termina con build, pruebas y la revisión del `super
 1. (0) Prueba de concepto. **Puerta:** visto bueno del usuario y, si P4 falla, la elección de la alternativa de migración.
    - (R) Rediseño del acceso en la app. Es independiente de Keycloak: va en paralelo a la PdC o justo después, y se puede publicar en modo `local`. Debe estar hecho antes del incremento 1, porque el tema usa `AuthLayout`.
 
-El usuario aún no ha aprobado empezar a implementar ningún incremento ni añadir `design/` a `.gitignore`: ambas cosas quedan pendientes de su aprobación.
+El usuario aprobó implementar el incremento R (hecho y revisado: T-49 a T-53) y añadir `design/` a `.gitignore`. Los demás incrementos siguen pendientes de su aprobación.
 2. (1) Keycloak local, realm y tema.
 3. (2) API: modos, OIDC y perfil local.
 4. (3) API: cuenta y reconciliación.

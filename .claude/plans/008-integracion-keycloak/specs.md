@@ -417,8 +417,8 @@ Diseño de referencia: `design/Cotorra Login UI redesign/Cotorra Login.dc.html` 
 | Botón «Entrar» con «Entrando…» | «Entrar», desactivado mientras envía | Se adopta el texto de carga |
 | «¿No tienes cuenta? Regístrate» | Existe (`AuthPages.tsx:68-70`) | Se mantiene; en el tema apunta a la app (D-32) |
 | Pie «© 2026 Cotorra · Privacidad · Términos» | No existe | Solo «© <año> Cotorra»; enlaces omitidos (D-24) |
-| Panel lima «Habla, escribe, quédate.» con sala de voz y canal ficticios animados | No existe | Se adopta como decoración animada con CSS (D-25, decisión 8 del usuario) |
-| Instrument Sans y JetBrains Mono 500 desde Google Fonts | Bricolage Grotesque y JetBrains Mono 400/600 autoalojadas | Instrument Sans **autoalojada** (400, 500 y 600) solo en las pantallas de acceso; JetBrains Mono con 400/600 (D-26, decisión 7 del usuario) |
+| Panel lima «Habla, escribe, quédate.» con sala de voz y canal ficticios animados (cronómetro, etiqueta «VOZ», avatares de colores, «Tú») | No existe | Se adopta animado con CSS, pero imitando las vistas reales de voz y chat: sin cronómetro ni «VOZ», «Dani (tú)», avatares en `--avatar` y compositor inerte (D-25, decisión 8 del usuario; aceptado en `fa788d0`) |
+| Instrument Sans y JetBrains Mono 500 desde Google Fonts | Bricolage Grotesque y JetBrains Mono 400/600 autoalojadas | Instrument Sans **autoalojada** con la dependencia npm `@fontsource-variable/instrument-sans` 5.3.1 (400, 500 y 600), solo en las pantallas de acceso; JetBrains Mono con 400/600 (D-26, decisión 7 del usuario) |
 | Estilos en línea, `style-focus` y `style-hover` | Clases en `styles.css` | Clases y tokens (D-27, RNF-11) |
 | Validación del prototipo («al menos 6 caracteres») | Política del sprint 007 | Se descarta (D-24) |
 
@@ -434,7 +434,7 @@ En el registro y en el cambio de contraseña, la columna del formulario lleva lo
 - Dadas las pantallas citadas, entonces se pintan con `AuthLayout`, el titular de D-29 y el pie sin enlaces. En el DOM no hay «¿La olvidaste?», «Privacidad» ni «Términos» (Vitest).
 - Dado el registro, entonces sigue teniendo repetición, ojo, barra y lista con el mismo DOM que el sprint 007 (las pruebas existentes de `AuthPages.test.tsx` y `PasswordField` pasan, con los ajustes de etiqueta estrictamente necesarios).
 - Dado el login, entonces el campo «Contraseña» tiene el botón «Mostrar contraseña» con `aria-pressed` y no tiene barra ni lista.
-- Dado el panel decorativo, entonces es `aria-hidden="true"`, no tiene elementos enfocables y no usa `setInterval`.
+- Dado el panel decorativo, entonces es `aria-hidden="true"`, no tiene elementos enfocables y no usa `setInterval`. Muestra la sala «Sala de estar» con cuatro participantes ficticios (incluido «Dani (tú)») y el canal `#planes-del-finde` con dos mensajes y un compositor inerte. No tiene cronómetro ni etiqueta «VOZ».
 - Las e2e afectadas por el titular y por el botón del ojo (`web/e2e/sesion.spec.ts:65`, `:71`, `:75`, `:83`, `:91`) se ajustan (`exact: true` en «Contraseña») y pasan.
 
 ## Requisitos no funcionales
@@ -531,7 +531,7 @@ En el registro y en el cambio de contraseña, la columna del formulario lleva lo
 ### RNF-08 Dependencias y versiones
 
 - NuGet nuevo: solo `Microsoft.AspNetCore.Authentication.OpenIdConnect`, alineado con JwtBearer 10.0.16.
-- npm nuevo: solo `keycloakify` (devDependency, versión exacta).
+- npm nuevo: `keycloakify` (devDependency, versión exacta) y `@fontsource-variable/instrument-sans` **5.3.1** (dependency, versión exacta; fuente de las pantallas de acceso, D-26, aprobada por el usuario).
 - Imágenes: Keycloak, y la de construcción con Node, JDK y Maven, fijadas por digest.
 - La versión de Keycloak y la de Keycloakify se fijan según la PdC P1 y se anotan en `poc.md` y en `infra/PRODUCCION.md`.
 
@@ -567,23 +567,23 @@ Los mismos criterios del sprint 007:
 
 ### RNF-11 Rediseño compatible con la CSP y sin recursos externos
 
-- Sin atributos `style` ni la prop `style` de React en `AuthLayout`, en las páginas de acceso ni en el tema. La CSP de la app tiene `style-src 'self'` (`infra/Caddyfile:75`). Los valores variables, como el color de cada avatar del panel, van con clases o atributos `data-*`.
+- Sin atributos `style` ni la prop `style` de React en `AuthLayout`, en las páginas de acceso ni en el tema. La CSP de la app tiene `style-src 'self'` (`infra/Caddyfile:75`). El panel no tiene valores variables por elemento: los avatares usan `--avatar` y el turno se escalona con clases.
 - Sin Google Fonts, `unpkg` ni ningún otro origen externo. No se usa nada de `design/` (`support.js` carga React de `unpkg.com`).
 - Logo: `/images/cotorra-isotipo-128.png` (11 KB), en la misma ruta absoluta que usan el rail y el login actual (`web/src/pages/AppLayout.tsx:113`, `AuthPages.tsx:17`). En el tema funciona porque `/idp` comparte origen con la app (D-01): Caddy y Vite sirven `/images/` desde `web/public/`. No se añaden imágenes nuevas. Si se eligiera un subdominio, el tema tendría que llevar el logo en su JAR, importado como módulo (pregunta abierta de D-01).
-- **Instrument Sans autoalojada** (D-26):
-  - `woff2` de `@fontsource-variable/instrument-sans` (eje `wght`), subconjuntos `latin` y `latin-ext`, en `web/src/assets/fonts/`;
-  - licencia OFL 1.1 en `OFL-InstrumentSans.txt`;
-  - origen, versión y peso medido de cada archivo anotados en `web/src/assets/fonts/README.md`;
-  - `@font-face` con `font-display: swap` y los rangos Unicode del paquete en `web/src/styles.css`;
+- **Instrument Sans autoalojada como dependencia npm** (D-26):
+  - paquete `@fontsource-variable/instrument-sans` 5.3.1 (eje `wght`), con los subconjuntos `latin` y `latin-ext`;
+  - `web/src/styles.css` referencia los `woff2` desde el paquete (`@fontsource-variable/instrument-sans/files/…`) **sin copiarlos** a `web/src/assets/fonts/`;
+  - en esa carpeta quedan la licencia OFL 1.1 (`OFL-InstrumentSans.txt`) y la anotación en `README.md`: origen, versión y peso (30 092 y 11 144 bytes);
+  - `@font-face` con `font-display: swap` y los rangos Unicode del paquete;
   - se aplica solo a `.auth-layout` (`--font-auth`).
-- Las fuentes del tema son las de `web/src/assets/fonts/`: Vite las empaqueta en el JAR y se sirven desde `/idp/resources/…`, del mismo origen. Ni la CSP de la app (`default-src 'self'`, `infra/Caddyfile:75`) ni la de `/idp` (RNF-02) necesitan un `font-src` externo.
+- Las fuentes del tema son las de `web/src/assets/fonts/` y la del paquete de Instrument Sans: Vite las empaqueta en el JAR y se sirven desde `/idp/resources/…`, del mismo origen. Ni la CSP de la app (`default-src 'self'`, `infra/Caddyfile:75`) ni la de `/idp` (RNF-02) necesitan un `font-src` externo.
 
 **Criterios de aceptación**
 
 - `rg -n "style=|fonts.googleapis|unpkg" web/src/components/AuthLayout.tsx web/src/pages/AuthPages.tsx web/idp-theme` no encuentra nada.
 - Dadas `/login` en producción (imagen de Caddy) y `/idp/realms/cotorra/...`, entonces la consola del navegador no tiene violaciones de CSP.
 - Dadas esas dos páginas, entonces Instrument Sans se descarga del mismo origen (`/assets/…` en la app, `/idp/resources/…` en el tema) y `document.fonts.check('16px "Instrument Sans"')` da `true` tras cargar. No hay peticiones a terceros (red de Playwright).
-- Dado `web/src/assets/fonts/`, entonces está `OFL-InstrumentSans.txt` y el README recoge el origen, la versión y el peso de los archivos nuevos.
+- Dado `web/src/assets/fonts/`, entonces está `OFL-InstrumentSans.txt`, no hay ningún `woff2` de Instrument Sans y el README recoge el paquete, la versión y el peso de los archivos.
 
 ### RNF-12 Tamaños de ventana, movimiento y accesibilidad del rediseño
 
@@ -591,7 +591,8 @@ Los mismos criterios del sprint 007:
 - **Escritorio Tauri:** la ventana mide 1280×800 por defecto y 900×600 como mínimo (`desktop/src-tauri/src/lib.rs:76-77`). Con 900 px caben las dos columnas. Con 600 px de alto, el registro (con barra y lista) es más alto que la ventana: la columna del formulario se desplaza y el centrado vertical no recorta la parte de arriba (se usa `margin-block: auto`, no `justify-content: center` sobre contenido que desborda).
 - **Contraste AA** en todo el texto: el pie usa `--dim`, no #5C5C66. El texto oscuro sobre el panel lima ya cumple.
 - **Foco:** se mantiene el contorno lima de `:focus-visible` de la app, y no el `outline: none` del diseño.
-- **Movimiento:** el pulso y el turno de quien habla se desactivan con `prefers-reduced-motion` (`web/src/styles.css:658`).
+- **Movimiento:** el turno de quien habla y las barras se desactivan con `prefers-reduced-motion`. En reposo todas las personas muestran «conectado».
+- **Texto decorativo del panel:** el compositor inerte (`.auth-composer-text`, `web/src/styles.css:260`) tiene un contraste de 4,18:1. Se acepta porque el panel es decoración (`aria-hidden`) y está exento de los requisitos de contraste.
 - **Encabezados:** un `h1` por pantalla (el titular). «Cotorra» deja de ser `h1`.
 
 **Criterios de aceptación**

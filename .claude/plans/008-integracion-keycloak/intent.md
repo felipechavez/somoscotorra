@@ -60,14 +60,14 @@ Además, todas las pantallas de acceso adoptan el diseño de `design/`: la entra
 4. **Se conserva el `Guid` actual del usuario.** El vínculo con Keycloak va en `AspNetUserLogins`, que ya existe (`api/src/SomosCotorra.Api/Data/Migrations/20261205043913_InitialCreate.cs:76-94`).
 5. **Hay usuarios reales en producción:** la migración no puede perder cuentas ni dejar usuarios fuera.
 6. **Rediseño del login** a partir de `design/Cotorra Login UI redesign/`.
-7. **Fuente del diseño:** Instrument Sans, **autoalojada**, sin Google Fonts ni CDN (sustituye la propuesta inicial de D-26).
-8. **Panel lateral animado**, respetando el movimiento reducido (D-25).
+7. **Fuente del diseño:** Instrument Sans, **autoalojada**, sin Google Fonts ni CDN (sustituye la propuesta inicial de D-26). Más tarde el usuario aprobó instalarla como dependencia npm, `@fontsource-variable/instrument-sans` 5.3.1.
+8. **Panel lateral animado**, respetando el movimiento reducido (D-25). Más tarde pidió «haz que parezca mas real pero sin perder las animaciones» y aceptó el resultado de `fa788d0` tal cual («esta bien como esta»).
 9. **Titulares:** los propuestos en D-29.
 10. **En `oidc`, `/login` muestra el botón «Entrar»** y no redirige sola a Keycloak (D-31).
 
 Respuesta literal del usuario a esas cuatro preguntas: «- Fuente del diseño / - Animado / - Las del plan / - Boton entrar». «¿La olvidaste?» y los enlaces legales quedan fuera, como proponía D-24, sin objeción del usuario.
 
-**Pendiente de aprobación del usuario:** empezar a implementar este plan y añadir `design/` a `.gitignore`. Ninguna de las dos cosas está aprobada todavía.
+**Aprobaciones posteriores:** el usuario aprobó implementar el incremento R, instalar `@fontsource-variable/instrument-sans` en `web/` y añadir `design/` a `.gitignore`. El resto de incrementos sigue pendiente de su aprobación.
 
 ## Decisiones por defecto
 
@@ -87,7 +87,7 @@ Propuestas por el plan; se cambian si no encajan. Las que el usuario debe confir
 - **D-12 Tres modos (`Auth:Mode` = `local` | `dual` | `oidc`)**, por variable de entorno, con `local` por defecto. La web los consulta en `GET /api/auth/options`. En `dual` funcionan el login por contraseña y el flujo OIDC (este último sin anunciarse en la web, para verificar el corte).
 - **D-13 Migración importando los hashes** de Identity v3 a credenciales `pbkdf2-sha256` o `pbkdf2-sha512` de Keycloak con su sal e iteraciones, mediante un subcomando de la API (`idp-migrate`) idempotente, con `--dry-run`, `--sync` y `--verify`. Que Keycloak acepte esos hashes **no está verificado**: se comprueba en la prueba de concepto. Si falla hay dos alternativas: (a) un proveedor de hash propio en Java, empaquetado en el mismo JAR que el tema, o (b) contraseñas temporales que el administrador comunica fuera de banda, con `UPDATE_PASSWORD` obligatorio. La elección entre (a) y (b) es del usuario.
 - **D-14 Ventana de reversión de 30 días.** Los hashes locales se conservan y el modo `local` sigue disponible. Su retirada es un incremento aparte que solo se ejecuta con la aprobación expresa del usuario.
-- **D-15 Dependencias nuevas mínimas:** el paquete oficial `Microsoft.AspNetCore.Authentication.OpenIdConnect` (versión alineada con JwtBearer 10.0.16), `keycloakify` como devDependency de `web/` y la imagen oficial de Keycloak fijada por digest. El cliente de la Admin API se escribe con `HttpClient`, sin SDK de terceros. Para construir el tema hacen falta Java y Maven, que no están instalados en el equipo de desarrollo.
+- **D-15 Dependencias nuevas mínimas:** el paquete oficial `Microsoft.AspNetCore.Authentication.OpenIdConnect` (versión alineada con JwtBearer 10.0.16), `keycloakify` como devDependency de `web/` y la imagen oficial de Keycloak fijada por digest. Por el rediseño se suma `@fontsource-variable/instrument-sans` 5.3.1 (D-26, aprobada por el usuario). El cliente de la Admin API se escribe con `HttpClient`, sin SDK de terceros. Para construir el tema hacen falta Java y Maven, que no están instalados en el equipo de desarrollo.
 - **D-16 El tema vive en `web/`** como segunda entrada de Vite (`web/idp-theme/`). Importa `Field`, `PasswordField`, `icons`, `passwordPolicy` y `styles.css` desde `web/src/` sin copiarlos. Las páginas propias son `login`, `register`, `login-update-password`, `error` e `info`; el resto usa las páginas por defecto de Keycloakify.
 - **D-17 La base de datos `keycloak` va en el mismo contenedor de PostgreSQL**, con un rol propio. La crea un servicio de un solo uso e idempotente, porque los scripts de inicialización de la imagen no se ejecutan sobre un volumen que ya existe. `backup.sh` y `restore.sh` la incluyen.
 - **D-18 La imagen propia de Keycloak** (`infra/keycloak.Dockerfile`) se construye en el VPS como las demás. `infra/deploy.sh` no cambia (está instalado fuera del clon, `deploy.sh:9-10`). El heap se limita a 768 MB y el contenedor a 1 GB.
@@ -109,17 +109,23 @@ Rediseño del acceso (inventario completo y comparación en RF-22 de [specs.md](
   - la validación del prototipo («al menos 6 caracteres»), que contradice la política;
   - los marcadores de posición del correo (una dirección inventada con el dominio real `correo.com`) y de la contraseña (`••••••••`).
   El pie se queda con «© <año actual> Cotorra». El diseño no muestra login social, «Recordarme» ni selector de idioma, así que no se añaden.
-- **D-25 Panel decorativo lima incluido y animado** (confirmado por el usuario, decisión 8), con HTML y CSS:
-  - `aria-hidden`, sin datos reales: nombres ficticios del diseño (Lucía, Mateo, Vale y «Tú») y mensajes inventados;
-  - sin temporizadores en JavaScript: el cronómetro es un texto fijo y el turno de quien habla se anima solo con `@keyframes`;
-  - la animación se desactiva con `prefers-reduced-motion`;
+- **D-25 Panel decorativo lima incluido y animado** (confirmado por el usuario, decisión 8). Es el panel de `fa788d0` (`web/src/components/AuthLayout.tsx`, `AuthPreview`), aceptado tal cual. Hecho con HTML y CSS:
+  - imita la app real reutilizando las clases de la sala de voz y del chat (`voice-room`, `voice-participants`, `speaking-bars`, `message`, `composer-row`);
+  - la sala «Sala de estar» tiene contador y una lista de participantes, cada uno con avatar, estado «conectado»/«hablando» y barras;
+  - el canal `#planes-del-finde` tiene dos mensajes y un compositor decorativo inerte;
+  - no tiene cronómetro ni etiqueta «VOZ», porque la app no los muestra;
+  - `aria-hidden`, sin elementos enfocables y sin datos reales: nombres ficticios (Lucía, Mateo, Vale y «Dani (tú)») y mensajes inventados;
+  - los avatares usan `--avatar`, sin tonos propios por persona, y el nombre no cambia de color con el turno;
+  - sin JavaScript de animación: el turno de quien habla (cuatro personas, 2 s cada una, con retardos escalonados) y las barras se animan con `@keyframes`;
+  - la animación se desactiva con `prefers-reduced-motion`, y en reposo todas las personas muestran «conectado»;
   - se oculta por debajo de 880 px de ancho.
-- **D-26 Tipografía (confirmada por el usuario, decisión 7):** Instrument Sans autoalojada, con el mismo procedimiento que las fuentes actuales (`web/src/assets/fonts/README.md`):
-  - origen: archivos `woff2` del paquete publicado de Fontsource `@fontsource-variable/instrument-sans` (eje `wght`), descargados sin instalar el paquete npm;
-  - subconjuntos `latin` y `latin-ext`, con la versión del paquete fijada al implementar;
-  - licencia SIL OFL 1.1, que se guarda en `OFL-InstrumentSans.txt`;
+- **D-26 Tipografía (confirmada por el usuario, decisión 7):** Instrument Sans autoalojada como **dependencia npm**, aprobada por el usuario:
+  - paquete `@fontsource-variable/instrument-sans` **5.3.1**, versión exacta en `dependencies` de `web/package.json`;
+  - `web/src/styles.css` referencia sus `woff2` desde `node_modules` (`@fontsource-variable/instrument-sans/files/…`) y Vite los copia al build con hash;
+  - **no** se copian los `woff2` a `web/src/assets/fonts/`; ahí solo quedan la licencia (`OFL-InstrumentSans.txt`, SIL OFL 1.1) y la anotación en `README.md`;
+  - eje `wght`, con los subconjuntos `latin` (30 092 bytes) y `latin-ext` (11 144 bytes), medidos y anotados en el README;
   - pesos usados: 400, 500 y 600;
-  - el peso real de los archivos se mide al descargarlos y se anota en el README. Estimación sin verificar: unos 20-40 KB por subconjunto.
+  - funciona en la app (`/assets/…`) y en el tema de `/idp` (empaquetada en el JAR, `/idp/resources/…`), sin orígenes externos en la CSP.
   
   Solo se aplica a las pantallas de acceso, con el token `--font-auth` en `.auth-layout`: el resto de la app sigue con Bricolage. Los titulares siguen en Bricolage Grotesque (ya autoalojada), como en el diseño. JetBrains Mono se usa con los pesos 400 y 600 que ya existen, no con el 500 del diseño.
 - **D-27 Colores con los tokens existentes:**

@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: incremento R implementado (T-49 a T-51); T-52 pendiente de la e2e completa con la API y T-53 de la revisión. El resto sin implementar. El incremento 0 (prueba de concepto) es una puerta: no se empieza el incremento 1 sin el visto bueno del usuario. El incremento R (rediseño del acceso, T-49 a T-53, numeradas al final para no renumerar) no depende de la puerta y debe estar hecho antes del incremento 1.
+Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO). El resto está sin implementar. El incremento 0 (prueba de concepto) es una puerta: no se empieza el incremento 1 sin el visto bueno del usuario. El incremento R (rediseño del acceso, T-49 a T-53, numeradas al final para no renumerar) no depende de la puerta y debe estar hecho antes del incremento 1.
 
 Decisiones del usuario sobre el rediseño (decisiones 7 a 10 de [intent.md](intent.md)): Instrument Sans autoalojada, panel animado, los titulares de D-29 y el botón «Entrar» en `/login` con `oidc`.
 
@@ -10,10 +10,21 @@ El usuario aprobó implementar el incremento R, instalar `@fontsource-variable/i
 
 Notas del incremento R:
 
-- Panel decorativo (petición posterior del usuario: «haz que parezca mas real pero sin perder las animaciones»): las tarjetas reutilizan las clases de la sala de voz y del chat reales. Sustituye lo que dicen D-25 (intent.md), RF-22 y plan.md sobre el panel: ya no hay cronómetro ni etiqueta «VOZ» (la app no los muestra), «Tú» pasa a «Dani (tú)», los avatares usan `--avatar` (sin tonos propios), los participantes van en lista con estado y barras, el nombre ya no cambia de color con el turno y se añade un compositor inerte.
-- Instrument Sans se usa como dependencia npm (`5.3.1`) referenciada desde `styles.css`, en lugar de copiar los `woff2` a `web/src/assets/fonts/` (ahí quedan la licencia y la anotación en el README).
+- Panel decorativo: a petición posterior del usuario («haz que parezca mas real pero sin perder las animaciones») se rehízo en `fa788d0`, y el usuario lo aceptó tal cual («esta bien como esta»). Las tarjetas reutilizan las clases de la sala de voz y del chat reales:
+  - sin cronómetro ni etiqueta «VOZ» (la app no los muestra);
+  - «Tú» pasa a «Dani (tú)»;
+  - los avatares usan `--avatar`, sin tonos propios;
+  - los participantes van en lista con estado y barras, y el nombre no cambia de color con el turno;
+  - se añade un compositor inerte.
+  Ya está reflejado en D-25 (intent.md), RF-22 y plan.md.
+- Instrument Sans es la dependencia npm `@fontsource-variable/instrument-sans` 5.3.1, aprobada por el usuario, referenciada desde `styles.css` sin copiar los `woff2` a `web/src/assets/fonts/` (ahí quedan la licencia y la anotación en el README). Ya está reflejado en D-26, RNF-08, RNF-11 y T-50.
 - Además de `sesion.spec.ts`, se ajustaron `perfil.spec.ts` (`exact: true`) y `capturas.spec.ts` (titulares).
-- T-52: `npm run build`, `npm run lint`, `npm test` y `acceso.spec.ts` (contra el build con la CSP de `infra/Caddyfile`, sin API) en verde. Falta ejecutar la e2e completa: Docker no estaba en marcha.
+- T-52: `npm run build`, `npm run lint`, `npm test` y `acceso.spec.ts` en verde, este último contra el build con la CSP de `infra/Caddyfile` y sin API. La e2e completa con la API pasó 84 de 84 en la verificación del supervisor. En dos ejecuciones previas dio 83 de 84, con un fallo de `voz.spec.ts` distinto cada vez (`:255` y `:233`), que pasaba al repetirlo aislado.
+- T-53, revisión del supervisor: **APROBADO**.
+  - Verificado: e2e completa 84/84; `acceso.spec.ts` 10/10 con la CSP del Caddyfile; `/login` y `/register` sin violaciones de CSP con la imagen de Caddy.
+  - Observación: los fallos intermitentes de `voz.spec.ts:233` y `:255` ya ocurrían con la web anterior (`08dd995`); no los causa el rediseño.
+  - Observación: no se verificó la app de escritorio Tauri ni un lector de pantalla real.
+  - Observación: el texto decorativo del compositor tiene un contraste de 4,18:1 (`web/src/styles.css:260`). Está exento por ser decoración (`aria-hidden`).
 
 Rutas de la API relativas a `api/src/SomosCotorra.Api/`, las de pruebas de la API a `api/tests/SomosCotorra.Api.Tests/` y las de la web a `web/`, salvo que se indique otra cosa. Verificación común:
 
@@ -66,15 +77,16 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
     - ninguno de los componentes depende de React Router, la API ni el contexto de autenticación;
     - no hay `style=`.
 - [x] **T-50** Fuente Instrument Sans autoalojada y estilos del acceso.
-  - Requisitos: RF-22, RNF-11, RNF-12.
-  - Archivos: `web/src/assets/fonts/instrument-sans-{latin,latin-ext}-wght-normal.woff2` y `OFL-InstrumentSans.txt` (nuevos), `web/src/assets/fonts/README.md`, `web/src/styles.css` (sección 1, con los `@font-face` y `--font-auth`; sección 4 «Autenticación», hoy en `:182-187`; bloque de `prefers-reduced-motion` en `:658`).
-  - Dependencias: T-49. La descarga de los `woff2` de Fontsource requiere la aprobación del usuario.
+  - Requisitos: RF-22, RNF-08, RNF-11, RNF-12.
+  - Archivos: `web/package.json` y `web/package-lock.json` (`@fontsource-variable/instrument-sans` 5.3.1), `web/src/assets/fonts/OFL-InstrumentSans.txt` (nuevo), `web/src/assets/fonts/README.md`, `web/src/styles.css` (sección 1, con los `@font-face` y `--font-auth`; sección 4 «Autenticación», antes en `:182-187`; bloque de `prefers-reduced-motion`).
+  - Dependencias: T-49. La dependencia npm la aprobó el usuario.
   - Hecho cuando:
-    - los `woff2` son de `@fontsource-variable/instrument-sans` con la versión fijada, junto con su OFL 1.1;
-    - el README anota el origen, la versión y el peso medido;
+    - `styles.css` referencia los `woff2` de `@fontsource-variable/instrument-sans` 5.3.1 desde el paquete, sin copiarlos a `web/src/assets/fonts/`;
+    - la OFL 1.1 está en `OFL-InstrumentSans.txt`;
+    - el README anota el paquete, la versión y el peso medido;
     - Instrument Sans solo se aplica en `.auth-layout`;
     - no hay ninguna petición a Google Fonts ni a una CDN;
-    - el panel está animado con `@keyframes` (el pulso y el turno de quien habla) y la animación se anula con movimiento reducido;
+    - el panel está animado con `@keyframes` (turno de quien habla y barras, con las clases de la sala de voz y del chat reales) y la animación se anula con movimiento reducido;
     - dos columnas desde unos 880 px y una sola por debajo, sin panel;
     - campos de 48 px con foco visible (el `:focus-visible` de la app);
     - colores solo con tokens y el pie en `--dim`;
@@ -88,7 +100,7 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
     - el login lleva `PasswordInput` y «Entrando…» mientras envía;
     - el registro conserva `PasswordField`, la repetición y la validación del sprint 007;
     - no aparecen «¿La olvidaste?», «Privacidad» ni «Términos».
-- [ ] **T-52** Pruebas del rediseño.
+- [x] **T-52** Pruebas del rediseño.
   - Requisitos: RF-22, RNF-12.
   - Archivos:
     - nuevos: `web/src/components/AuthLayout.test.tsx`, `web/src/components/PasswordInput.test.tsx`, `web/e2e/acceso.spec.ts`;
@@ -97,8 +109,9 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
   - Hecho cuando:
     - Vitest cubre los CA de RF-22;
     - `acceso.spec.ts` hace las capturas a 360×740, 900×600 y 1280×800 y prueba el movimiento reducido (RNF-12);
-    - comprueba que Instrument Sans carga del mismo origen sin peticiones a terceros (RNF-11);    - `npm run build`, `npm run lint`, `npm test` y la e2e completa están en verde.
-- [ ] **T-53** Revisión del supervisor del incremento R.
+    - comprueba que Instrument Sans carga del mismo origen sin peticiones a terceros (RNF-11);
+    - `npm run build`, `npm run lint`, `npm test` y la e2e completa están en verde.
+- [x] **T-53** Revisión del supervisor del incremento R. Resultado: APROBADO; observaciones en las notas del incremento R, al principio de este archivo.
   - Requisitos: RF-22, RNF-11, RNF-12.
   - Archivos: ninguno (revisión). Se le pasan el diseño de referencia y las capturas.
   - Dependencias: T-49 a T-52.
