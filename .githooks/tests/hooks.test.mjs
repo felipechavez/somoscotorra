@@ -87,6 +87,39 @@ test("no marca código normal", () => {
   for (const [line, path] of cases) assert.deepEqual(scanLine(line, path), [], line);
 });
 
+const REALM = "infra/keycloak/realm-cotorra.json";
+const entry = (key, value) => j("        ", '"', key, '": "', value, '",');
+const FACTORS = j("otp##webauthn##", "recovery-authn-codes");
+
+test("admite la lista de tipos de factor del realm de Keycloak", () => {
+  for (const value of [FACTORS, j("webauthn-passwordless##", "kerberos##cert##none")]) {
+    assert.deepEqual(scanLine(entry("credentials", value), REALM), [], value);
+  }
+});
+
+test("la excepción del realm no deja pasar otros secretos", () => {
+  const cases = [
+    // La misma línea en otro archivo.
+    [entry("credentials", FACTORS), "infra/keycloak/otro-realm.json"],
+    [entry("credentials", FACTORS), j("copia/", REALM)],
+    [entry("credentials", FACTORS), ""],
+    // Otra clave, aunque el valor sea la lista.
+    [entry("secret", FACTORS), REALM],
+    [entry("client_credentials", FACTORS), REALM],
+    // Valores que no son solo tipos de factor.
+    [entry("credentials", j("hunter2", "-real-123")), REALM],
+    [entry("credentials", j("otp##", "hunter2-real")), REALM],
+    [entry("credentials", j(FACTORS, "##hunter2")), REALM],
+    [entry("credentials", j(FACTORS, "hunter2")), REALM],
+    [entry("credentials", j("otp,webauthn,", "hunter2")), REALM],
+    [entry("credentials", j("recovery-authn-", "codes")), REALM],
+    // Un secreto en la misma línea que la lista.
+    [j(entry("credentials", FACTORS), " ", entry("secret", "una-clave-real-123")), REALM],
+    [j(entry("credentials", FACTORS), " ", entry("credentials", "una-clave-real-123")), REALM],
+  ];
+  for (const [line, path] of cases) assert.notDeepEqual(scanLine(line, path), [], `${path}: ${line}`);
+});
+
 test("scan-ignore exige un motivo", () => {
   const line = j("soporte", "@", "somoscotorra.com");
   assert.deepEqual(scanLine(`${line} // scan-ignore: correo público`), []);
