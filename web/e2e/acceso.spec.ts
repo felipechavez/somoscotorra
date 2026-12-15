@@ -31,6 +31,11 @@ for (const { ruta, titular, boton } of PAGINAS) {
       await page.screenshot({ path: join(CAPTURAS_DIR, `${nombre}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       await expect(page.locator(".auth-preview")).toBeVisible({ visible: tamano.width >= 880 });
+      // Las tarjetas del panel caben enteras, sin recorte.
+      if (tamano.width >= 880) {
+        expect(await page.locator(".auth-preview").evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBe(0);
+        await expect(page.locator(".auth-preview .composer-row")).toBeInViewport({ ratio: 1 });
+      }
       // El centrado no recorta por arriba: al principio de la página se ve la marca.
       await expect(page.locator(".auth-brand")).toBeInViewport({ ratio: 1 });
       await page.getByRole("button", { name: boton }).scrollIntoViewIfNeeded();
@@ -59,6 +64,9 @@ test("el panel se anima y se queda quieto con movimiento reducido", async ({ pag
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(enCurso).toBe(0);
+  // Quietos: nadie aparece hablando.
+  await expect(page.locator(".auth-state-talking").first()).toHaveCSS("opacity", "0");
+  await expect(page.locator(".auth-state-idle").first()).toHaveCSS("opacity", "1");
 });
 
 test("Instrument Sans se carga del mismo origen, sin peticiones a terceros ni violaciones de CSP", async ({ page, baseURL }) => {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SendIcon, SpeakerIcon } from "./icons";
 
 interface AuthLayoutProps {
   title: string;
@@ -34,48 +35,76 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
   );
 }
 
-const PEOPLE = ["Lucía", "Mateo", "Vale", "Tú"];
-
-const MESSAGES = [
-  { author: "Mateo", tone: 2, time: "21:04", text: "¿Alguien se apunta al partido del sábado?" },
-  { author: "Vale", tone: 3, time: "21:05", text: "Yo voy. Me uno a la sala y lo hablamos" },
+const PEOPLE = [
+  { name: "Lucía", label: "Lucía" },
+  { name: "Mateo", label: "Mateo" },
+  { name: "Vale", label: "Vale" },
+  { name: "Dani", label: "Dani (tú)" },
 ];
 
-/** Vista previa ficticia de una sala de voz y un canal. Solo decoración: se anima con CSS. */
+const MESSAGES = [
+  { author: "Mateo", time: "21:04", text: "¿Alguien se apunta al partido del sábado?" },
+  { author: "Vale", time: "21:05", text: "Yo voy. Me uno a la sala y lo hablamos" },
+];
+
+/**
+ * Vista previa ficticia de una sala de voz y un canal de texto, con las clases de las vistas reales (`VoiceParticipants`,
+ * `MessageItem`, `Composer`). Solo decoración, sin elementos interactivos: se anima con CSS.
+ */
 function AuthPreview() {
   return (
     <aside className="auth-preview" aria-hidden="true">
       <p className="auth-preview-headline">Habla, escribe, quédate.</p>
       <div className="auth-preview-cards">
-        <div className="auth-preview-card">
-          <div className="auth-room-head">
-            <span className="auth-room-dot" />
-            <span className="auth-room-name">Sala de estar</span>
-            <span className="auth-room-kind">VOZ</span>
-            <span className="auth-room-timer">23:14</span>
+        <div className="voice-room joined">
+          <div className="voice-room-head">
+            <SpeakerIcon className="voice-room-icon" />
+            <span className="voice-room-name">Sala de estar</span>
+            <span className="voice-room-count">{PEOPLE.length}</span>
           </div>
-          <div className="auth-people">
-            {PEOPLE.map((name, index) => (
-              <div key={name} className="auth-person">
-                <span className="auth-avatar" data-tone={index + 1}>{name[0]}</span>
-                <span className="auth-person-name">{name}</span>
-              </div>
+          <ul className="voice-participants">
+            {PEOPLE.map((person) => (
+              <li key={person.name} className="auth-person">
+                <span className="avatar small">{person.name[0]}</span>
+                <span className="voice-who">
+                  <span className="voice-name">{person.label}</span>
+                  <span className="voice-state auth-state">
+                    <span className="auth-state-idle">conectado</span>
+                    <span className="auth-state-talking">hablando</span>
+                  </span>
+                </span>
+                <span className="speaking-bars">
+                  <span /><span /><span /><span />
+                </span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
-        <div className="auth-preview-card">
-          <p className="auth-channel"># planes-del-finde</p>
-          {MESSAGES.map((message) => (
-            <div key={message.time} className="auth-message">
-              <span className="auth-avatar small" data-tone={message.tone}>{message.author[0]}</span>
-              <div>
-                <p className="auth-message-author">
-                  {message.author} <span>{message.time}</span>
-                </p>
-                <p className="auth-message-text">{message.text}</p>
-              </div>
-            </div>
-          ))}
+        <div className="auth-chat">
+          <p className="content-title">
+            <span className="content-hash">#</span>planes-del-finde
+          </p>
+          <ul>
+            {MESSAGES.map((message) => (
+              <li key={message.time} className="message">
+                <span className="message-avatar">{message.author[0]}</span>
+                <div className="message-main">
+                  <div className="message-head">
+                    <span className="message-author">{message.author}</span>
+                    <time>{message.time}</time>
+                  </div>
+                  <p className="message-text">{message.text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="composer-row">
+            <span className="attach">+</span>
+            <span className="auth-composer-text">Escribe en #planes-del-finde</span>
+            <span className="send">
+              <SendIcon />
+            </span>
+          </div>
         </div>
       </div>
     </aside>
