@@ -7,7 +7,43 @@ namespace SomosCotorra.Api.Auth.Idp;
 /// Contraseña ya hasheada, en el formato de las credenciales de Keycloak: <c>secretData</c> y <c>credentialData</c> son
 /// cadenas JSON, tal como las exporta e importa Keycloak. Nunca se registra ni se imprime.
 /// </summary>
-public sealed record IdpImportedPassword(string SecretData, string CredentialData);
+public sealed record IdpImportedPassword(string SecretData, string CredentialData)
+{
+    private static readonly string[] Algorithms = ["pbkdf2", "pbkdf2-sha256", "pbkdf2-sha512"];
+
+    /// <summary>
+    /// Comprueba que es una credencial que sale de un hash de Identity v3 válido: <c>secretData</c> y <c>credentialData</c> JSON
+    /// con valor y sal en base64 de al menos 16 bytes, algoritmo PBKDF2 conocido e iteraciones de 1 a <c>int.MaxValue</c>.
+    /// Keycloak acepta sin queja credenciales vacías o con algoritmos inventados y deja al usuario sin poder entrar.
+    /// </summary>
+    public bool IsValid()
+    {
+        try
+        {
+            using var secret = JsonDocument.Parse(SecretData);
+            using var data = JsonDocument.Parse(CredentialData);
+            if (!Bytes(secret.RootElement, "value") || !Bytes(secret.RootElement, "salt")) return false;
+            if (data.RootElement.ValueKind != JsonValueKind.Object
+                || !data.RootElement.TryGetProperty("algorithm", out var algorithm) || algorithm.ValueKind != JsonValueKind.String
+                || !Algorithms.Contains(algorithm.GetString())) return false;
+            return data.RootElement.TryGetProperty("hashIterations", out var iterations)
+                && iterations.ValueKind == JsonValueKind.Number && iterations.TryGetInt32(out var count) && count >= 1;
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentNullException)
+        {
+            return false;
+        }
+    }
+
+    private static bool Bytes(JsonElement root, string name)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String) return false;
+        var text = value.GetString();
+        if (string.IsNullOrEmpty(text)) return false;
+        var buffer = new byte[text.Length * 3 / 4 + 3];
+        return Convert.TryFromBase64String(text, buffer, out var written) && written >= 16;
+    }
+}
 
 /// <summary>
 /// Hash de contraseña de ASP.NET Core Identity en formato v3 (RF-16): byte 0 = 0x01, PRF, iteraciones y longitud de la sal en
@@ -15,8 +51,22 @@ public sealed record IdpImportedPassword(string SecretData, string CredentialDat
 /// así la contraseña original sigue valiendo sin conocerla. Las comprobaciones de longitud son las mismas que hace Identity al
 /// verificar (sal y clave de al menos 16 bytes): lo que Identity no habría aceptado nunca no se migra.
 /// </summary>
-public sealed record IdentityV3Hash(string Algorithm, int Iterations, byte[] Salt, byte[] Subkey)
+public sealed record IdentityV3Hash
 {
+    // Constructor privado: un hash solo existe si lo ha analizado TryParse.
+    private IdentityV3Hash(string algorithm, int iterations, byte[] salt, byte[] subkey)
+    {
+        Algorithm = algorithm;
+        Iterations = iterations;
+        Salt = salt;
+        Subkey = subkey;
+    }
+
+    public string Algorithm { get; }
+    public int Iterations { get; }
+    public byte[] Salt { get; }
+    public byte[] Subkey { get; }
+
     // Motivos fijos (sin datos del usuario) para la lista «requiere alternativa».
     public const string NoHash = "sin-hash";
     public const string NotBase64 = "base64-invalido";

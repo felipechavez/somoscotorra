@@ -89,7 +89,14 @@ public sealed class KeycloakAdminClient(
         ["cotorra_user_id"] = new JsonArray(localUserId),
     };
 
-    private static JsonObject PasswordCredential(IdpImportedPassword password) => new()
+    private static JsonObject PasswordCredential(IdpImportedPassword password)
+    {
+        // Defensa en profundidad: nunca se envía a Keycloak una credencial que no salga de un hash de Identity v3 válido.
+        if (!password.IsValid()) throw new InvalidOperationException("La credencial importada no es válida y no se envía a Keycloak.");
+        return PasswordBody(password);
+    }
+
+    private static JsonObject PasswordBody(IdpImportedPassword password) => new()
     {
         ["type"] = "password",
         ["secretData"] = password.SecretData,

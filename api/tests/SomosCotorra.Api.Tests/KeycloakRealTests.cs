@@ -644,10 +644,17 @@ public class KeycloakRealTests
 
         // Keycloak 26.8.2 no valida la credencial importada: un algoritmo desconocido o vacía se acepta (la migración ya la valida
         // antes) y un JSON roto da 500, nunca un 400 con campo de correo.
-        var broken = await Assert.ThrowsAsync<IdpAdminException>(() => client.CreateMigratedUserAsync(
-            NewEmail(), "X", Guid.NewGuid().ToString(), new IdpImportedPassword("no es json", "tampoco"), CancellationToken.None));
-        await Assert.That(broken!.Status).IsEqualTo(500);
-        await Assert.That(broken.Field).IsNull();
+        var degenerate = new IdpImportedPassword("no es json", "tampoco");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.CreateMigratedUserAsync(
+            NewEmail(), "X", Guid.NewGuid().ToString(), degenerate, CancellationToken.None)); // la guarda del cliente lo impide
+        var email = NewEmail();
+        var (status, _, _) = await kc.AdminAsync(HttpMethod.Post, "/users", JsonNode.Parse(JsonSerializer.Serialize(new
+        {
+            username = email, email, enabled = true,
+            attributes = new Dictionary<string, string[]> { ["displayName"] = ["X"], ["cotorra_user_id"] = [Guid.NewGuid().ToString()] },
+            credentials = new object[] { new { type = "password", secretData = "no es json", credentialData = "tampoco" } },
+        })));
+        await Assert.That(status).IsEqualTo(500);
     }
 
     public sealed record Vector(string Case, string Value, bool Valid);

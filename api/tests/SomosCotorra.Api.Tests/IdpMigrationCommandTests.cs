@@ -406,6 +406,77 @@ public class IdpMigrationCommandTests
         await Assert.That(env.Idp.Count("CreateMigratedUser")).IsEqualTo(2);
     }
 
+    [Test]
+    public async Task Todo_lo_que_recibe_keycloak_al_crear_y_sincronizar_es_reanalizable_con_las_reglas_de_IdentityV3Hash()
+    {
+        await using var env = await CommandEnv.CreateAsync();
+        var users = new List<User>();
+        for (var i = 0; i < 3; i++) users.Add(await env.AddUserAsync());
+        await env.RunAsync("dual", Args());
+        await env.RunAsync("dual", Args("--sync"));
+
+        await Assert.That(env.Idp.ImportedPasswords.Count).IsEqualTo(3);
+        foreach (var (_, password) in env.Idp.ImportedPasswords)
+        {
+            await Assert.That(password.IsValid()).IsTrue();
+            using var secret = System.Text.Json.JsonDocument.Parse(password.SecretData);
+            using var data = System.Text.Json.JsonDocument.Parse(password.CredentialData);
+            // Se reconstruye el hash v3 con lo enviado y debe analizarse con los mismos resultados.
+            var salt = Convert.FromBase64String(secret.RootElement.GetProperty("salt").GetString()!);
+            var key = Convert.FromBase64String(secret.RootElement.GetProperty("value").GetString()!);
+            var prf = data.RootElement.GetProperty("algorithm").GetString() switch { "pbkdf2" => 0u, "pbkdf2-sha256" => 1u, _ => 2u };
+            var raw = new byte[13 + salt.Length + key.Length];
+            raw[0] = 1;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(raw.AsSpan(1), prf);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(raw.AsSpan(5), (uint)data.RootElement.GetProperty("hashIterations").GetInt32());
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(raw.AsSpan(9), (uint)salt.Length);
+            salt.CopyTo(raw, 13);
+            key.CopyTo(raw, 13 + salt.Length);
+            await Assert.That(IdentityV3Hash.TryParse(Convert.ToBase64String(raw), out var parsed, out _)).IsTrue();
+            await Assert.That(parsed!.Subkey.SequenceEqual(key)).IsTrue();
+        }
+    }
+
+    private static readonly Action<Microsoft.Extensions.Hosting.HostApplicationBuilder> BrokenCredential = b =>
+        b.Services.AddSingleton<Func<IdentityV3Hash, IdpImportedPassword>>(_ => new IdpImportedPassword("", ""));
+
+    [Test]
+    public async Task Una_credencial_que_no_supera_la_guarda_deja_al_usuario_en_requiere_alternativa_sin_crearlo()
+    {
+        await using var env = await CommandEnv.CreateAsync();
+        var bad = await env.AddUserAsync();
+
+        var (code, output) = await env.RunAsync("dual", BrokenCredential, Cmd);
+
+        await Assert.That(code).IsEqualTo(1);
+        await Assert.That(output).Contains($"{bad.Id}: credencial-invalida");
+        await Assert.That(output).Contains("Requieren alternativa: 1");
+        await Assert.That(env.Idp.Count("CreateMigratedUser")).IsEqualTo(0);
+        await Assert.That((await env.LinksOfAsync(bad.Id)).Count).IsEqualTo(0);
+        await AssertNoPersonalData(env, output, bad);
+    }
+
+    [Test]
+    public async Task Sync_con_una_credencial_que_no_supera_la_guarda_sincroniza_correo_y_nombre_pero_no_la_credencial()
+    {
+        await using var env = await CommandEnv.CreateAsync();
+        var user = await env.AddUserAsync(displayName: "Nuevo nombre");
+        var sub = Guid.NewGuid().ToString();
+        env.Idp.Users[sub] = new IdpUser(sub, "viejo@example.com", "Viejo", true);
+        await env.LinkAsync(user.Id, sub);
+
+        var (code, output) = await env.RunAsync("dual", BrokenCredential, Cmd, "--sync");
+
+        await Assert.That(code).IsEqualTo(1);
+        await Assert.That(output).Contains($"{user.Id}: credencial-invalida");
+        await Assert.That(output).Contains("Sincronizados: 1");
+        await Assert.That(env.Idp.Count("SyncMigratedUser", sub)).IsEqualTo(1);
+        await Assert.That(env.Idp.Users[sub].DisplayName).IsEqualTo("Nuevo nombre");
+        await Assert.That(env.Idp.Users[sub].Email).IsEqualTo(user.Email!.ToLowerInvariant());
+        await Assert.That(env.Idp.ImportedPasswords.ContainsKey(sub)).IsFalse();
+        await AssertNoPersonalData(env, output, user);
+    }
+
     // ---- 5. Comportamientos negativos ----------------------------------------------------------------------------------------
 
     [Test]

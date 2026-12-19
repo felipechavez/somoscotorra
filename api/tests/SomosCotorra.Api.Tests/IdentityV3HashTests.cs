@@ -96,6 +96,15 @@ public class IdentityV3HashTests
         await Assert.That(data.RootElement.GetProperty("algorithm").GetString()).IsEqualTo("pbkdf2-sha512");
     }
 
+    [Test]
+    public async Task Toda_credencial_que_sale_de_un_hash_valido_supera_la_guarda_y_la_de_un_hash_rechazado_no_existe()
+    {
+        foreach (var prf in new uint[] { 0, 1, 2 })
+            await Assert.That(Parse(B64(Build(prf, 1, Random(16), Random(16)))).ToKeycloakCredential().IsValid()).IsTrue();
+        // No hay forma de construir un IdentityV3Hash sin TryParse: el constructor es privado.
+        await Assert.That(typeof(IdentityV3Hash).GetConstructors().Length).IsEqualTo(0);
+    }
+
     // ---- 2. Validaciones ------------------------------------------------------------------------------------------------
 
     [Test]

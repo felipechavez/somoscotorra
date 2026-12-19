@@ -339,9 +339,20 @@ public class KeycloakAdminClientTests
 
     // ---- Migración (RF-16): usuario con contraseña importada ----
 
-    private static readonly IdpImportedPassword Imported = new(
-        "{\"value\":\"dmFsb3I=\",\"salt\":\"c2Fs\",\"additionalParameters\":{}}",
-        "{\"hashIterations\":100000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}");
+    // Credencial válida: sale de un hash de Identity v3 (sal y clave de 16 bytes o más), como en producción.
+    private static readonly IdpImportedPassword Imported = Valid();
+
+    private static IdpImportedPassword Valid(uint prf = 2, uint iterations = 100_000)
+    {
+        var data = new byte[13 + 16 + 32];
+        data[0] = 1;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(1), prf);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(5), iterations);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(9), 16);
+        System.Security.Cryptography.RandomNumberGenerator.Fill(data.AsSpan(13));
+        IdentityV3Hash.TryParse(Convert.ToBase64String(data), out var hash, out _);
+        return hash!.ToKeycloakCredential();
+    }
 
     [Test]
     public async Task Crea_el_usuario_migrado_con_correo_verificado_atributos_y_credencial_importada_como_cadenas_json()
@@ -413,7 +424,9 @@ public class KeycloakAdminClientTests
 
         await Assert.That(ex.Status).IsEqualTo(status);
         await Assert.That(ex.Message).DoesNotContain("usuario@example.com");
-        await Assert.That(ex.Message).DoesNotContain("dmFsb3I=");
+        using var secretJson = System.Text.Json.JsonDocument.Parse(Imported.SecretData);
+        await Assert.That(ex.Message).DoesNotContain(secretJson.RootElement.GetProperty("value").GetString()!);
+        await Assert.That(ex.Message).DoesNotContain(secretJson.RootElement.GetProperty("salt").GetString()!);
     }
 
     [Test]
@@ -439,6 +452,72 @@ public class KeycloakAdminClientTests
             () => garbage.CreateMigratedUserAsync("usuario@example.com", "Lola", "l", null, CancellationToken.None)))!;
         await Assert.That(third.Status).IsEqualTo(400);
         await Assert.That(third.Field).IsNull();
+    }
+
+    private static string B64(int bytes) => Convert.ToBase64String(new byte[bytes].Select((_, i) => (byte)(i + 1)).ToArray());
+
+    public static IEnumerable<Func<(string Name, IdpImportedPassword Credential)>> DegenerateCredentials()
+    {
+        string Secret(string value, string salt) => $"{{\"value\":\"{value}\",\"salt\":\"{salt}\"}}";
+        string Data(string algorithm, string iterations) => $"{{\"hashIterations\":{iterations},\"algorithm\":\"{algorithm}\"}}";
+        var good = Secret(B64(32), B64(16));
+        var cases = new (string, IdpImportedPassword)[]
+        {
+            ("vacía", new("", "")), ("llaves vacías", new("{}", "{}")), ("no es JSON", new("no es json", "tampoco")),
+            ("secreto vacío", new("", Data("pbkdf2-sha512", "1"))), ("datos vacíos", new(good, "")),
+            ("algoritmo inventado", new(good, Data("no-existe", "1000"))), ("algoritmo de otra familia", new(good, Data("argon2", "1000"))),
+            ("sin algoritmo", new(good, "{\"hashIterations\":1000}")),
+            ("iteraciones 0", new(good, Data("pbkdf2-sha512", "0"))), ("iteraciones negativas", new(good, Data("pbkdf2-sha512", "-5"))),
+            ("iteraciones como texto", new(good, Data("pbkdf2-sha512", "\"1000\""))), ("iteraciones por encima de int", new(good, Data("pbkdf2-sha512", "3000000000"))),
+            ("sin iteraciones", new(good, "{\"algorithm\":\"pbkdf2\"}")),
+            ("sal corta", new(Secret(B64(32), B64(15)), Data("pbkdf2", "1000"))), ("sal vacía", new(Secret(B64(32), ""), Data("pbkdf2", "1000"))),
+            ("valor corto", new(Secret(B64(15), B64(16)), Data("pbkdf2", "1000"))),
+            ("sal en base64 inválido", new(Secret(B64(32), "esto no es base64!"), Data("pbkdf2", "1000"))),
+            ("valor en base64 inválido", new(Secret("%%%", B64(16)), Data("pbkdf2", "1000"))),
+            ("sin sal", new("{\"value\":\"" + B64(32) + "\"}", Data("pbkdf2", "1000"))),
+            ("datos que son un array", new(good, "[]")),
+        };
+        foreach (var (name, credential) in cases)
+        {
+            var captured = (name, credential);
+            yield return () => captured;
+        }
+    }
+
+    [Test]
+    [MethodDataSource(nameof(DegenerateCredentials))]
+    public async Task Una_credencial_importada_degenerada_nunca_llega_a_keycloak_ni_al_crear_ni_al_sincronizar(string name, IdpImportedPassword credential)
+    {
+        var (client, handler, _) = Create();
+        await Assert.That(credential.IsValid()).IsFalse();
+
+        var create = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.CreateMigratedUserAsync("usuario@example.com", "Lola", "l", credential, CancellationToken.None));
+        var sync = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.SyncMigratedUserAsync("u", "usuario@example.com", "Lola", "l", credential, CancellationToken.None));
+
+        await Assert.That(handler.Admin.Count).IsEqualTo(0);
+        await Assert.That(create!.Message).DoesNotContain(B64(32));
+        await Assert.That(sync!.Message).DoesNotContain("usuario@example.com");
+        _ = name;
+    }
+
+    [Test]
+    public async Task Las_credenciales_que_salen_de_un_hash_valido_pasan_la_guarda_con_cada_algoritmo()
+    {
+        foreach (var prf in new uint[] { 0, 1, 2 })
+        {
+            var credential = Valid(prf, 1);
+            await Assert.That(credential.IsValid()).IsTrue();
+            var (client, handler, _) = Create((_, _) =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.Created);
+                response.Headers.Location = new Uri("http://keycloak:8080/idp/admin/realms/cotorra/users/n");
+                return response;
+            });
+            await client.CreateMigratedUserAsync("usuario@example.com", "Lola", "l", credential, CancellationToken.None);
+            await Assert.That(handler.Admin.Single().Body).Contains("credentials");
+        }
     }
 
     [Test]

@@ -21,6 +21,7 @@ public static class IdpMigrationCommand
     // Motivos fijos de la lista «requiere alternativa» y de los huecos.
     public const string EmailRejected = "correo-rechazado";
     public const string NoEmail = "sin-correo";
+    public const string UnusableImport = "credencial-invalida";
     public const string CreationRejected = "creacion-rechazada";
     private const string Unlinked = "sin-vinculo";
     private const string MissingInIdp = "no-existe-en-keycloak";
@@ -36,7 +37,11 @@ public static class IdpMigrationCommand
     // Margen entre la creación del usuario y la de su credencial importada, para el informe de huecos locales.
     private static readonly TimeSpan CredentialSlack = TimeSpan.FromMinutes(1);
 
-    private sealed record Options(bool DryRun, bool Sync, bool Verify, bool ReportGaps, bool? Registration, DateTimeOffset? Since);
+    private sealed record Options(bool DryRun, bool Sync, bool Verify, bool ReportGaps, bool? Registration, DateTimeOffset? Since)
+    {
+        /// <summary>Cómo se obtiene la credencial de un hash. Las pruebas la sustituyen (por DI) para provocar la guarda.</summary>
+        public Func<IdentityV3Hash, IdpImportedPassword> Credential { get; init; } = hash => hash.ToKeycloakCredential();
+    }
 
     private sealed record LocalUser(Guid Id, string? Email, string DisplayName, string? PasswordHash, string? Sub);
 
@@ -76,6 +81,8 @@ public static class IdpMigrationCommand
         if (options.Registration is { } registration) return await RegistrationAsync(idp, registration, options.DryRun, output, ct);
         if (options.Verify) return await VerifyAsync(db, idp, output, ct);
         if (options.ReportGaps) return await ReportLocalGapsAsync(db, idp, options.Since, output, ct);
+        var factory = scope.ServiceProvider.GetService<Func<IdentityV3Hash, IdpImportedPassword>>();
+        if (factory is not null) options = options with { Credential = factory };
         return await MigrateAsync(db, idp, options, output, ct);
     }
 
@@ -246,7 +253,11 @@ public static class IdpMigrationCommand
             IdpImportedPassword? password = null;
             if (user.PasswordHash is not null)
             {
-                if (IdentityV3Hash.TryParse(user.PasswordHash, out var parsed, out var reason)) password = parsed!.ToKeycloakCredential();
+                if (IdentityV3Hash.TryParse(user.PasswordHash, out var parsed, out var reason))
+                {
+                    password = options.Credential(parsed!);
+                    if (!password.IsValid()) { password = null; totals.NeedsAlternative.Add((user.Id, UnusableImport)); }
+                }
                 else totals.NeedsAlternative.Add((user.Id, reason));
             }
             if (!options.DryRun) await idp.SyncMigratedUserAsync(user.Sub, user.Email!, user.DisplayName, localId, password, ct);
@@ -270,6 +281,8 @@ public static class IdpMigrationCommand
             totals.NeedsAlternative.Add((user.Id, hashReason));
             return;
         }
+        var credential = options.Credential(hash!);
+        if (!credential.IsValid()) { totals.NeedsAlternative.Add((user.Id, UnusableImport)); return; }
         if (string.IsNullOrWhiteSpace(user.Email)) { totals.NeedsAlternative.Add((user.Id, NoEmail)); return; }
         if (!KeycloakEmailRules.IsAcceptable(user.Email)) { totals.NeedsAlternative.Add((user.Id, EmailRejected)); return; }
 
@@ -281,7 +294,7 @@ public static class IdpMigrationCommand
         string sub;
         try
         {
-            sub = await idp.CreateMigratedUserAsync(user.Email, user.DisplayName, localId, hash!.ToKeycloakCredential(), ct);
+            sub = await idp.CreateMigratedUserAsync(user.Email, user.DisplayName, localId, credential, ct);
         }
         catch (IdpAdminException ex) when (ex.Status == 400)
         {
