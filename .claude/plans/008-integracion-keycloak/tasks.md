@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO). El resto está sin implementar.
+Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO), el incremento 1 también (T-12), el incremento 2 está revisado (T-21, aprobado en segunda ronda) y el incremento 3 está implementado (T-22 a T-27 y T-59) a la espera de la revisión T-28. El resto está sin implementar.
 
 **Prueba de concepto:** `poc.md` está escrito y lo ha revisado el `supervisor`. Sus hallazgos ya están en el plan (RF-03, RF-04, RF-05, RF-07, RF-16, RNF-03, T-05, T-06, T-09, T-16, T-39 y las decisiones abiertas A-01 a A-07 de [intent.md](intent.md)).
 - Verificado: P4, la importación de los hashes de Identity v3.
@@ -241,22 +241,22 @@ Notas de la implementación del incremento 1 y de T-54 (pendiente la revisión d
 
 ## 2. API: modos, OIDC y perfil local
 
-- [ ] **T-13** Modos de autenticación y `GET /api/auth/options`.
+- [x] **T-13** Modos de autenticación y `GET /api/auth/options`.
   - Requisitos: RF-06.
   - Archivos: `Common/Options.cs` (`AuthOptions.Mode`, `ReauthMinutes`, `OidcOptions`, `IdpAdminOptions`), `Program.cs` (validación condicionada), `Auth/AuthModeFilter.cs` (nuevo), `Auth/AuthEndpoints.cs`, `Account/AccountEndpoints.cs`.
   - Dependencias: T-12.
   - Hecho cuando: la tabla de RF-06 se cumple por modo; un modo desconocido impide arrancar; en `local` no se valida la configuración de OIDC.
-- [ ] **T-14** Migración `OidcSessions`.
+- [x] **T-14** Migración `OidcSessions`.
   - Requisitos: RF-08, RF-12, RF-14, RF-15, RNF-10.
   - Archivos: `Auth/User.cs` (`IdpDisabledAt`, `RefreshToken.IdpSessionId`, `ReauthenticatedAt`), entidad `IdpUserDeletion`, `Data/SomosCotorraDbContext.cs`, `Data/Migrations/*_OidcSessions*.cs` y snapshot (`dotnet tool restore` y `dotnet ef migrations add OidcSessions --project api/src/SomosCotorra.Api`), `Auth/TokenService.cs` (copiar los campos al rotar).
   - Dependencias: T-13.
   - Hecho cuando: la migración solo añade columnas nulables y la tabla `IdpUserDeletions`; la rotación conserva `IdpSessionId` y `ReauthenticatedAt` (prueba).
-- [ ] **T-15** Cliente de la Admin API y su doble.
+- [x] **T-15** Cliente de la Admin API y su doble.
   - Requisitos: RF-10, RF-13, RF-14, RF-15, RF-16, RNF-03.
   - Archivos: `Auth/Idp/IIdpAdminClient.cs`, `Auth/Idp/KeycloakAdminClient.cs` (nuevos), `Program.cs` (registro), `Support/FakeIdpAdmin.cs` (nuevo).
   - Dependencias: T-13.
   - Hecho cuando: el token `client_credentials` se cachea hasta su caducidad, hay tope de tiempo por llamada, los logs solo llevan IDs y el doble registra las llamadas para las pruebas.
-- [ ] **T-16** Manejador OIDC y `GET /api/auth/oidc/start`.
+- [x] **T-16** Manejador OIDC y `GET /api/auth/oidc/start`.
   - Requisitos: RF-07, RNF-01, RNF-04, RNF-08.
   - Archivos: `SomosCotorra.Api.csproj` (`Microsoft.AspNetCore.Authentication.OpenIdConnect` alineado con 10.0.16), `Program.cs`, `Auth/Oidc/OidcEndpoints.cs`, `Auth/Oidc/ReturnTo.cs` (nuevos), `Invites/InviteEndpoints.cs` (`PeekAsync`).
   - Dependencias: T-13, T-14.
@@ -265,70 +265,81 @@ Notas de la implementación del incremento 1 y de T-54 (pendiente la revisión d
     - las cookies de correlación y nonce son `Lax` con `Path=/api/auth/oidc`;
     - **`redirect_uri` sale de la configuración** (`Oidc:RedirectUri`, fijado en `ProtocolMessage.RedirectUri`) y no del `Host`, que el gateway no reenvía (`poc.md`, «Otros hallazgos», 2);
     - el `SignInScheme` que exige el manejador está resuelto sin emitir cookies (hallazgo 4).
-- [ ] **T-17** Callback, sesión propia y alta del perfil local.
+- [x] **T-17** Callback, sesión propia y alta del perfil local.
   - Requisitos: RF-08, RF-09, RNF-01.
   - Archivos: `Auth/Oidc/OidcCallback.cs`, `Auth/Oidc/LocalProfile.cs` (nuevos), `Auth/AuthEndpoints.cs` (`StartSessionAsync` con `idpSessionId` y `RegistrationLockKey` como `internal`).
   - Dependencias: T-15, T-16.
   - Hecho cuando: se cumplen los CA de RF-08 y RF-09: sesión con `sub` local; rechazo de `iss`, `aud`, nonce o firma inválidos; primer usuario; `invite_required`; concurrencia con una sola invitación y con el mismo `sub`; `account_conflict` sin vincular; `MemberJoined`.
-- [ ] **T-58** Verificación del segundo factor en el callback.
+- [x] **T-58** Verificación del segundo factor en el callback.
   - Requisitos: RF-25, RF-12.
   - Archivos: `Auth/Oidc/OidcCallback.cs`, `Program.cs` (`acr_values` siempre en `oidc`, sin opción para desactivarlo), `Support/FakeOidcProvider.cs` (`acr` de nivel 2 por defecto, omisible para las pruebas negativas), `OidcTests.cs`.
   - Dependencias: T-17, T-54 (P14).
   - Hecho cuando: se cumplen los CA de RF-25 en los cuatro propósitos (entrada, registro, `reauth` y `update_password`), con pruebas de las seis categorías.
-- [ ] **T-18** Cierre de sesión y cierre de todas las sesiones con Keycloak.
+- [x] **T-18** Cierre de sesión y cierre de todas las sesiones con Keycloak.
   - Requisitos: RF-10.
   - Archivos: `Auth/AuthEndpoints.cs` (`Logout`), `Account/AccountEndpoints.cs` (`LogoutAll`).
   - Dependencias: T-15, T-17.
   - Hecho cuando: se cumplen los CA de RF-10, incluida la Admin API caída (204 y aviso sin correo).
-- [ ] **T-19** Soporte de pruebas OIDC y helper de sesión.
+- [x] **T-19** Soporte de pruebas OIDC y helper de sesión.
   - Requisitos: RNF-07.
   - Archivos: `Support/FakeOidcProvider.cs`, `Support/OidcFlow.cs` (nuevos), `Support/ApiFactory.cs` (`SignInAsync`; `CreateUserAsync` lo usa), `EndpointMapTests.cs`.
   - Dependencias: T-16.
   - Hecho cuando: el flujo completo se ejecuta en una prueba sin Keycloak; la suite existente sigue en verde con `CreateUserAsync` sin pasar por `/api/auth/login`; `EndpointMapTests` incluye `/api/auth/options`, `/api/auth/oidc/start` y `/api/auth/oidc/callback`.
-- [ ] **T-20** Pruebas de modos, OIDC y cierre de sesión.
+- [x] **T-20** Pruebas de modos, OIDC y cierre de sesión.
   - Requisitos: RF-06 a RF-10, RNF-01, RNF-03, RNF-04.
   - Archivos: `OidcTests.cs`, `AuthModeTests.cs` (nuevos).
   - Dependencias: T-17 a T-19.
   - Hecho cuando: cubren las seis categorías y los CA citados, incluidos los logs sin correo, código ni id_token (`CaptureLoggerProvider`) y la política `auth` en `start`; `dotnet test` en verde.
-- [ ] **T-21** Revisión del supervisor del incremento 2.
+- [x] **T-21** Revisión del supervisor del incremento 2. Resultado: aprobado en la segunda ronda (según informó la sesión principal).
   - Requisitos: RF-06 a RF-10, RNF-01, RNF-03, RNF-04, RNF-07.
   - Archivos: ninguno (revisión).
   - Dependencias: T-13 a T-20.
   - Hecho cuando: hay informe del supervisor.
 
+Notas de la implementación del incremento 2 (pendiente la revisión de T-21):
+
+- Verificado con el doble de Keycloak de las pruebas (`FakeOidcProvider`, con PAR y sin él), no con un Keycloak real: `dotnet build api/SomosCotorra.slnx` sin avisos y `dotnet test api/SomosCotorra.slnx` en verde, con Docker.
+- `Auth:Mode` se resuelve al resolver las opciones y no al registrar los servicios (el esquema OIDC se añade a `AuthenticationOptions` solo si el modo no es `local`): leerlo antes de `Build()` no ve la configuración que añade `WebApplicationFactory`. La validación de `Oidc` e `IdpAdmin` es igual (`Auth/Oidc/OidcOptionsValidators.cs`).
+- El manejador OIDC borra por defecto `acr`, `aud` e `iss` del principal; se vacía `ClaimActions` para poder leer `acr`, `sid` y `auth_time`. `SignInScheme` es el de JwtBearer (nunca se usa: el callback termina con `HandleResponse`).
+- Desviación: el callback lo atiende el manejador en el middleware de autenticación, antes del limitador, así que la política `auth` no se aplica al callback real (sí a `start` y al endpoint de `/callback` que existe para el mapa de rutas). El gateway aplica su límite global por IP, y el callback exige estado, cookies de correlación y un código de un solo uso.
+- Alcance de `reauth` y `update_password` en este incremento: el callback comprueba dueño de la familia, `acr` de nivel 2 y (en `reauth`) `auth_time`, y `reauth` marca `ReauthenticatedAt`. Falta el claim `rat` y la reautenticación exigida en correo y borrado (T-22, T-24, T-25). `update_password` no cambia ni revoca nada todavía (T-23): redirige con `?password=error`.
+- `PUT /api/me/email` y `POST /api/auth/delete-account` siguen pidiendo la contraseña en `oidc` (T-24 y T-25); `POST /api/auth/password` y `register`/`login` dan 404 en `oidc`.
+- El cliente de la Admin API implementa toda la interfaz de T-15 con pruebas con un servidor HTTP simulado; solo se usan hoy `LogoutSessionAsync` y `LogoutUserAsync`. Sin verificar contra Keycloak 26.8.2 real.
+- A-01 (registro abierto) sin tocar: la API no registra por Keycloak; un usuario nuevo solo entra por invitación (o el primero).
+
 ## 3. API: cuenta y reconciliación
 
-- [ ] **T-22** Claim `rat` y reautenticación reciente.
+- [x] **T-22** Claim `rat` y reautenticación reciente.
   - Requisitos: RF-12.
   - Archivos: `Auth/TokenService.cs` (`CreateAccessToken` con `reauthenticatedAt`; `RotateAsync` lo devuelve), `Auth/AuthEndpoints.cs` (`Refresh`), `Auth/RecentAuth.cs` (nuevo), `Common/ApiResults.cs` (`Forbidden` con extensiones), `Auth/Oidc/OidcCallback.cs` (`reauth`).
   - Dependencias: T-21.
   - Hecho cuando: se cumplen los CA de RF-12 (403 con `reauth: true`, nunca 401; `auth_time` anterior no marca nada).
-- [ ] **T-23** Cambio de contraseña con `UPDATE_PASSWORD`.
+- [x] **T-23** Cambio de contraseña con `UPDATE_PASSWORD`.
   - Requisitos: RF-11.
   - Archivos: `Auth/Oidc/OidcCallback.cs`.
   - Dependencias: T-22.
   - Hecho cuando: se cumplen los CA de RF-11: dos sesiones, la otra cae; `cancelled` no revoca nada; un `sub` ajeno no cambia nada.
-- [ ] **T-24** Cambio de correo en modo `oidc`.
+- [x] **T-24** Cambio de correo en modo `oidc`.
   - Requisitos: RF-13, RNF-03.
   - Archivos: `Account/AccountEndpoints.cs` (`ChangeEmail`).
   - Dependencias: T-22.
   - Hecho cuando: se cumplen los CA de RF-13; en `local` y `dual` las pruebas existentes de `AccountTests` siguen en verde.
-- [ ] **T-25** Borrado de cuenta con baja en Keycloak y outbox.
+- [x] **T-25** Borrado de cuenta con baja en Keycloak y outbox.
   - Requisitos: RF-14.
   - Archivos: `Account/AccountEndpoints.cs` (`DeleteAccount`), `Auth/Idp/IdpDeletionService.cs` (nuevo), `Program.cs` (servicio en segundo plano).
   - Dependencias: T-22.
   - Hecho cuando: se cumplen los CA de RF-14 (vínculo borrado, outbox, Admin API caída y recuperación, Owner sin encolar y nuevo registro con `Guid` nuevo); la anonimización existente no cambia.
-- [ ] **T-26** Reconciliación con Keycloak.
+- [x] **T-26** Reconciliación con Keycloak.
   - Requisitos: RF-15.
   - Archivos: `Auth/Idp/IdpReconciliationService.cs` (nuevo), `Auth/SessionValidator.cs`, `Auth/TokenService.cs` (`IdpDisabledAt`), `Program.cs`.
   - Dependencias: T-21.
   - Hecho cuando: se cumplen los CA de RF-15, incluida la salvaguarda (listado vacío o con el 50 % ausente: nadie pierde la sesión) y `DeleteOrphans=false`.
-- [ ] **T-59** Gestión de la MFA en la API.
+- [x] **T-59** Gestión de la MFA en la API.
   - Requisitos: RF-26, RNF-03.
   - Archivos: `Account/MfaEndpoints.cs` (nuevo), `Auth/Idp/IIdpAdminClient.cs` y `KeycloakAdminClient.cs` (`ListCredentialsAsync`, `DeleteCredentialAsync`), `Auth/Oidc/OidcEndpoints.cs` (`action=configure_totp|webauthn_register|recovery_codes`), `Program.cs`, `EndpointMapTests.cs`, `MfaTests.cs` (nuevo).
   - Dependencias: T-22, T-58.
   - Hecho cuando: se cumplen los CA de RF-26 de la API (sin secretos en `GET`, 404 si la credencial es ajena, 403 sin reautenticación, 409 al quitar el último factor obligatorio, stamp rotado y otras sesiones revocadas), con las seis categorías.
-- [ ] **T-27** Pruebas de cuenta y reconciliación.
+- [x] **T-27** Pruebas de cuenta y reconciliación.
   - Requisitos: RF-11 a RF-15, RNF-03.
   - Archivos: `OidcAccountTests.cs`, `IdpReconciliationTests.cs` (nuevos).
   - Dependencias: T-23 a T-26.
@@ -338,6 +349,19 @@ Notas de la implementación del incremento 1 y de T-54 (pendiente la revisión d
   - Archivos: ninguno (revisión).
   - Dependencias: T-22 a T-27.
   - Hecho cuando: hay informe del supervisor.
+
+Notas de la implementación del incremento 3 (pendiente la revisión de T-28):
+
+- Verificado con los dobles (`FakeOidcProvider` y `FakeIdpAdmin`), no con un Keycloak real: `dotnet build api/SomosCotorra.slnx` sin avisos y `dotnet test api/SomosCotorra.slnx` en verde con Docker. **Sin verificar contra Keycloak 26.8.2 real:** `GET/DELETE /users/{id}/credentials/{id}` (forma de `credentialData` de los códigos de recuperación, `remainingCodes`), `kc_action_status` en el callback, que `kc_action=webauthn-register` y `CONFIGURE_RECOVERY_AUTHN_CODES` abran la pantalla esperada, que `max_age=0` con `kc_action` conserve el `sid`, `createdTimestamp` en el listado, el `PUT` parcial del correo y los permisos de la cuenta de servicio (`view-users`/`manage-users`).
+- T-22: `rat` (segundos Unix, número) solo si `ReauthenticatedAt` cae dentro de `Auth:ReauthMinutes`. `RecentAuth` (403 con `reauth: true`, nunca 401) rechaza también un `rat` futuro (más de 30 s) o ilegible.
+- T-23: `kc_action_status` solo cuenta si es `success` (sin distinguir mayúsculas); `cancelled` da `?password=cancelled` y cualquier otro valor o su ausencia, `?password=error`, sin cambiar nada. Lo local va primero (stamp, familias, SignalR) y las sesiones de Keycloak después, en mejor esfuerzo: si la Admin API falla, el cambio sigue valiendo y queda un aviso con IDs. Se conservan la `sid` de la familia y la del id_token.
+- T-59: las acciones `configure_totp`, `webauthn_register` y `recovery_codes` usan el propósito `mfa_action` (dueño y familia como `update_password`, `max_age=0`, sin revocar nada ni marcar reautenticación) y redirigen con `?mfa=done|cancelled|error`. Se traducen a `CONFIGURE_TOTP`, `webauthn-register` y `CONFIGURE_RECOVERY_AUTHN_CODES`.
+- T-59, sesión actual al quitar un factor: la cookie de refresh no viaja a `/api/me/mfa` (su ruta es `/api/auth`), así que la sesión que se conserva es la familia cuya `ReauthenticatedAt` coincide con el `rat` del token que autoriza la petición. Si no hay ninguna, se revocan todas.
+- T-24: en `oidc` el correo no pide contraseña; orden de RF-13. Un 409 de Keycloak da 409 genérico, otro fallo da 503 y un usuario sin vínculo da 409.
+- T-25: el vínculo y la outbox se escriben dentro de la transacción del borrado, en cualquier modo. En modo `local` no se intenta la baja ni corre el servicio: las filas esperan a un modo con Keycloak.
+- T-26: `IdpDisabledAt` se comprueba ya en `RotateAsync`, `SessionValidator` (también el hub) y `Login` (misma respuesta que una credencial errónea); el callback ya lo hacía. Los valores por defecto de `Oidc:ReconcileMinutes` (5) y `Oidc:MaxMissingRatio` (0,1) se alinearon con RF-15 (el incremento 2 los dejó en 15 y 0,5). Los usuarios de Keycloak sin fecha de alta (`createdTimestamp`) no cuentan como huérfanos, y sin ningún vínculo local nunca se borra un huérfano.
+- Cambios de interfaz: `IIdpAdminClient` gana `ListCredentialsAsync` y `DeleteCredentialAsync`; `IdpUser` gana `CreatedAt` e `IdpAdminException`, `Status`.
+- Pendiente de otros incrementos: nada de la web (T-33 a T-35, T-61) enlaza todavía con `update_password` ni con las acciones de MFA.
 
 ## 4. Migración de cuentas
 
