@@ -205,3 +205,70 @@ describe("AuthProvider", () => {
     expect(getAccessToken()).not.toBeNull();
   });
 });
+
+describe("modo de autenticación", () => {
+  beforeEach(() => {
+    resetSessionForTests();
+    removeLocks();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  function ModeProbe() {
+    const { mode, retryMode } = useAuth();
+    return (
+      <>
+        <p>modo:{mode}</p>
+        <button type="button" onClick={retryMode}>Reintentar</button>
+      </>
+    );
+  }
+
+  /** Refresh correcto y las respuestas que se indiquen, una por petición, para `/api/auth/options`. */
+  function serverWithOptions(answers: (() => Response)[]) {
+    const { handler } = createRefreshServer();
+    const options = vi.fn(() => (answers.length > 1 ? answers.shift()! : answers[0]!)());
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => (String(input) === "/api/auth/options" ? options() : handler(input)));
+    return { fetcher, options };
+  }
+
+  it.each(["local", "dual", "oidc"])("pide el modo al cargar y lo expone (%s)", async (mode) => {
+    const { fetcher, options } = serverWithOptions([() => json({ mode })]);
+    vi.stubGlobal("fetch", fetcher);
+    render(<AuthProvider><ModeProbe /></AuthProvider>);
+    expect(screen.getByText("modo:loading")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(`modo:${mode}`)).toBeTruthy());
+    expect(options).toHaveBeenCalledTimes(1);
+  });
+
+  it("si falla lo reintenta una vez y sigue sin error", async () => {
+    const { fetcher, options } = serverWithOptions([() => json({ title: "Error" }, 503), () => json({ mode: "oidc" })]);
+    vi.stubGlobal("fetch", fetcher);
+    render(<AuthProvider><ModeProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByText("modo:oidc")).toBeTruthy());
+    expect(options).toHaveBeenCalledTimes(2);
+  });
+
+  it("si vuelve a fallar queda en error y «Reintentar» lo pide de nuevo", async () => {
+    const { fetcher, options } = serverWithOptions([() => json({ title: "Error" }, 503)]);
+    vi.stubGlobal("fetch", fetcher);
+    render(<AuthProvider><ModeProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByText("modo:error")).toBeTruthy());
+    expect(options).toHaveBeenCalledTimes(2);
+
+    options.mockImplementation(() => json({ mode: "local" }));
+    fireEvent.click(screen.getByText("Reintentar"));
+    expect(screen.getByText("modo:loading")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("modo:local")).toBeTruthy());
+    expect(options).toHaveBeenCalledTimes(3);
+  });
+
+  it("un modo desconocido es un error: no se adivinan las pantallas", async () => {
+    const { fetcher } = serverWithOptions([() => json({ mode: "otro" })]);
+    vi.stubGlobal("fetch", fetcher);
+    render(<AuthProvider><ModeProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByText("modo:error")).toBeTruthy());
+  });
+});

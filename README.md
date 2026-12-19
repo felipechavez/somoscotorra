@@ -77,7 +77,7 @@ npm run build && npm run lint && npm test         # cliente web
 npm run test:e2e                                  # Playwright, con el compose levantado
 ```
 
-Las pruebas de extremo a extremo necesitan `AUTH_COOKIE_SECURE=false` y `RATE_LIMITING_ENABLED=false` en `infra/.env`. **Nunca desactives el límite de peticiones en producción.** Más detalles en la [referencia técnica](docs/referencia.md#pruebas).
+Las pruebas de extremo a extremo necesitan `AUTH_COOKIE_SECURE=false` y `RATE_LIMITING_ENABLED=false` en `infra/.env`. **Nunca desactives el límite de peticiones en producción.** También corren con `AUTH_MODE=oidc` (usuarios creados por las pantallas de Keycloak, con TOTP y passkeys). Más detalles en la [referencia técnica](docs/referencia.md#pruebas).
 
 Los hooks de git se activan una vez por clon con `git config core.hooksPath .githooks`.
 

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountSection } from "../account/AccountSection";
 import { DangerZoneSection } from "../account/DangerZoneSection";
@@ -9,6 +9,7 @@ import { SessionsSection } from "../account/SessionsSection";
 import { VoiceSection } from "../account/VoiceSection";
 import { accountApi } from "../api/client";
 import { ApiError } from "../api/errors";
+import { resetSessionForTests, setAccessToken } from "../api/session";
 import type { Server } from "../api/types";
 import { ServersContext } from "./ServersContext";
 import { UserSettingsPage } from "./UserSettingsPage";
@@ -21,13 +22,16 @@ const setDevice = vi.fn();
 const requestNotifications = vi.fn();
 const voice: { session: unknown } = { session: null };
 const unread = { notificationPermission: "default" as string };
-const auth = { user: { id: "u1", displayName: "Usuario Ficticio", email: "usuario@example.com", avatarId: null as string | null } };
+const goTo = vi.fn<(url: string) => void>();
+// Sin `mode` las secciones se comportan como en local; con `oidc`, como con Keycloak.
+const auth = { user: { id: "u1", displayName: "Usuario Ficticio", email: "usuario@example.com", avatarId: null as string | null }, mode: undefined as string | undefined };
 
 vi.mock("../desktop", () => ({ isDesktop: () => flags.desktop }));
 vi.mock("../desktop/DesktopSection", () => ({ DesktopSection: () => <div data-testid="desktop-settings" /> }));
 vi.mock("../auth/AuthContext", () => ({
-  useAuth: () => ({ user: auth.user, updateUser, logoutAll, deleteAccount }),
+  useAuth: () => ({ user: auth.user, updateUser, logoutAll, deleteAccount, mode: auth.mode }),
 }));
+vi.mock("../auth/oidc", async (importOriginal) => ({ ...(await importOriginal<typeof import("../auth/oidc")>()), goTo: (url: string) => goTo(url) }));
 vi.mock("../voice/VoiceContext", () => ({ useVoice: () => ({ session: voice.session, setDevice }) }));
 vi.mock("../chat/UnreadContext", () => ({ useUnread: () => ({ notificationPermission: unread.notificationPermission, requestNotifications }) }));
 vi.mock("livekit-client", () => ({
@@ -57,10 +61,16 @@ function Servers({ initial, children }: { initial: Server[]; children: ReactNode
   return <ServersContext value={{ servers, refresh, upsert: vi.fn(), remove: vi.fn() }}>{children}</ServersContext>;
 }
 
+function Where() {
+  const { pathname, search } = useLocation();
+  return <span data-testid="donde">{pathname}{search}</span>;
+}
+
 function renderAt(path: string, servers: Server[] = []) {
   return render(
     <Servers initial={servers}>
       <MemoryRouter initialEntries={[path]}>
+        <Where />
         <Routes>
           <Route path="/login" element={<p>Login</p>} />
           <Route path="/settings" element={<UserSettingsPage />}>
@@ -83,7 +93,9 @@ beforeEach(() => {
   voice.session = null;
   unread.notificationPermission = "default";
   auth.user = { id: "u1", displayName: "Usuario Ficticio", email: "usuario@example.com", avatarId: null };
-  for (const fn of [updateUser, logoutAll, deleteAccount, setDevice, requestNotifications, refresh]) fn.mockClear();
+  auth.mode = undefined;
+  resetSessionForTests();
+  for (const fn of [updateUser, logoutAll, deleteAccount, setDevice, requestNotifications, refresh, goTo]) fn.mockClear();
   for (const fn of Object.values(accountApi)) (fn as ReturnType<typeof vi.fn>).mockReset();
   localStorage.clear();
 });
@@ -338,5 +350,151 @@ describe("Zona de peligro", () => {
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/propietario de algún servidor/);
     expect((screen.getByRole("button", { name: "Eliminar mi cuenta" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+/** JWT sin firma: la web solo lee `rat`. */
+const reauthenticatedToken = (secondsAgo: number) =>
+  setAccessToken(`cabecera.${btoa(JSON.stringify({ rat: Math.floor(Date.now() / 1000) - secondsAgo }))}.firma`);
+const where = () => screen.getByTestId("donde").textContent;
+
+describe("modo oidc: menú y Mi cuenta", () => {
+  beforeEach(() => {
+    auth.mode = "oidc";
+  });
+
+  it("el menú ofrece «Seguridad» solo en oidc", () => {
+    renderAt("/settings/account");
+    expect(screen.getByRole("link", { name: "Seguridad" })).toBeTruthy();
+    cleanup();
+    for (const mode of [undefined, "local", "dual"]) {
+      auth.mode = mode;
+      renderAt("/settings/account");
+      expect(screen.queryByRole("link", { name: "Seguridad" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("no hay formulario de contraseña: «Cambiar contraseña» lleva a Keycloak con la acción y el destino", () => {
+    renderAt("/settings/account");
+    expect(screen.queryByLabelText("Contraseña actual")).toBeNull();
+    expect(screen.queryByLabelText("Contraseña nueva")).toBeNull();
+    expect(screen.queryByLabelText("Confirma con tu contraseña")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("/api/auth/oidc/start?returnTo=%2Fsettings%2Faccount&action=update_password");
+    expect(accountApi.changePassword).not.toHaveBeenCalled();
+  });
+
+  it("?password=changed se anuncia y la URL queda limpia", async () => {
+    renderAt("/settings/account?password=changed&otro=1");
+    expect((await screen.findByRole("status")).textContent).toMatch(/Contraseña cambiada/);
+    await waitFor(() => expect(where()).toBe("/settings/account?otro=1"));
+    // El aviso sigue aunque la URL ya esté limpia.
+    expect(screen.getByRole("status").textContent).toMatch(/Contraseña cambiada/);
+  });
+
+  it("?password=error es una alerta y ?password=cancelled, un aviso sin alerta", async () => {
+    renderAt("/settings/account?password=error");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/No se ha podido cambiar la contraseña/);
+    cleanup();
+    renderAt("/settings/account?password=cancelled");
+    expect((await screen.findByRole("status")).textContent).toMatch(/cancelado/);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sin `rat`: el correo muestra «Confirmar identidad», sin botón que envíe, y no hace ninguna petición", () => {
+    renderAt("/settings/account");
+    expect(screen.queryByRole("button", { name: "Guardar correo" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "nuevo@example.com" } });
+    fireEvent.submit(screen.getByLabelText("Correo electrónico").closest("form")!);
+    expect(accountApi.changeEmail).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar identidad" }));
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("/api/auth/oidc/start?returnTo=%2Fsettings%2Faccount&purpose=reauth");
+  });
+
+  it("con `rat` vigente guarda el correo sin contraseña", async () => {
+    reauthenticatedToken(30);
+    const updated = { ...auth.user, email: "nuevo@example.com" };
+    vi.mocked(accountApi.changeEmail).mockResolvedValue(updated);
+    renderAt("/settings/account");
+    expect(screen.queryByRole("button", { name: "Confirmar identidad" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "nuevo@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar correo" }));
+    await waitFor(() => expect(updateUser).toHaveBeenCalledWith(updated));
+    expect(accountApi.changeEmail).toHaveBeenCalledExactlyOnceWith("nuevo@example.com", undefined);
+    expect(await screen.findByText("Correo actualizado.")).toBeTruthy();
+  });
+
+  it("un 403 con `reauth` no cierra la sesión ni muestra error: vuelve a pedir la identidad", async () => {
+    reauthenticatedToken(30);
+    vi.mocked(accountApi.changeEmail).mockRejectedValue(new ApiError(403, "Prohibido", "Confirma tu identidad.", {}, { reauth: true }));
+    renderAt("/settings/account");
+    fireEvent.click(screen.getByRole("button", { name: "Guardar correo" }));
+    expect(await screen.findByRole("button", { name: "Confirmar identidad" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Guardar correo" })).toBeNull();
+    expect(logoutAll).not.toHaveBeenCalled();
+  });
+
+  it("cualquier otro error del correo se muestra como siempre", async () => {
+    reauthenticatedToken(30);
+    vi.mocked(accountApi.changeEmail).mockRejectedValue(new ApiError(409, "Conflicto", "No se pudo usar ese correo."));
+    renderAt("/settings/account");
+    fireEvent.click(screen.getByRole("button", { name: "Guardar correo" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No se pudo usar ese correo.");
+  });
+
+  it("en dual sigue el formulario de contraseña de siempre", () => {
+    auth.mode = "dual";
+    renderAt("/settings/account");
+    expect(screen.getByLabelText("Contraseña actual")).toBeTruthy();
+    expect(screen.getByLabelText("Confirma con tu contraseña")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirmar identidad" })).toBeNull();
+  });
+});
+
+describe("modo oidc: zona de peligro", () => {
+  beforeEach(() => {
+    auth.mode = "oidc";
+  });
+
+  it("sin `rat` no hay botón de borrar ni campo de contraseña: «Confirmar identidad» vuelve a la zona de peligro", () => {
+    renderAt("/settings/danger", [server("s2", "Ajeno", "Member")]);
+    expect(screen.queryByLabelText("Contraseña")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Eliminar mi cuenta" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar identidad" }));
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("/api/auth/oidc/start?returnTo=%2Fsettings%2Fdanger&purpose=reauth");
+    expect(deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it("con `rat` vigente basta ELIMINAR exacto y se borra sin contraseña", async () => {
+    reauthenticatedToken(20);
+    renderAt("/settings/danger", [server("s2", "Ajeno", "Member")]);
+    const button = screen.getByRole("button", { name: "Eliminar mi cuenta" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Escribe ELIMINAR para confirmar"), { target: { value: "eliminar" } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Escribe ELIMINAR para confirmar"), { target: { value: "ELIMINAR" } });
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(deleteAccount).toHaveBeenCalledExactlyOnceWith(undefined, "ELIMINAR"));
+  });
+
+  it("un 403 con `reauth` no cierra la sesión: vuelve a pedir la identidad", async () => {
+    reauthenticatedToken(20);
+    deleteAccount.mockRejectedValueOnce(new ApiError(403, "Prohibido", "Confirma tu identidad.", {}, { reauth: true }));
+    renderAt("/settings/danger", [server("s2", "Ajeno", "Member")]);
+    fireEvent.change(screen.getByLabelText("Escribe ELIMINAR para confirmar"), { target: { value: "ELIMINAR" } });
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar mi cuenta" }));
+    expect(await screen.findByRole("button", { name: "Confirmar identidad" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(logoutAll).not.toHaveBeenCalled();
+  });
+
+  it("siendo propietario sigue bloqueado y con enlaces, sin pedir identidad", () => {
+    renderAt("/settings/danger", [server("s1", "Servidor ficticio", "Owner")]);
+    expect((screen.getByRole("button", { name: "Eliminar mi cuenta" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("link", { name: "Servidor ficticio" }).getAttribute("href")).toBe("/servers/s1/settings");
+    expect(screen.queryByRole("button", { name: "Confirmar identidad" })).toBeNull();
   });
 });

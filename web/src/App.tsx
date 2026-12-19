@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AccountSection } from "./account/AccountSection";
 import { DangerZoneSection } from "./account/DangerZoneSection";
 import { NotificationsSection } from "./account/NotificationsSection";
+import { SecuritySection } from "./account/SecuritySection";
 import { SessionsSection } from "./account/SessionsSection";
 import { VoiceSection } from "./account/VoiceSection";
 import { DesktopSection } from "./desktop/DesktopSection";
@@ -27,6 +28,7 @@ export function App() {
         <Route path="/settings" element={<UserSettingsPage />}>
           <Route index element={<Navigate to="account" replace />} />
           <Route path="account" element={<AccountSection />} />
+          <Route path="security" element={<SecuritySection />} />
           <Route path="voice" element={<VoiceSection />} />
           {isDesktop() && <Route path="desktop" element={<DesktopSection />} />}
           <Route path="notifications" element={<NotificationsSection />} />

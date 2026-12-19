@@ -1,4 +1,4 @@
-import { crearUsuario, expect, nuevaCuenta, sufijo, test } from "./support";
+import { crearUsuario, entrarConKeycloak, esOidc, expect, nuevaCuenta, sufijo, test } from "./support";
 
 test("la sesión se restaura al recargar", async ({ nuevaSesion }) => {
   const { page, cuenta } = await nuevaSesion({ prefijo: "recarga" });
@@ -71,6 +71,11 @@ test("cerrar sesión revoca la cookie: recargar o abrir / lleva a /login y se pu
   await expect(page.getByRole("heading", { name: "Vuelve a la conversación." })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Servidores" })).toHaveCount(0);
 
+  if (esOidc()) {
+    // Con Keycloak, salir también cierra su sesión: entrar pide de nuevo la contraseña y el segundo factor.
+    await entrarConKeycloak(page, cuenta);
+    return;
+  }
   await page.getByLabel("Correo electrónico").fill(cuenta.email);
   await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
   await page.getByRole("button", { name: "Entrar" }).click();
@@ -84,6 +89,7 @@ test("ruta protegida sin sesión redirige a /login", async ({ page }) => {
 });
 
 test("login con credenciales incorrectas muestra un error y no inicia sesión", async ({ page, request }) => {
+  test.skip(esOidc(), "Con Keycloak la contraseña se escribe en su pantalla: lo cubre keycloak.spec.ts.");
   const usuario = await crearUsuario(request);
 
   await page.goto("/login");
@@ -97,6 +103,7 @@ test("login con credenciales incorrectas muestra un error y no inicia sesión", 
 });
 
 test("registro sin invitación con usuarios existentes muestra un error", async ({ page }) => {
+  test.skip(esOidc(), "Con Keycloak el alta termina en /login?error=invite_required: lo cubre keycloak.spec.ts.");
   const cuenta = nuevaCuenta("sinInvitacion");
   await page.goto("/register");
   await page.getByLabel("Correo electrónico").fill(cuenta.email);

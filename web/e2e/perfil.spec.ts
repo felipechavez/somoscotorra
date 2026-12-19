@@ -1,6 +1,9 @@
 import { deflateSync } from "node:zlib";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { abrirMiembros, crearCanal, crearInvitacion, crearServidor, expect, nuevaCuenta, secretoAleatorio, sufijo, test, type Sesion } from "./support";
+import {
+  abrirMiembros, crearCanal, crearInvitacion, crearServidor, entrarConKeycloak, escribirCredenciales, esOidc, esperarKeycloak, expect, nuevaCuenta, reautenticarConKeycloak, registrarConKeycloak,
+  secretoAleatorio, sufijo, test, type Sesion,
+} from "./support";
 
 // Perfil y cuenta (configuración de usuario): renombrar, avatar, contraseña, cerrar todas las sesiones y borrar la cuenta.
 // Cada prueba usa dos usuarios en contextos de navegador distintos sobre un servidor desechable: el propietario observa
@@ -140,6 +143,7 @@ test("avatar: se sube un PNG y se ve en el rail y en el otro cliente; quitarlo v
 });
 
 test("cambiar la contraseña mantiene la sesión; la antigua deja de servir y la nueva permite volver a entrar", async ({ nuevaSesion }) => {
+  test.skip(esOidc(), "Con Keycloak la contraseña se cambia en su pantalla: lo cubre keycloak.spec.ts.");
   const { page, cuenta } = await nuevaSesion({ prefijo: "clave" });
   const nueva = secretoAleatorio();
 
@@ -165,6 +169,7 @@ test("cambiar la contraseña mantiene la sesión; la antigua deja de servir y la
 });
 
 test("una contraseña actual errónea se muestra en el campo y no cierra la sesión", async ({ nuevaSesion }) => {
+  test.skip(esOidc(), "Con Keycloak no hay contraseña actual en la app.");
   const { page } = await nuevaSesion({ prefijo: "claveMala" });
 
   await page.goto("/settings/account");
@@ -195,6 +200,10 @@ test("cerrar todas las sesiones lleva a /login en ambas páginas", async ({ nuev
   await expect(segunda.getByRole("navigation", { name: "Servidores" })).toHaveCount(0);
 
   // La cuenta sigue existiendo: se puede volver a entrar.
+  if (esOidc()) {
+    await entrarConKeycloak(page, cuenta);
+    return;
+  }
   await iniciarSesionPorUi(page, cuenta.email, cuenta.password);
   await expect(page.getByRole("navigation", { name: "Servidores" })).toBeVisible();
 });
@@ -222,9 +231,17 @@ test("borrar la cuenta: bloqueada siendo propietario; tras borrar el servidor se
   await page.getByRole("dialog").getByRole("button", { name: "Borrar servidor" }).click();
   await expect(page).not.toHaveURL(new RegExp(propio.id));
 
-  // Sin servidores propios: se habilita con la contraseña y la confirmación exacta.
+  // Sin servidores propios: se habilita con la contraseña y la confirmación exacta (con Keycloak, con la identidad confirmada).
   await page.goto("/settings/danger");
-  await page.getByLabel("Contraseña", { exact: true }).fill(usuario.cuenta.password);
+  if (esOidc()) {
+    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
+    await expect(borrar).toHaveCount(0);
+    await page.getByRole("button", { name: "Confirmar identidad" }).click();
+    await reautenticarConKeycloak(page, usuario.cuenta);
+    await expect(page).toHaveURL(/\/settings\/danger$/);
+  } else {
+    await page.getByLabel("Contraseña", { exact: true }).fill(usuario.cuenta.password);
+  }
   await page.getByLabel("Escribe ELIMINAR para confirmar").fill("eliminar");
   await expect(borrar).toBeDisabled();
   await page.getByLabel("Escribe ELIMINAR para confirmar").fill("ELIMINAR");
@@ -233,10 +250,18 @@ test("borrar la cuenta: bloqueada siendo propietario; tras borrar el servidor se
   await expect(page).toHaveURL(/\/login$/);
 
   // El login ya no funciona.
-  await iniciarSesionPorUi(page, usuario.cuenta.email, usuario.cuenta.password);
-  await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("navigation", { name: "Servidores" })).toHaveCount(0);
+  if (esOidc()) {
+    await page.getByRole("button", { name: "Entrar" }).click();
+    await esperarKeycloak(page);
+    await escribirCredenciales(page, usuario.cuenta);
+    await expect(page.locator(".field-error")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Servidores" })).toHaveCount(0);
+  } else {
+    await iniciarSesionPorUi(page, usuario.cuenta.email, usuario.cuenta.password);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("navigation", { name: "Servidores" })).toHaveCount(0);
+  }
 
   // El otro cliente, sin recargar, ve el mensaje con el autor anonimizado y al usuario fuera del cajón.
   await expect(autores(observador.page).filter({ hasText: "Usuario eliminado" })).toHaveCount(1);
@@ -244,6 +269,11 @@ test("borrar la cuenta: bloqueada siendo propietario; tras borrar el servidor se
 
   // El correo queda libre: se puede registrar de nuevo con una invitación (el registro la exige).
   const invitacion = await crearInvitacion(request, observador, serverId);
+  if (esOidc()) {
+    // También en Keycloak: la baja borró su usuario y el mismo correo se puede registrar de nuevo.
+    await registrarConKeycloak(page, { email: usuario.cuenta.email, displayName: nuevaCuenta("nuevo").displayName, password: secretoAleatorio() }, invitacion.code);
+    return;
+  }
   const alta = await request.post("/api/auth/register", {
     data: { email: usuario.cuenta.email, displayName: nuevaCuenta("nuevo").displayName, password: secretoAleatorio(), inviteCode: invitacion.code },
   });

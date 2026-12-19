@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // Las pruebas E2E usan la API real (docker compose): ver README, sección «Cliente web».
+// E2E_PORT cambia el puerto de Vite (por defecto 5173) para no chocar con otra instancia; VITE_API_TARGET apunta a la API/gateway.
+const PORT = process.env.E2E_PORT ?? "5173";
+
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
@@ -13,7 +16,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL: `http://localhost:${PORT}`,
     // Las trazas guardan contraseñas de prueba y cabeceras Bearer: desactivadas salvo que se pidan
     // (E2E_TRACE=1 o --trace). No las adjuntes a issues ni a artefactos públicos.
     trace: process.env.E2E_TRACE ? "retain-on-failure" : "off",
@@ -31,8 +34,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://localhost:5173",
+    // Con E2E_PORT hay otra instancia de Vite en marcha para este proyecto: Vite 8 exige saltarse su bloqueo.
+    command: process.env.E2E_PORT ? `npm run dev -- --port ${PORT} --strictPort --bypass-lock` : "npm run dev",
+    url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
   },
 });

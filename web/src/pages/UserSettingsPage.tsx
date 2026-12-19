@@ -1,18 +1,22 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
 import { isDesktop } from "../desktop";
 
 const SECTIONS = [
-  { to: "account", label: "Mi cuenta", desktopOnly: false },
-  { to: "voice", label: "Voz y audio", desktopOnly: false },
-  { to: "desktop", label: "Escritorio", desktopOnly: true },
-  { to: "notifications", label: "Notificaciones", desktopOnly: false },
-  { to: "sessions", label: "Sesiones", desktopOnly: false },
-  { to: "danger", label: "Zona de peligro", desktopOnly: false },
+  { to: "account", label: "Mi cuenta", desktopOnly: false, oidcOnly: false },
+  { to: "security", label: "Seguridad", desktopOnly: false, oidcOnly: true },
+  { to: "voice", label: "Voz y audio", desktopOnly: false, oidcOnly: false },
+  { to: "desktop", label: "Escritorio", desktopOnly: true, oidcOnly: false },
+  { to: "notifications", label: "Notificaciones", desktopOnly: false, oidcOnly: false },
+  { to: "sessions", label: "Sesiones", desktopOnly: false, oidcOnly: false },
+  { to: "danger", label: "Zona de peligro", desktopOnly: false, oidcOnly: false },
 ];
 
 /** Configuración de usuario: menú de secciones y la sección activa (subrutas de /settings). */
 export function UserSettingsPage() {
   const desktop = isDesktop();
+  // La sección de seguridad (verificación en dos pasos) solo existe con Keycloak.
+  const oidc = useAuth().mode === "oidc";
   return (
     <main className="settings user-settings">
       <header>
@@ -22,7 +26,7 @@ export function UserSettingsPage() {
       <div className="user-settings-body">
         <nav aria-label="Secciones de configuración" className="user-settings-nav">
           <ul>
-            {SECTIONS.filter((s) => desktop || !s.desktopOnly).map((s) => (
+            {SECTIONS.filter((s) => (desktop || !s.desktopOnly) && (oidc || !s.oidcOnly)).map((s) => (
               <li key={s.to}><NavLink to={s.to}>{s.label}</NavLink></li>
             ))}
           </ul>

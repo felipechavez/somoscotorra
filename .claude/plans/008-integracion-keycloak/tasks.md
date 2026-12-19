@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO), el incremento 1 también (T-12), el incremento 2 está revisado (T-21, aprobado en segunda ronda) y el incremento 3 está implementado (T-22 a T-27 y T-59) a la espera de la revisión T-28 y el incremento 4 está implementado (T-29, T-30, T-31, T-60 y T-64) a la espera de la revisión T-32. El resto está sin implementar.
+Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO), el incremento 1 también (T-12), el incremento 2 está revisado (T-21, aprobado en segunda ronda) y el incremento 3 está implementado (T-22 a T-27 y T-59) a la espera de la revisión T-28, el incremento 4 está implementado (T-29, T-30, T-31, T-60 y T-64) a la espera de la revisión T-32 y el incremento 5 está implementado (T-33 a T-37, T-61 y T-62) a la espera de la revisión T-38. El resto está sin implementar.
 
 **Prueba de concepto:** `poc.md` está escrito y lo ha revisado el `supervisor`. Sus hallazgos ya están en el plan (RF-03, RF-04, RF-05, RF-07, RF-16, RNF-03, T-05, T-06, T-09, T-16, T-39 y las decisiones abiertas A-01 a A-07 de [intent.md](intent.md)).
 - Verificado: P4, la importación de los hashes de Identity v3.
@@ -436,41 +436,41 @@ Notas de la implementación del incremento 4 (pendiente la revisión de T-32):
   - **Discrepancia corregida:** la regla local de correos de `--dry-run` se había supuesto más estricta (ASCII) que la de Keycloak, que acepta comillas, caracteres de U+0080 a U+FFFF (no emojis) y dominios internacionales, y rechaza guiones al principio o final de etiqueta, `_` en el dominio, puntos dobles y partes locales de más de 64 caracteres o correos de más de 254. `KeycloakEmailRules` sigue ese comportamiento medido (una prueba compara 78 casos con Keycloak real; al actualizar Keycloak hay que repetirla).
   - Logs: el cliente de producción de la Admin API no deja correos ni identificadores en los logs de la API (HttpClient ya oculta la query).
 - **Ajustes tras la revisión:** `revoke-all-sessions` y `mfa-reset` revocan los refresh antes de rotar el stamp (más una revocación final); sin mínimo de iteraciones en `IdentityV3Hash` (se mantiene como Identity); si la base de datos falla al vincular, `idp-migrate` sale con 2, muestra los totales y los IDs creados en Keycloak sin vincular (reejecutar los vincula) y solo el tipo de la excepción; un 400 de Keycloak al crear es `correo-rechazado` solo si su `field` es `email`/`username` (real: `field=email`, `error-invalid-email`) y si no `creacion-rechazada` (el cliente solo conserva `field` y `errorMessage` si son identificadores fijos). Keycloak 26.8.2 no valida la credencial importada: un algoritmo desconocido se acepta y un JSON roto da 500 (cuenta como fallo, no como correo).
-- **No verificado:** que `idp-migrate` corra en la imagen de producción con la configuración real (solo se probó el ejecutable de la solución con variables de entorno); el tema propio en las pantallas de `kc_action`; completar el registro de una passkey (necesita autenticador); Keycloak con PostgreSQL y `start --optimized` (las pruebas usan `start-dev` con la base interna).
+- **Guarda de la credencial importada (T-30):** Keycloak 26.8.2 acepta una credencial importada vacía o con un algoritmo inventado y deja al usuario sin poder entrar. `IdentityV3Hash` solo se construye con `TryParse` (constructor privado) e `IdpImportedPassword.IsValid()` exige JSON con valor y sal en base64 de 16 bytes o más, algoritmo `pbkdf2`/`pbkdf2-sha256`/`pbkdf2-sha512` e iteraciones de 1 a `int.MaxValue`; `KeycloakAdminClient` lanza `InvalidOperationException` (sin valores) antes de enviar nada y la migración lo trata como `credencial-invalida` («requiere alternativa»; no crea ni sobrescribe la credencial). Probado con 20 casos degenerados y con que todo lo recibido por el doble es reanalizable.\n- **No verificado:** que `idp-migrate` corra en la imagen de producción con la configuración real (solo se probó el ejecutable de la solución con variables de entorno); el tema propio en las pantallas de `kc_action`; completar el registro de una passkey (necesita autenticador); Keycloak con PostgreSQL y `start --optimized` (las pruebas usan `start-dev` con la base interna).
 
 ## 5. Web y e2e
 
-- [ ] **T-33** Modo en la web y páginas de entrada, registro e invitación.
+- [x] **T-33** Modo en la web y páginas de entrada, registro e invitación.
   - Requisitos: RF-17.
   - Archivos: `src/api/client.ts` (`authApi.options`), `src/auth/AuthContext.tsx` (`mode`), `src/auth/oidc.ts` (nuevo), `src/pages/AuthPages.tsx` (rama `oidc` sobre `AuthLayout`; `invite_required` enlaza a `/register`).
   - Dependencias: T-21, T-53.
   - Hecho cuando: se cumplen los CA de RF-17; en `local` las pruebas existentes de `AuthPages.test.tsx` pasan sin cambios.
-- [ ] **T-34** Configuración de usuario en modo `oidc`.
+- [x] **T-34** Configuración de usuario en modo `oidc`.
   - Requisitos: RF-18.
   - Archivos: `src/account/AccountSection.tsx`, `src/account/DangerZoneSection.tsx`, `src/account/ReauthGate.tsx` (nuevo), `src/api/session.ts` (helper de `rat` junto a `tokenExpiry`), `src/api/client.ts` (`accountApi`).
   - Dependencias: T-28, T-33.
   - Hecho cuando: se cumplen los CA de RF-18 (sin `rat`, «Confirmar identidad» y sin envío; un 403 con `reauth` no cierra la sesión; `?password=` se anuncia y se limpia; ningún dato personal guardado en el navegador).
-- [ ] **T-35** Pruebas de Vitest de la web en modo `oidc`.
+- [x] **T-35** Pruebas de Vitest de la web en modo `oidc`.
   - Requisitos: RF-17, RF-18.
   - Archivos: `src/pages/AuthPages.test.tsx`, `src/auth/oidc.test.ts`, `src/account/ReauthGate.test.tsx` (nuevos o ampliados), `src/pages/UserSettingsPage.test.tsx`.
   - Dependencias: T-33, T-34.
   - Hecho cuando: cubren los dos modos, incluido que `/login` en `oidc` muestra «Entrar» y no navega sola (decisión 10 del usuario); `npm run build`, `npm run lint` y `npm test` están en verde.
-- [ ] **T-61** Sección «Seguridad» en la configuración de usuario.
+- [x] **T-61** Sección «Seguridad» en la configuración de usuario.
   - Requisitos: RF-26, RF-28, RF-18.
   - Archivos: `src/account/SecuritySection.tsx` (nuevo, con sus pruebas), `src/App.tsx` (`/settings/security`), `src/pages/UserSettingsPage.tsx` (menú), `src/api/client.ts` (`mfa`, `deleteMfa`), `src/auth/oidc.ts` (acciones y texto de `mfa_required`).
   - Dependencias: T-34, T-59.
   - Hecho cuando: se cumplen los CA web de RF-26 (métodos listados, botones a `start?action=…`, quitar con `ReauthGate`, sin la sección en `local` ni en `dual`) y, en el escritorio, la passkey se ofrece según el resultado de T-55.
-- [ ] **T-62** e2e de MFA.
+- [x] **T-62** e2e de MFA.
   - Requisitos: RF-23 a RF-27, RNF-07.
   - Archivos: `e2e/support.ts` (generador TOTP RFC 6238 con `node:crypto`, autenticador virtual de Chromium por CDP), `e2e/mfa.spec.ts` (nuevo), `e2e/global-setup.ts` (usuario base con TOTP, porque la MFA es obligatoria).
   - Dependencias: T-36, T-57, T-61, T-60.
   - Hecho cuando: cubren el alta de TOTP en la primera entrada, la entrada con TOTP, un código erróneo, un código de recuperación, el alta y uso de una passkey, quitar un factor con reautenticación y `mfa-reset`; sin dependencias npm nuevas; `npm run test:e2e` en verde.
-- [ ] **T-36** Helpers de e2e con el tema real.
+- [x] **T-36** Helpers de e2e con el tema real.
   - Requisitos: RNF-07.
   - Archivos: `e2e/support.ts` (`registrarConKeycloak`, `entrarConKeycloak`), `e2e/global-setup.ts`.
   - Dependencias: T-09, T-33.
   - Hecho cuando: el usuario base y los usuarios de cada prueba se crean a través del tema en modo `oidc` y las e2e que no tocan la autenticación pasan sin cambios.
-- [ ] **T-37** e2e de sesión, perfil y Keycloak.
+- [x] **T-37** e2e de sesión, perfil y Keycloak.
   - Requisitos: RF-08 a RF-14, RF-17, RF-18, RNF-06.
   - Archivos: `e2e/sesion.spec.ts`, `e2e/perfil.spec.ts`, `e2e/keycloak.spec.ts` (nuevo), `README.md` (cómo ejecutar las e2e con `AUTH_MODE=oidc`).
   - Dependencias: T-36, T-34.
@@ -480,6 +480,17 @@ Notas de la implementación del incremento 4 (pendiente la revisión de T-32):
   - Archivos: ninguno (revisión).
   - Dependencias: T-33 a T-37.
   - Hecho cuando: hay informe del supervisor.
+
+Notas de la implementación del incremento 5 (pendiente la revisión de T-38):
+
+- **Verificado:** `npm run build`, `npm run lint` y `npm test` en verde (54 archivos, 502 pruebas; antes 426). E2E contra un stack aislado (proyecto compose propio, puertos y secretos propios, Vite en otro puerto con `E2E_PORT` y `VITE_API_TARGET`): `local` 84 pasadas y 16 saltadas (las de Keycloak), `dual` 29 pasadas y 16 saltadas (`acceso`, `sesion`, `perfil`, `flujos`, `invitaciones`, `capturas`, `keycloak` y `mfa`), `oidc` 95 pasadas, 4 saltadas (las del formulario de contraseña de la app) y 1 fallida: `voz.spec.ts:233`, la intermitente ya conocida (pasa aislada; en 4 repeticiones aisladas falló 1). Con `E2E_IDP_ADMIN_COMMAND` definido la de `mfa-reset` corre.
+- **Modo en la web (T-33):** `AuthProvider` pide `GET /api/auth/options` al cargar, reintenta una vez y expone `mode` (`local`, `dual`, `oidc`, `loading` o `error`) y `retryMode`. Las páginas de acceso esperan al modo (con error, pantalla con «Reintentar»); un modo desconocido es un error. Sin `mode` (las pruebas que no lo simulan) siguen el flujo de contraseña. `/login` en `oidc` muestra «Entrar» y nunca navega sola. `invite_required` enlaza a `/register`; `/register` en `oidc` pide solo el código de invitación; `/invite/:code` ofrece «Crear cuenta» y «Ya tengo cuenta». Los `?error=` tienen su texto (incluido `mfa_required`, que la API emite) y uno genérico.
+- **Reautenticación (T-34):** `ReauthGate.tsx` (componente) y `recentAuth.ts` (`useRecentAuth`, `isReauthRequired`) leen `rat` del access token (`tokenReauthenticatedAt` en `session.ts`; ventana de 5 min menos 10 s, que caduca sola con un temporizador). Sin `rat` se muestra «Confirmar identidad» en lugar del botón que envía (correo, borrado y quitar un factor); un 403 con `reauth: true` solo vuelve a pedirla, sin cerrar la sesión. `?password=` y `?mfa=` se anuncian y se quitan de la URL (`useReturnedResult`). No se guarda nada en el navegador: al volver de Keycloak se escribe de nuevo.
+- **Seguridad (T-61):** `/settings/security` y su entrada de menú solo existen en `oidc` (en los demás, redirige a Mi cuenta). Lista los métodos (sin secretos), añade TOTP, passkey y regenera códigos con `start?action=…`, y quita con confirmación y reautenticación; tras quitar renueva el token (la API rota el stamp). En el escritorio no se ofrece la passkey y se explica que se añada desde el navegador (T-55 sin hacer, es el valor por defecto de RF-28). No deja pulsar «Quitar» sobre el único segundo factor (la API sigue mandando con su 409).
+- **Añadir un factor no es reautenticación:** el callback de `mfa_action` no marca `ReauthenticatedAt` (T-59), así que tras añadir una passkey hay que pulsar «Confirmar identidad» para poder quitar un método. Es lo que dice la API.
+- **e2e (T-36, T-37, T-62):** `e2e/keycloak.ts` (nuevo) tiene el generador TOTP de RFC 6238 con `node:crypto`, el alta y la entrada por el tema, los códigos de recuperación, la reautenticación y el autenticador virtual de Chromium por CDP. `support.ts` detecta el modo (`run.json`), crea los usuarios de cada prueba por Keycloak en `oidc` (en un contexto auxiliar si la prueba no tiene navegador) y triplica el tope de cada prueba. `global-setup.ts` registra o entra con el usuario base por el tema y recuerda los pasos TOTP gastados entre ejecuciones. `keycloak.spec.ts` (9) y `mfa.spec.ts` (7) son nuevas; `sesion`, `perfil` y `flujos` tienen ramas para `oidc`. Documentado en `docs/referencia.md` (E2E con Keycloak).
+- **TOTP en las pruebas:** Keycloak rechaza un código ya usado y admite el paso anterior y el siguiente, así que cada cuenta recuerda los pasos gastados y elige uno libre. `max_age=0` se compara en segundos: una prueba que reautentica en el mismo segundo de la entrada no vería la pantalla (`dejarPasarUnSegundo`); una persona no actúa tan rápido.
+- **Pendiente de otros pasos:** probar el escritorio Tauri (la entrada y las passkeys salen de la ventana o no), una passkey real (solo el autenticador virtual), un lector de pantalla y la CI (los jobs de GitHub no se han ejecutado). Sin cambios en `api/` ni en dependencias.
 
 ## 6. Producción y documentación
 

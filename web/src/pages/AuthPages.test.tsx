@@ -9,9 +9,14 @@ const register = vi.fn<(email: string, displayName: string, password: string, in
 
 const login = vi.fn<(email: string, password: string) => Promise<void>>();
 const accept = vi.fn<(code: string) => Promise<never>>();
+const goTo = vi.fn<(url: string) => void>();
+const retryMode = vi.fn();
 let status = "anonymous";
+// Sin `mode` (undefined) las páginas siguen el flujo de contraseña de siempre: así se prueban los modos local y dual.
+let mode: string | undefined;
 
-vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ status, register, login }) }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ status, register, login, mode, retryMode }) }));
+vi.mock("../auth/oidc", async (importOriginal) => ({ ...(await importOriginal<typeof import("../auth/oidc")>()), goTo: (url: string) => goTo(url) }));
 vi.mock("../api/client", () => ({ invitesApi: { accept: (code: string) => accept(code) } }));
 
 const VALIDA = "Clave-Ficticia-1";
@@ -35,7 +40,10 @@ beforeEach(() => {
   register.mockResolvedValue(undefined);
   login.mockReset();
   accept.mockReset();
+  goTo.mockReset();
+  retryMode.mockReset();
   status = "anonymous";
+  mode = undefined;
 });
 afterEach(cleanup);
 
@@ -164,5 +172,141 @@ describe("marco de las pantallas de acceso", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("vetado");
     expect(title()).toBe("Te han invitado a Cotorra.");
     expectNoUnbackedContent();
+  });
+});
+
+describe("modo oidc", () => {
+  const renderAt = (path: string, element = <LoginPage />, state?: unknown) =>
+    render(<MemoryRouter initialEntries={[{ pathname: path.split("?")[0]!, search: path.includes("?") ? `?${path.split("?")[1]}` : "", state }]}>{element}</MemoryRouter>);
+
+  beforeEach(() => {
+    mode = "oidc";
+  });
+
+  it("el login no tiene campos de contraseña y «Entrar» navega al inicio del flujo con el destino codificado", () => {
+    renderAt("/login", <LoginPage />, { from: "/servers/abc?x=1" });
+    expect(title()).toBe("Vuelve a la conversación.");
+    expectNoUnbackedContent();
+    expect(screen.queryByLabelText("Contraseña")).toBeNull();
+    expect(screen.queryByLabelText("Correo electrónico")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mostrar contraseña" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("/api/auth/oidc/start?returnTo=%2Fservers%2Fabc%3Fx%3D1");
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("sin interacción no navega sola a Keycloak", () => {
+    vi.useFakeTimers();
+    try {
+      renderAt("/login");
+      vi.advanceTimersByTime(10_000);
+      expect(goTo).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Entrar" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("?error=invite_required muestra el aviso con role=alert y enlaza a /register", () => {
+    renderAt("/login?error=invite_required");
+    expect(screen.getByRole("alert").textContent).toMatch(/necesitas una invitación/);
+    expect(screen.getByRole("link", { name: "Introducir mi código de invitación" }).getAttribute("href")).toBe("/register");
+  });
+
+  it.each([
+    ["invite_required", /invitación/], ["account_conflict", /Ya existe una cuenta/], ["account_unavailable", /no está disponible/],
+    ["oidc", /No se ha podido completar/], ["session", /sesión ha caducado/], ["mfa_required", /segundo factor/], ["inventado", /No se ha podido iniciar sesión/],
+  ])("el error %s tiene su texto", (code, texto) => {
+    renderAt(`/login?error=${code}`);
+    expect(screen.getByRole("alert").textContent).toMatch(texto);
+  });
+
+  it("sin ?error= no hay alerta", () => {
+    renderAt("/login");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("con sesión abierta no muestra el botón: vuelve al destino", () => {
+    status = "authenticated";
+    renderAt("/login", <Routes><Route path="/login" element={<LoginPage />} /><Route path="/" element={<p>Inicio</p>} /></Routes>);
+    expect(screen.getByText("Inicio")).toBeTruthy();
+  });
+
+  it("mientras no se conoce el modo muestra «Cargando…» y no el formulario de contraseña", () => {
+    mode = "loading";
+    renderAt("/login");
+    expect(screen.getByRole("status").textContent).toBe("Cargando…");
+    expect(screen.queryByLabelText("Contraseña")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Entrar" })).toBeNull();
+  });
+
+  it("si el modo no se pudo pedir ofrece reintentar", () => {
+    mode = "error";
+    renderAt("/login");
+    expect(screen.getByRole("alert").textContent).toMatch(/No se pudo conectar/);
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(retryMode).toHaveBeenCalledTimes(1);
+    expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it("el registro pide solo la invitación y «Crear cuenta» inicia el flujo de registro con ella", () => {
+    renderAt("/register", <RegisterPage />);
+    expect(title()).toBe("Únete a la conversación.");
+    expect(screen.queryByLabelText("Contraseña")).toBeNull();
+    expect(screen.queryByLabelText("Repite la contraseña")).toBeNull();
+    type("Código de invitación (opcional)", "  codigo-ficticio  ");
+    fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("/api/auth/oidc/start?returnTo=%2F&intent=register&invite=codigo-ficticio");
+  });
+
+  it("el registro sin código también inicia el flujo (el primer usuario no necesita invitación)", () => {
+    renderAt("/register", <RegisterPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("/api/auth/oidc/start?returnTo=%2F&intent=register");
+  });
+
+  it("?error=invite_invalid en /register se muestra como alerta", () => {
+    renderAt("/register?error=invite_invalid", <RegisterPage />);
+    expect(screen.getByRole("alert").textContent).toMatch(/no es válida/);
+  });
+
+  it("la invitación sin sesión ofrece «Crear cuenta» y «Ya tengo cuenta», que vuelven a la invitación", () => {
+    render(
+      <MemoryRouter initialEntries={["/invite/codigo%20raro"]}>
+        <Routes><Route path="/invite/:code" element={<InvitePage />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(title()).toBe("Te han invitado a Cotorra.");
+    expectNoUnbackedContent();
+    fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    expect(goTo).toHaveBeenLastCalledWith("/api/auth/oidc/start?returnTo=%2Finvite%2Fcodigo%2520raro&intent=register&invite=codigo+raro");
+    fireEvent.click(screen.getByRole("button", { name: "Ya tengo cuenta" }));
+    expect(goTo).toHaveBeenLastCalledWith("/api/auth/oidc/start?returnTo=%2Finvite%2Fcodigo%2520raro&intent=login");
+  });
+
+  it("la invitación con sesión sigue aceptándose como siempre", async () => {
+    status = "authenticated";
+    accept.mockRejectedValue(new ApiError(403, "Error", "x"));
+    renderInvite();
+    expect((await screen.findByRole("alert")).textContent).toContain("vetado");
+    expect(goTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("modos local y dual", () => {
+  it.each(["local", "dual"])("con el modo %s el login sigue pidiendo correo y contraseña", (valor) => {
+    mode = valor;
+    render(<MemoryRouter><LoginPage /></MemoryRouter>);
+    expect(field()).toBeTruthy();
+    expect(screen.getByLabelText("Correo electrónico")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+    expect(goTo).not.toHaveBeenCalled();
+    expect(login).toHaveBeenCalledTimes(1);
+  });
+
+  it("el registro sigue pidiendo contraseña y repetición", () => {
+    mode = "local";
+    renderPage();
+    expect(screen.getByLabelText("Repite la contraseña")).toBeTruthy();
   });
 });
