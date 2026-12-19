@@ -29,6 +29,7 @@ public class SomosCotorraDbContext(DbContextOptions<SomosCotorraDbContext> optio
     public DbSet<ServerBan> ServerBans => Set<ServerBan>();
     public DbSet<VoiceMute> VoiceMutes => Set<VoiceMute>();
     public DbSet<ModerationAction> ModerationActions => Set<ModerationAction>();
+    public DbSet<IdpUserDeletion> IdpUserDeletions => Set<IdpUserDeletion>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -163,6 +164,14 @@ public class SomosCotorraDbContext(DbContextOptions<SomosCotorraDbContext> optio
             e.HasIndex(t => t.TokenHash).IsUnique();
             e.HasIndex(t => t.FamilyId);
             e.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(t => t.IdpSessionId).HasMaxLength(64);
+        });
+
+        builder.Entity<IdpUserDeletion>(e =>
+        {
+            // Sin claves foráneas: la fila debe sobrevivir al borrado del usuario local.
+            e.Property(d => d.KeycloakUserId).HasMaxLength(64).IsRequired();
+            e.HasIndex(d => d.NextAttemptAt);
         });
     }
 }

@@ -2,16 +2,21 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Livekit.Server.Sdk.Dotnet;
 using Microsoft.IdentityModel.Tokens;
 using SomosCotorra.Api.Account;
 using SomosCotorra.Api.Attachments;
 using SomosCotorra.Api.Auth;
+using SomosCotorra.Api.Auth.Idp;
+using SomosCotorra.Api.Auth.Oidc;
 using SomosCotorra.Api.Channels;
 using SomosCotorra.Api.Common;
 using SomosCotorra.Api.Data;
@@ -37,7 +42,17 @@ builder.Services.PostConfigure<LoggerFilterOptions>(RequestLogPrivacy.Apply);
 services.AddOptions<JwtOptions>().Bind(config.GetSection(JwtOptions.Section))
     .Validate(o => Encoding.UTF8.GetByteCount(o.SigningKey) >= 32, "Jwt:SigningKey es obligatoria y debe tener al menos 32 bytes.")
     .ValidateOnStart();
-services.AddOptions<AuthOptions>().Bind(config.GetSection(AuthOptions.Section));
+services.AddOptions<AuthOptions>().Bind(config.GetSection(AuthOptions.Section))
+    .Validate(o => Enum.IsDefined(o.Mode), "Auth:Mode no es válido: los valores admitidos son local, dual y oidc.")
+    .Validate(o => o.ReauthMinutes > 0, "Auth:ReauthMinutes debe ser positivo.")
+    .ValidateOnStart();
+// Modo de autenticación (plan 008). El modo se lee al arrancar; un valor desconocido impide arrancar. En «local» (por
+// defecto) no se registra el esquema OIDC ni se valida la configuración de Oidc e IdpAdmin. Todo se decide al resolver
+// las opciones y no aquí, para que valga también la configuración que añaden las pruebas.
+services.AddOptions<OidcOptions>().Bind(config.GetSection(OidcOptions.Section)).ValidateOnStart();
+services.AddOptions<IdpAdminOptions>().Bind(config.GetSection(IdpAdminOptions.Section)).ValidateOnStart();
+services.AddSingleton<IValidateOptions<OidcOptions>, OidcOptionsValidator>();
+services.AddSingleton<IValidateOptions<IdpAdminOptions>, IdpAdminOptionsValidator>();
 services.AddOptions<RateLimitingOptions>().Bind(config.GetSection(RateLimitingOptions.Section));
 // Detrás de un proxy inverso (producción) la IP del cliente llega en X-Forwarded-For. Solo se aplica si se activa,
 // y solo desde los proxies/redes indicados: confiar en cualquiera permitiría falsear la IP y esquivar el límite.
@@ -158,6 +173,16 @@ services.AddIdentityCore<User>(o =>
 }).AddEntityFrameworkStores<SomosCotorraDbContext>();
 services.AddScoped<TokenService>();
 
+// Admin API de Keycloak (cierre de sesiones; más usos en los incrementos siguientes). Nunca se llama en modo local.
+services.AddHttpClient(KeycloakAdminClient.HttpClientName).ConfigureHttpClient((sp, client) =>
+    client.Timeout = TimeSpan.FromSeconds(Math.Max(1, sp.GetRequiredService<IOptions<IdpAdminOptions>>().Value.RequestTimeoutSeconds)));
+services.AddSingleton<IIdpAdminClient, KeycloakAdminClient>();
+// Bajas pendientes (outbox) y reconciliación con Keycloak. Los bucles solo trabajan en dual y oidc.
+services.AddSingleton<IdpDeletionService>();
+services.AddHostedService(sp => sp.GetRequiredService<IdpDeletionService>());
+services.AddSingleton<IdpReconciliationService>();
+services.AddHostedService(sp => sp.GetRequiredService<IdpReconciliationService>());
+
 services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
 services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<IOptions<JwtOptions>>((bearer, jwtOptions) =>
@@ -188,6 +213,102 @@ services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             },
             // Tras validar firma y vigencia: el token debe corresponder al SecurityStamp actual y a una cuenta no borrada.
             OnTokenValidated = SessionValidator.ValidateAsync,
+        };
+    });
+
+// Esquema OIDC (plan 008). Solo se registra si el modo no es «local». El manejador atiende el callback y desafía desde
+// /api/auth/oidc/start: no es el esquema por defecto y nunca inicia una sesión de cookie (OidcCallback termina con
+// HandleResponse). Los tokens de Keycloak no se guardan. Es lo mismo que hace AddOpenIdConnect, pero la decisión se toma al
+// resolver las opciones de autenticación (con la configuración final) y no al registrar los servicios.
+services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<OpenIdConnectOptions>, OpenIdConnectPostConfigureOptions>());
+services.AddTransient<OpenIdConnectHandler>();
+services.AddOptions<AuthenticationOptions>().Configure<IOptions<AuthOptions>>((auth, authOptions) =>
+{
+    if (authOptions.Value.Mode != AuthMode.Local) auth.AddScheme<OpenIdConnectHandler>(OidcEndpoints.Scheme, OidcEndpoints.Scheme);
+});
+services.AddOptions<OpenIdConnectOptions>(OidcEndpoints.Scheme)
+    .Configure<IOptions<OidcOptions>, IOptions<AuthOptions>, ILoggerFactory>((o, oidcOptions, authOptions, loggers) =>
+    {
+        var oidc = oidcOptions.Value;
+        var logger = loggers.CreateLogger("SomosCotorra.Api.Auth.Oidc");
+        o.Authority = oidc.Authority;
+        o.MetadataAddress = oidc.MetadataAddress;
+        // Solo el canal interno (http dentro de la red de Docker) puede ser http: el emisor público lo fija ValidIssuer.
+        o.RequireHttpsMetadata = oidc.MetadataAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        o.ClientId = oidc.ClientId;
+        o.ClientSecret = oidc.ClientSecret;
+        o.ResponseType = "code";
+        o.ResponseMode = "query";
+        o.UsePkce = true;
+        o.CallbackPath = OidcEndpoints.CallbackPath;
+        o.SaveTokens = false;
+        o.GetClaimsFromUserInfoEndpoint = false;
+        o.MapInboundClaims = false;
+        // Por defecto el manejador borra del principal claims como acr, aud o iss; OidcCallback necesita acr, sid y auth_time.
+        o.ClaimActions.Clear();
+        o.Scope.Clear();
+        o.Scope.Add("openid");
+        o.Scope.Add("email");
+        o.Scope.Add("profile");
+        // El manejador exige un esquema de inicio de sesión aunque no lo usa (el callback termina con HandleResponse).
+        o.SignInScheme = JwtBearerDefaults.AuthenticationScheme;
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = oidc.Authority,
+            ValidateAudience = true,
+            ValidAudience = oidc.ClientId,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+            NameClaimType = "sub",
+        };
+        // Cookies de correlación y de nonce: Lax (el regreso desde Keycloak es una navegación entre sitios) y solo bajo /api/auth/oidc.
+        foreach (var cookie in new[] { o.CorrelationCookie, o.NonceCookie })
+        {
+            cookie.SameSite = SameSiteMode.Lax;
+            cookie.HttpOnly = true;
+            cookie.Path = "/api/auth/oidc";
+            cookie.SecurePolicy = authOptions.Value.CookieSecure ? CookieSecurePolicy.Always : CookieSecurePolicy.None;
+        }
+        o.Events = new OpenIdConnectEvents
+        {
+            OnRedirectToIdentityProvider = context =>
+            {
+                var items = context.Properties.Items;
+                items.TryGetValue(OidcEndpoints.PurposeKey, out var purpose);
+                var message = context.ProtocolMessage;
+                // redirect_uri fijo de la configuración: el gateway no reenvía el Host y la API no lo deduce.
+                message.RedirectUri = oidc.RedirectUri;
+                message.UiLocales = "es";
+                // Siempre se pide el nivel 2 (contraseña y segundo factor) para que Keycloak no conceda uno inferior (RF-25).
+                message.AcrValues = OidcCallback.RequiredAcrLevel.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (items.TryGetValue(OidcEndpoints.IntentKey, out var intent) && intent == "register") message.Prompt = "create";
+                if (purpose is OidcEndpoints.PurposeReauth or OidcEndpoints.PurposeCredentialChange or OidcEndpoints.PurposeMfaAction)
+                    message.MaxAge = "0";
+                // El cambio de contraseña y la gestión del segundo factor son acciones obligatorias de Keycloak (kc_action).
+                if (purpose is OidcEndpoints.PurposeCredentialChange or OidcEndpoints.PurposeMfaAction
+                    && items.TryGetValue(OidcEndpoints.ActionKey, out var action)
+                    && OidcEndpoints.KeycloakAction(action) is { } keycloakAction)
+                    message.SetParameter("kc_action", keycloakAction);
+                return Task.CompletedTask;
+            },
+            OnTicketReceived = OidcCallback.HandleAsync,
+            OnRemoteFailure = context =>
+            {
+                // Solo el tipo del fallo: el mensaje puede incluir el código, el estado o fragmentos de tokens.
+                logger.LogInformation("Fallo del flujo OIDC ({Kind}).", context.Failure?.GetType().Name ?? "desconocido");
+                context.Response.Redirect("/login?error=oidc");
+                context.HandleResponse();
+                return Task.CompletedTask;
+            },
+            OnAccessDenied = context =>
+            {
+                logger.LogInformation("Keycloak denegó el acceso.");
+                context.Response.Redirect("/login?error=oidc");
+                context.HandleResponse();
+                return Task.CompletedTask;
+            },
         };
     });
 services.AddAuthorization();
@@ -289,7 +410,9 @@ app.MapGet("/health", async (SomosCotorraDbContext db, CancellationToken ct) =>
     .AllowAnonymous();
 
 AuthEndpoints.Map(app);
+OidcEndpoints.Map(app);
 AccountEndpoints.Map(app);
+MfaEndpoints.Map(app);
 AvatarEndpoints.Map(app);
 ServerEndpoints.Map(app);
 ChannelEndpoints.Map(app);

@@ -26,9 +26,12 @@ public class EndpointMapTests(ApiFactory factory)
     private const string Auth = "authorize";
     private const string Anon = "anonymous";
 
-    // Las 49 filas de RF-05 (en su orden) más /health, el webhook de LiveKit y el hub con su negotiate.
+    // Las 49 filas de RF-05 (en su orden), las 3 de OIDC del plan 008, /health, el webhook de LiveKit y el hub con su negotiate.
     private static readonly string[] Expected =
     [
+        Row("GET", "/api/auth/options", Anon, "auth"),
+        Row("GET", "/api/auth/oidc/start", Anon, "auth"),
+        Row("GET", "/api/auth/oidc/callback", Anon, "auth"),
         Row("POST", "/api/auth/register", Anon, "auth"),
         Row("POST", "/api/auth/login", Anon, "auth"),
         Row("POST", "/api/auth/refresh", Anon, "auth"),
@@ -36,6 +39,8 @@ public class EndpointMapTests(ApiFactory factory)
         Row("GET", "/api/me", Auth, "-"),
         Row("PATCH", "/api/me/", Auth, "account"),
         Row("PUT", "/api/me/email", Auth, "account"),
+        Row("GET", "/api/me/mfa", Auth, "account"),
+        Row("DELETE", "/api/me/mfa/{credentialId}", Auth, "account"),
         Row("POST", "/api/auth/password", Auth, "account"),
         Row("POST", "/api/auth/logout-all", Auth, "account"),
         Row("POST", "/api/auth/delete-account", Auth, "account"),
@@ -104,8 +109,8 @@ public class EndpointMapTests(ApiFactory factory)
     [Test]
     public async Task El_inventario_de_endpoints_es_el_esperado()
     {
-        // 49 filas de RF-05 + health + webhook + hub + negotiate, sin repetidos.
-        await Assert.That(Expected.Length).IsEqualTo(53);
+        // 49 filas de RF-05 + health + webhook + hub + negotiate + 3 de OIDC (options, start y callback) + 2 de MFA (listar y quitar), sin repetidos.
+        await Assert.That(Expected.Length).IsEqualTo(58);
         await Assert.That(Expected.Distinct().Count()).IsEqualTo(Expected.Length);
         await Assert.That(Actual().Order(StringComparer.Ordinal).ToList()).IsEquivalentTo(Expected.Order(StringComparer.Ordinal).ToList(), CollectionOrdering.Matching);
     }

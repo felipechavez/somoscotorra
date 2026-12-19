@@ -3,6 +3,7 @@ using System.Net.Mail;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using SomosCotorra.Api.Auth.Idp;
 using SomosCotorra.Api.Common;
 using SomosCotorra.Api.Data;
 using SomosCotorra.Api.Realtime;
@@ -22,7 +23,7 @@ public static class AuthEndpoints
     public const string CookiePath = "/api/auth";
 
     // Clave del advisory lock que serializa los registros (arranque de la comunidad).
-    private const long RegistrationLockKey = 7_001_001;
+    internal const long RegistrationLockKey = 7_001_001;
 
     // Hash ficticio para igualar el coste de login con un correo inexistente.
     private static readonly string DummyHash = new PasswordHasher<User>().HashPassword(new User(), Guid.NewGuid().ToString("N"));
@@ -30,13 +31,18 @@ public static class AuthEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         var auth = app.MapGroup("/api/auth").AllowAnonymous().RequireRateLimiting("auth");
-        auth.MapPost("/register", Register);
-        auth.MapPost("/login", Login);
+        auth.MapGet("/options", Options);
+        // Contraseña propia: en modo oidc no existen (la contraseña vive en Keycloak).
+        auth.MapPost("/register", Register).RequireAuthMode(AuthMode.Local, AuthMode.Dual);
+        auth.MapPost("/login", Login).RequireAuthMode(AuthMode.Local, AuthMode.Dual);
         auth.MapPost("/refresh", Refresh);
         auth.MapPost("/logout", Logout);
 
         app.MapGet("/api/me", Me).RequireAuthorization();
     }
+
+    private static IResult Options(IOptions<AuthOptions> options) =>
+        Results.Ok(new { mode = options.Value.Mode.ToString().ToLowerInvariant() });
 
     private static IResult InvalidCredentials() =>
         ApiResults.Unauthorized("Credenciales no válidas", "Correo o contraseña incorrectos.");
@@ -113,7 +119,8 @@ public static class AuthEndpoints
         }
 
         // Bloqueado y contraseña errónea dan la misma respuesta: no se revela el estado de la cuenta.
-        if (await users.IsLockedOutAsync(user)) return InvalidCredentials();
+        // Una cuenta deshabilitada en Keycloak (RF-15) tampoco entra con la contraseña local: misma respuesta, sin revelar el estado.
+        if (await users.IsLockedOutAsync(user) || user.IdpDisabledAt is not null) return InvalidCredentials();
         if (!await users.CheckPasswordAsync(user, request.Password!))
         {
             await users.AccessFailedAsync(user);
@@ -137,15 +144,29 @@ public static class AuthEndpoints
         }
 
         SetRefreshCookie(http, rotation.Refresh, authOptions.Value);
-        return Results.Ok(BuildResponse(rotation.User, tokens));
+        return Results.Ok(BuildResponse(rotation.User, tokens, rotation.ReauthenticatedAt));
     }
 
     private static async Task<IResult> Logout(
-        TokenService tokens, HttpContext http, IOptions<AuthOptions> authOptions, CancellationToken ct)
+        TokenService tokens, HttpContext http, IOptions<AuthOptions> authOptions, IIdpAdminClient idp,
+        ILogger<TokenService> logger, CancellationToken ct)
     {
         var presented = http.Request.Cookies[CookieName];
-        if (!string.IsNullOrEmpty(presented)) await tokens.RevokeByTokenAsync(presented, ct);
+        var revoked = string.IsNullOrEmpty(presented) ? null : await tokens.RevokeByTokenAsync(presented, ct);
         DeleteRefreshCookie(http, authOptions.Value);
+
+        // RF-10: además se cierra la sesión de Keycloak. Mejor esfuerzo: un fallo no impide el cierre local.
+        if (revoked?.IdpSessionId is { } sid && authOptions.Value.Mode != AuthMode.Local)
+        {
+            try
+            {
+                await idp.LogoutSessionAsync(sid, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning("No se pudo cerrar la sesión de Keycloak del usuario {UserId} ({Kind}).", revoked.UserId, ex.GetType().Name);
+            }
+        }
         return Results.NoContent();
     }
 
@@ -158,16 +179,16 @@ public static class AuthEndpoints
     }
 
     internal static async Task<AuthResponse> StartSessionAsync(
-        User user, TokenService tokens, HttpContext http, AuthOptions options, CancellationToken ct)
+        User user, TokenService tokens, HttpContext http, AuthOptions options, CancellationToken ct, string? idpSessionId = null)
     {
-        var refresh = await tokens.IssueRefreshTokenAsync(user.Id, Guid.NewGuid(), ct);
+        var refresh = await tokens.IssueRefreshTokenAsync(user.Id, Guid.NewGuid(), ct, idpSessionId);
         SetRefreshCookie(http, refresh, options);
         return BuildResponse(user, tokens);
     }
 
-    internal static AuthResponse BuildResponse(User user, TokenService tokens)
+    internal static AuthResponse BuildResponse(User user, TokenService tokens, DateTimeOffset? reauthenticatedAt = null)
     {
-        var (token, expiresIn) = tokens.CreateAccessToken(user);
+        var (token, expiresIn) = tokens.CreateAccessToken(user, reauthenticatedAt);
         return new AuthResponse(token, expiresIn, ToResponse(user));
     }
 
