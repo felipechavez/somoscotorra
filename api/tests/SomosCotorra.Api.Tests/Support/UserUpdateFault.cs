@@ -20,3 +20,17 @@ public sealed class UserUpdateFault : SaveChangesInterceptor
         return ValueTask.FromResult(result);
     }
 }
+
+/// <summary>Hace fallar con un error de base de datos el guardado de cualquier vínculo con un proveedor externo mientras está armado.</summary>
+public sealed class LinkFault : SaveChangesInterceptor
+{
+    public volatile bool Armed;
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        if (Armed && eventData.Context!.ChangeTracker.Entries<Microsoft.AspNetCore.Identity.IdentityUserLogin<Guid>>().Any(e => e.State == EntityState.Added))
+            throw new DbUpdateException("fallo simulado");
+        return ValueTask.FromResult(result);
+    }
+}

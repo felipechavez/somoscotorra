@@ -19,6 +19,9 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
     /// <summary>Fallo solo de una operación (por su nombre, p. ej. «DeleteUser»).</summary>
     public ConcurrentDictionary<string, Exception> FailOps { get; } = new();
 
+    /// <summary>Fallos pendientes de una operación: cada llamada consume uno y falla con la excepción indicada (fallos sueltos).</summary>
+    public ConcurrentDictionary<string, (int Remaining, Exception Failure)> FailOpOnce { get; } = new();
+
     /// <summary>Usuarios de Keycloak que devuelve <see cref="ListUsersAsync"/>, por id.</summary>
     public ConcurrentDictionary<string, IdpUser> Users { get; } = new();
 
@@ -30,6 +33,18 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
 
     /// <summary>Usuarios que existen pero que <see cref="ListUsersAsync"/> no devuelve (paginación inestable).</summary>
     public ConcurrentDictionary<string, byte> HiddenFromList { get; } = new();
+
+    /// <summary>Usuarios que el doble tiene por <c>cotorra_user_id</c> (lo que devuelve <see cref="FindByAttributeAsync"/>); id local → id de Keycloak.</summary>
+    public ConcurrentDictionary<string, string> ByLocalId { get; } = new();
+
+    /// <summary>Usuarios que el doble tiene por correo (en minúsculas, como Keycloak) → id de Keycloak. Lo usa <see cref="FindByEmailAsync"/>.</summary>
+    public ConcurrentDictionary<string, string> ByEmail { get; } = new();
+
+    /// <summary>Correos que <see cref="CreateMigratedUserAsync"/> rechaza con un 400, como haría Keycloak.</summary>
+    public ConcurrentDictionary<string, byte> RejectedEmails { get; } = new();
+
+    /// <summary>Contraseñas importadas (migración y sincronización) por usuario de Keycloak.</summary>
+    public ConcurrentDictionary<string, IdpImportedPassword> ImportedPasswords { get; } = new();
 
     /// <summary>Retraso de <see cref="DeleteUserAsync"/> para provocar solapes.</summary>
     public volatile int DeleteDelayMs;
@@ -44,10 +59,15 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
         _calls.Clear();
         FailWith = null;
         FailOps.Clear();
+        FailOpOnce.Clear();
         Users.Clear();
         Sessions.Clear();
         Credentials.Clear();
         HiddenFromList.Clear();
+        ByLocalId.Clear();
+        ByEmail.Clear();
+        RejectedEmails.Clear();
+        ImportedPasswords.Clear();
         DeleteDelayMs = 0;
     }
 
@@ -55,6 +75,11 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
     {
         _calls.Enqueue(new Call(op, id, detail));
         if (FailWith is { } failure) return Task.FromException(failure);
+        if (FailOpOnce.TryGetValue(op, out var once) && once.Remaining > 0)
+        {
+            FailOpOnce[op] = (once.Remaining - 1, once.Failure);
+            return Task.FromException(once.Failure);
+        }
         return FailOps.TryGetValue(op, out var opFailure) ? Task.FromException(opFailure) : Task.CompletedTask;
     }
 
@@ -64,10 +89,40 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
         return Guid.NewGuid().ToString();
     }
 
+    public async Task<string> CreateMigratedUserAsync(
+        string email, string displayName, string localUserId, IdpImportedPassword? password, CancellationToken ct)
+    {
+        await Record("CreateMigratedUser", localUserId);
+        var key = email.ToLowerInvariant();
+        if (RejectedEmails.ContainsKey(key))
+            throw new IdpAdminException("Keycloak respondió 400.", status: 400, field: "email", reason: "error-invalid-email");
+        var id = Guid.NewGuid().ToString();
+        if (!ByEmail.TryAdd(key, id)) throw new IdpAdminException("Keycloak respondió 409.", status: 409);
+        Users[id] = new IdpUser(id, key, displayName, true, DateTimeOffset.UtcNow);
+        ByLocalId[localUserId] = id;
+        var credentials = new List<IdpCredential>();
+        if (password is not null)
+        {
+            ImportedPasswords[id] = password;
+            credentials.Add(new IdpCredential(Guid.NewGuid().ToString(), "password", null, DateTimeOffset.UtcNow));
+        }
+        Credentials[id] = credentials;
+        return id;
+    }
+
+    public async Task SyncMigratedUserAsync(
+        string idpUserId, string email, string displayName, string localUserId, IdpImportedPassword? password, CancellationToken ct)
+    {
+        await Record("SyncMigratedUser", idpUserId, localUserId);
+        if (!Users.TryGetValue(idpUserId, out var user)) throw new IdpAdminException("Keycloak respondió 404.", status: 404);
+        Users[idpUserId] = user with { Email = email.ToLowerInvariant(), DisplayName = displayName };
+        if (password is not null) ImportedPasswords[idpUserId] = password;
+    }
+
     public async Task<IdpUser?> FindByAttributeAsync(string name, string value, CancellationToken ct)
     {
         await Record("FindByAttribute", value);
-        return null;
+        return name == "cotorra_user_id" && ByLocalId.TryGetValue(value, out var id) ? Users.GetValueOrDefault(id) : null;
     }
 
     public async Task<IdpUser?> GetUserAsync(string idpUserId, CancellationToken ct)
@@ -79,7 +134,7 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
     public async Task<IdpUser?> FindByEmailAsync(string email, CancellationToken ct)
     {
         await Record("FindByEmail");
-        return null;
+        return ByEmail.TryGetValue(email.ToLowerInvariant(), out var id) ? Users.GetValueOrDefault(id) : null;
     }
 
     public Task UpdateUserAsync(string idpUserId, string? email, string? displayName, CancellationToken ct) =>

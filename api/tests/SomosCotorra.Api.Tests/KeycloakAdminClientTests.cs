@@ -308,6 +308,148 @@ public class KeycloakAdminClientTests
         await Assert.ThrowsAsync<IdpAdminException>(() => client.SetPasswordCredentialAsync("u", "una-clave", CancellationToken.None));
     }
 
+    [Test]
+    public async Task Cambiar_solo_el_nombre_visible_lee_el_usuario_y_reenvia_correo_nombre_de_usuario_y_todos_los_atributos()
+    {
+        var (client, handler, _) = Create((request, _) => request.Method == HttpMethod.Get
+            ? Json(HttpStatusCode.OK, "{\"id\":\"u1\",\"username\":\"usuario@example.com\",\"email\":\"usuario@example.com\",\"attributes\":{\"displayName\":[\"Lola\"],\"cotorra_user_id\":[\"local-1\"]}}")
+            : new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        await client.UpdateUserAsync("u1", null, "Lola Mento", CancellationToken.None);
+
+        var put = handler.Admin.Single(r => r.Method == HttpMethod.Put);
+        using var body = System.Text.Json.JsonDocument.Parse(put.Body);
+        await Assert.That(body.RootElement.GetProperty("email").GetString()).IsEqualTo("usuario@example.com");
+        await Assert.That(body.RootElement.GetProperty("username").GetString()).IsEqualTo("usuario@example.com");
+        await Assert.That(body.RootElement.GetProperty("attributes").GetProperty("displayName")[0].GetString()).IsEqualTo("Lola Mento");
+        await Assert.That(body.RootElement.GetProperty("attributes").GetProperty("cotorra_user_id")[0].GetString()).IsEqualTo("local-1");
+    }
+
+    [Test]
+    public async Task Cambiar_solo_el_correo_sigue_siendo_un_put_parcial_sin_leer_antes()
+    {
+        var (client, handler, _) = Create();
+
+        await client.UpdateUserAsync("u1", "nuevo@example.com", null, CancellationToken.None);
+
+        await Assert.That(handler.Admin.Count).IsEqualTo(1);
+        await Assert.That(handler.Admin[0].Method).IsEqualTo(HttpMethod.Put);
+        await Assert.That(handler.Admin[0].Body).DoesNotContain("attributes");
+    }
+
+    // ---- Migración (RF-16): usuario con contraseña importada ----
+
+    private static readonly IdpImportedPassword Imported = new(
+        "{\"value\":\"dmFsb3I=\",\"salt\":\"c2Fs\",\"additionalParameters\":{}}",
+        "{\"hashIterations\":100000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}");
+
+    [Test]
+    public async Task Crea_el_usuario_migrado_con_correo_verificado_atributos_y_credencial_importada_como_cadenas_json()
+    {
+        var (client, handler, _) = Create((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Created);
+            response.Headers.Location = new Uri("http://keycloak:8080/idp/admin/realms/cotorra/users/nuevo-1");
+            return response;
+        });
+
+        var id = await client.CreateMigratedUserAsync("usuario@example.com", "Lola", "local-1", Imported, CancellationToken.None);
+
+        await Assert.That(id).IsEqualTo("nuevo-1");
+        using var body = System.Text.Json.JsonDocument.Parse(handler.Admin.Single().Body);
+        var root = body.RootElement;
+        await Assert.That(root.GetProperty("emailVerified").GetBoolean()).IsTrue();
+        await Assert.That(root.GetProperty("enabled").GetBoolean()).IsTrue();
+        await Assert.That(root.GetProperty("username").GetString()).IsEqualTo("usuario@example.com");
+        await Assert.That(root.GetProperty("attributes").GetProperty("cotorra_user_id")[0].GetString()).IsEqualTo("local-1");
+        var credential = root.GetProperty("credentials")[0];
+        await Assert.That(credential.GetProperty("type").GetString()).IsEqualTo("password");
+        await Assert.That(credential.GetProperty("secretData").GetString()).IsEqualTo(Imported.SecretData);
+        await Assert.That(credential.GetProperty("credentialData").GetString()).IsEqualTo(Imported.CredentialData);
+        // Nunca viaja una contraseña en claro.
+        await Assert.That(credential.TryGetProperty("value", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Crea_el_usuario_migrado_sin_contrasena_sin_enviar_credenciales()
+    {
+        var (client, handler, _) = Create((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Created);
+            response.Headers.Location = new Uri("http://keycloak:8080/idp/admin/realms/cotorra/users/nuevo-2");
+            return response;
+        });
+
+        await client.CreateMigratedUserAsync("usuario@example.com", "Lola", "local-1", null, CancellationToken.None);
+
+        await Assert.That(handler.Admin.Single().Body).DoesNotContain("credentials");
+    }
+
+    [Test]
+    public async Task Sincroniza_con_PUT_enviando_correo_nombre_y_atributo_de_enlace_y_la_credencial_si_la_hay()
+    {
+        var (client, handler, _) = Create();
+
+        await client.SyncMigratedUserAsync("u-1", "usuario@example.com", "Lola", "local-1", Imported, CancellationToken.None);
+        await client.SyncMigratedUserAsync("u-1", "usuario@example.com", "Lola", "local-1", null, CancellationToken.None);
+
+        var calls = handler.Admin;
+        await Assert.That(calls[0].Method).IsEqualTo(HttpMethod.Put);
+        await Assert.That(calls[0].Url).EndsWith("/admin/realms/cotorra/users/u-1");
+        await Assert.That(calls[0].Body).Contains("\"cotorra_user_id\":[\"local-1\"]");
+        await Assert.That(calls[0].Body).Contains("\"credentials\"");
+        await Assert.That(calls[1].Body).DoesNotContain("credentials");
+    }
+
+    [Test]
+    [Arguments(400)]
+    [Arguments(409)]
+    public async Task Un_rechazo_al_crear_el_usuario_migrado_lleva_el_codigo_y_no_el_correo_ni_el_hash(int status)
+    {
+        var (client, _, _) = Create((_, _) => Json((HttpStatusCode)status, "{\"errorMessage\":\"usuario@example.com no válido\"}"));
+
+        var ex = (await Assert.ThrowsAsync<IdpAdminException>(
+            () => client.CreateMigratedUserAsync("usuario@example.com", "Lola", "l", Imported, CancellationToken.None)))!;
+
+        await Assert.That(ex.Status).IsEqualTo(status);
+        await Assert.That(ex.Message).DoesNotContain("usuario@example.com");
+        await Assert.That(ex.Message).DoesNotContain("dmFsb3I=");
+    }
+
+    [Test]
+    public async Task Un_400_conserva_solo_el_campo_y_el_codigo_si_son_identificadores_fijos_y_nunca_el_texto()
+    {
+        var (fixedId, _, _) = Create((_, _) => Json(HttpStatusCode.BadRequest,
+            "{\"field\":\"email\",\"errorMessage\":\"error-invalid-email\",\"params\":[\"usuario@example.com\"]}"));
+        var ex = (await Assert.ThrowsAsync<IdpAdminException>(
+            () => fixedId.CreateMigratedUserAsync("usuario@example.com", "Lola", "l", null, CancellationToken.None)))!;
+        await Assert.That(ex.Field).IsEqualTo("email");
+        await Assert.That(ex.Reason).IsEqualTo("error-invalid-email");
+        await Assert.That(ex.Message).DoesNotContain("usuario@example.com");
+
+        var (free, _, _) = Create((_, _) => Json(HttpStatusCode.BadRequest,
+            "{\"field\":\"usuario@example.com\",\"errorMessage\":\"El correo usuario@example.com no es válido\"}"));
+        var other = (await Assert.ThrowsAsync<IdpAdminException>(
+            () => free.CreateMigratedUserAsync("usuario@example.com", "Lola", "l", null, CancellationToken.None)))!;
+        await Assert.That(other.Field).IsNull();
+        await Assert.That(other.Reason).IsNull();
+
+        var (garbage, _, _) = Create((_, _) => Json(HttpStatusCode.BadRequest, "no es json"));
+        var third = (await Assert.ThrowsAsync<IdpAdminException>(
+            () => garbage.CreateMigratedUserAsync("usuario@example.com", "Lola", "l", null, CancellationToken.None)))!;
+        await Assert.That(third.Status).IsEqualTo(400);
+        await Assert.That(third.Field).IsNull();
+    }
+
+    [Test]
+    public async Task Sincronizar_un_usuario_que_ya_no_existe_falla_con_404()
+    {
+        var (client, _, _) = Create((_, _) => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var ex = (await Assert.ThrowsAsync<IdpAdminException>(
+            () => client.SyncMigratedUserAsync("u", "usuario@example.com", "Lola", "l", null, CancellationToken.None)))!;
+        await Assert.That(ex.Status).IsEqualTo(404);
+    }
+
     // ---- Credenciales (RF-26) y datos del listado (RF-15) ----
 
     private const string CredentialsJson = """

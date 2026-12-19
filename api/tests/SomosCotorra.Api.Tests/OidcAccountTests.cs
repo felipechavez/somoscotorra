@@ -516,11 +516,15 @@ public class OidcAccountTests
             });
             await db.SaveChangesAsync();
         });
-        Idp.DeleteDelayMs = 400;
         var first = DeletionService(new FixedTime(DateTimeOffset.UtcNow));
         var second = DeletionService(new FixedTime(DateTimeOffset.UtcNow));
 
-        var results = await Task.WhenAll(first.RunOnceAsync(CancellationToken.None), second.RunOnceAsync(CancellationToken.None));
+        // Determinista: los dos leen la fila vencida antes de que ninguno la reclame. Sin la reclamación condicional (o sin
+        // comprobar que ganó), los dos borrarían en Keycloak.
+        fx.DeletionReads.Arm(2);
+        int[] results;
+        try { results = await Task.WhenAll(first.RunOnceAsync(CancellationToken.None), second.RunOnceAsync(CancellationToken.None)); }
+        finally { fx.DeletionReads.Disarm(); }
 
         await Assert.That(results.Sum()).IsEqualTo(1);
         await Assert.That(Idp.Count("DeleteUser", sub)).IsEqualTo(1);

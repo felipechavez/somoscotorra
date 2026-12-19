@@ -14,12 +14,18 @@ public sealed class OidcFixture : IAsyncInitializer, IAsyncDisposable
     /// <summary>Fallo a demanda del guardado de usuarios (rotación del stamp).</summary>
     public UserUpdateFault Fault { get; } = new();
 
+    /// <summary>Hace coincidir las lecturas de la tabla de bajas pendientes de dos procesos (prueba de la reclamación de filas).</summary>
+    public ArrivalBarrierInterceptor DeletionReads { get; } = new(sql => sql.Contains("\"IdpUserDeletions\"") && sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
+
     public async Task InitializeAsync()
     {
         Idp = await FakeOidcProvider.StartAsync();
         Factory = new ApiFactory();
         Factory.ConfigureTestServices = services =>
+        {
             services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(Fault);
+            services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(DeletionReads);
+        };
         Idp.Configure(Factory, "oidc");
         await Factory.InitializeAsync();
         Flow = new OidcFlow(Factory, Idp);

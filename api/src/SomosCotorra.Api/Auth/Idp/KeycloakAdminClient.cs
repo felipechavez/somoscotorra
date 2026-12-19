@@ -52,6 +52,50 @@ public sealed class KeycloakAdminClient(
         return location;
     }
 
+    public async Task<string> CreateMigratedUserAsync(
+        string email, string displayName, string localUserId, IdpImportedPassword? password, CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["username"] = email,
+            ["email"] = email,
+            ["enabled"] = true,
+            ["emailVerified"] = true,
+            ["attributes"] = Attributes(displayName, localUserId),
+        };
+        if (password is not null) body["credentials"] = new JsonArray(PasswordCredential(password));
+        using var response = await SendAsync(HttpMethod.Post, Admin("/users"), body, ct);
+        var location = response.Headers.Location?.Segments.LastOrDefault()?.Trim('/');
+        if (string.IsNullOrEmpty(location)) throw new IdpAdminException("Keycloak no devolvió el id del usuario creado.");
+        return location;
+    }
+
+    public async Task SyncMigratedUserAsync(
+        string idpUserId, string email, string displayName, string localUserId, IdpImportedPassword? password, CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["username"] = email,
+            ["email"] = email,
+            ["attributes"] = Attributes(displayName, localUserId),
+        };
+        if (password is not null) body["credentials"] = new JsonArray(PasswordCredential(password));
+        using var _ = await SendAsync(HttpMethod.Put, Admin($"/users/{Uri.EscapeDataString(idpUserId)}"), body, ct);
+    }
+
+    private static JsonObject Attributes(string displayName, string localUserId) => new()
+    {
+        ["displayName"] = new JsonArray(displayName),
+        ["cotorra_user_id"] = new JsonArray(localUserId),
+    };
+
+    private static JsonObject PasswordCredential(IdpImportedPassword password) => new()
+    {
+        ["type"] = "password",
+        ["secretData"] = password.SecretData,
+        ["credentialData"] = password.CredentialData,
+    };
+
     public async Task<IdpUser?> FindByAttributeAsync(string name, string value, CancellationToken ct)
     {
         var query = $"?q={Uri.EscapeDataString($"{name}:{value}")}&exact=true&max=2";
@@ -75,11 +119,23 @@ public sealed class KeycloakAdminClient(
 
     public async Task UpdateUserAsync(string idpUserId, string? email, string? displayName, CancellationToken ct)
     {
+        var path = Admin($"/users/{Uri.EscapeDataString(idpUserId)}");
         var body = new JsonObject();
         if (email is not null) { body["email"] = email; body["username"] = email; }
         if (displayName is not null)
-            body["attributes"] = new JsonObject { ["displayName"] = new JsonArray(displayName) };
-        using var _ = await SendAsync(HttpMethod.Put, Admin($"/users/{Uri.EscapeDataString(idpUserId)}"), body, ct);
+        {
+            // Keycloak 26 (perfil de usuario) rechaza con 400 un PUT que lleva «attributes» pero no el correo y, si lleva
+            // «attributes», solo conserva los que van en él (comprobado con KeycloakRealTests): se lee el usuario y se reenvían
+            // correo, nombre de usuario y todos los atributos con el nombre visible cambiado.
+            using var read = await SendAsync(HttpMethod.Get, path, null, ct);
+            var current = await ReadJsonAsync<JsonObject>(read, ct);
+            var attributes = current["attributes"]?.DeepClone() as JsonObject ?? new JsonObject();
+            attributes["displayName"] = new JsonArray(displayName);
+            body["attributes"] = attributes;
+            body["email"] ??= current["email"]?.DeepClone();
+            body["username"] ??= current["username"]?.DeepClone();
+        }
+        using var _ = await SendAsync(HttpMethod.Put, path, body, ct);
     }
 
     public async Task SetPasswordCredentialAsync(string idpUserId, string password, CancellationToken ct)
@@ -243,8 +299,30 @@ public sealed class KeycloakAdminClient(
                 return response;
 
             var status = (int)response.StatusCode;
+            var (field, reason) = status == 400 ? await ReadValidationErrorAsync(response, ct) : (null, null);
             response.Dispose();
-            throw new IdpAdminException($"Keycloak respondió {status}.", status: status);
+            throw new IdpAdminException($"Keycloak respondió {status}.", status: status, field: field, reason: reason);
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Identifier = new("^[A-Za-z0-9_.-]{1,64}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// De un 400 solo se conservan <c>field</c> y <c>errorMessage</c> si son identificadores fijos; el resto del cuerpo (que puede
+    /// llevar el correo o el valor rechazado) se descarta.
+    /// </summary>
+    private static async Task<(string? Field, string? Reason)> ReadValidationErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+            string? Fixed(string name) =>
+                node?[name] is JsonValue v && v.TryGetValue<string>(out var text) && Identifier.IsMatch(text) ? text : null;
+            return (Fixed("field"), Fixed("errorMessage"));
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException)
+        {
+            return (null, null);
         }
     }
 

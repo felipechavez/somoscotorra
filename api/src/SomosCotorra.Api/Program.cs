@@ -29,6 +29,9 @@ using SomosCotorra.Api.Voice;
 using OpenTelemetry.Metrics;
 using StackExchange.Redis;
 
+// Subcomandos de administración (idp-migrate, idp-admin): corren con la misma configuración, sin levantar el servidor web.
+if (IdpCommandHost.IsCommand(args)) return await IdpCommandHost.RunAsync(args, Console.Out);
+
 var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
 var config = builder.Configuration;
@@ -427,5 +430,6 @@ ModerationEndpoints.Map(app);
 app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
+return 0;
 
 public partial class Program;

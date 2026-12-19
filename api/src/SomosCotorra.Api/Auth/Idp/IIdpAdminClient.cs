@@ -17,9 +17,16 @@ public sealed record IdpCredential(string Id, string Type, string? Label, DateTi
 /// Fallo de la Admin API de Keycloak (red, tiempo o respuesta no válida). El mensaje no lleva datos personales.
 /// <paramref name="status"/> es el código HTTP de la respuesta, si la hubo.
 /// </summary>
-public sealed class IdpAdminException(string message, Exception? inner = null, int? status = null) : Exception(message, inner)
+public sealed class IdpAdminException(string message, Exception? inner = null, int? status = null, string? field = null, string? reason = null)
+    : Exception(message, inner)
 {
     public int? Status { get; } = status;
+
+    /// <summary>Campo al que Keycloak atribuye un 400 (<c>email</c>, <c>username</c>…), solo si es un identificador fijo.</summary>
+    public string? Field { get; } = field;
+
+    /// <summary>Código de error de Keycloak de un 400 (p. ej. <c>error-invalid-email</c>), solo si es un identificador fijo.</summary>
+    public string? Reason { get; } = reason;
 }
 
 /// <summary>
@@ -30,6 +37,19 @@ public interface IIdpAdminClient
 {
     /// <summary>Crea el usuario y devuelve su id de Keycloak (el <c>sub</c>).</summary>
     Task<string> CreateUserAsync(string email, string displayName, string localUserId, CancellationToken ct);
+
+    /// <summary>
+    /// Crea el usuario de la migración (RF-16): correo verificado (<c>emailVerified=true</c>), atributos <c>displayName</c> y
+    /// <c>cotorra_user_id</c> y, si se indica, la contraseña importada. Devuelve su id de Keycloak. Un 400 (<see cref="IdpAdminException.Status"/>)
+    /// es que Keycloak rechaza los datos (típicamente el correo) y un 409, que ya existe.
+    /// </summary>
+    Task<string> CreateMigratedUserAsync(string email, string displayName, string localUserId, IdpImportedPassword? password, CancellationToken ct);
+
+    /// <summary>
+    /// Sobrescribe en Keycloak el correo, el nombre visible y, si se indica, la credencial de contraseña con los locales
+    /// (<c>idp-migrate --sync</c>). Reenvía <c>cotorra_user_id</c> para no perder el atributo. El resto de credenciales no se tocan.
+    /// </summary>
+    Task SyncMigratedUserAsync(string idpUserId, string email, string displayName, string localUserId, IdpImportedPassword? password, CancellationToken ct);
 
     /// <summary>Busca por el atributo (p. ej. <c>cotorra_user_id</c>). Null si no existe.</summary>
     Task<IdpUser?> FindByAttributeAsync(string name, string value, CancellationToken ct);
