@@ -32,9 +32,29 @@ internal static class OidcCallback
         context.HandleResponse();
     }
 
+    /// <summary>Parámetro con el que vuelve a la app quien intentaba reautenticar o cambiar una credencial y no lo logró.</summary>
+    public const string ReauthFailedKey = "reauth";
+    public const string ReauthFailedValue = "error";
+    private const string DefaultReauthReturn = "/settings/account";
+
+    /// <summary>
+    /// A dónde ir cuando el flujo falla. Quien ya tiene sesión y pidió una reautenticación o una acción de cuenta vuelve a su
+    /// <c>returnTo</c> (siempre pasado por <see cref="ReturnTo.Normalize"/>) con <c>?reauth=error</c>, un valor fijo; el resto va a
+    /// <c>/login?error=…</c>. Un estado ilegible o ausente cae en el login.
+    /// </summary>
+    internal static string FailureDestination(IDictionary<string, string?>? items, string loginError = "oidc")
+    {
+        if (items is not null && Item(items, OidcEndpoints.PurposeKey) is OidcEndpoints.PurposeReauth or OidcEndpoints.PurposeCredentialChange or OidcEndpoints.PurposeMfaAction)
+        {
+            // Sin destino válido se vuelve a Mi cuenta: es la página que muestra el aviso y limpia el parámetro (la raíz no lo hace).
+            var returnTo = ReturnTo.Normalize(Item(items, OidcEndpoints.ReturnToKey));
+            return ReturnTo.WithQuery(returnTo == "/" ? DefaultReauthReturn : returnTo, ReauthFailedKey, ReauthFailedValue);
+        }
+        return $"/login?error={loginError}";
+    }
+
     private static async Task<string> ResolveAsync(TicketReceivedContext context)
     {
-        const string failure = "/login?error=oidc";
         var http = context.HttpContext;
         var sp = http.RequestServices;
         var ct = http.RequestAborted;
@@ -47,6 +67,7 @@ internal static class OidcCallback
         IDictionary<string, string?> items = context.Properties?.Items ?? new Dictionary<string, string?>();
         var purpose = Item(items, OidcEndpoints.PurposeKey) ?? OidcEndpoints.PurposeLogin;
         var returnTo = ReturnTo.Normalize(Item(items, OidcEndpoints.ReturnToKey));
+        var failure = FailureDestination(items);
         var principal = context.Principal;
         var sub = principal?.FindFirstValue("sub");
         if (principal is null || string.IsNullOrEmpty(sub))
@@ -62,7 +83,7 @@ internal static class OidcCallback
         {
             logger.LogInformation("Acceso OIDC sin segundo factor rechazado (usuario {UserId}, propósito {Purpose}).",
                 linked?.Id, purpose);
-            return "/login?error=mfa_required";
+            return FailureDestination(items, "mfa_required");
         }
 
         Guid? familyId = null;

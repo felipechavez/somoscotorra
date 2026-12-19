@@ -453,6 +453,31 @@ describe("modo oidc: menú y Mi cuenta", () => {
   });
 });
 
+describe("modo oidc: reautenticación fallida", () => {
+  beforeEach(() => {
+    auth.mode = "oidc";
+  });
+
+  it("?reauth=error se anuncia como alerta, deja al usuario en su sección y limpia la URL", async () => {
+    renderAt("/settings/account?reauth=error&otro=1");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/No se ha podido confirmar tu identidad/);
+    expect(screen.getByRole("heading", { name: "Mi cuenta" })).toBeTruthy();
+    await waitFor(() => expect(where()).toBe("/settings/account?otro=1"));
+    expect(screen.getByRole("alert").textContent).toMatch(/No se ha podido confirmar tu identidad/);
+  });
+
+  it("un valor distinto de «error» no muestra nada", () => {
+    renderAt("/settings/security?reauth=<b>hola</b>");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("<b>hola</b>");
+  });
+
+  it("sin el parámetro no hay alerta", () => {
+    renderAt("/settings/account");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("modo oidc: zona de peligro", () => {
   beforeEach(() => {
     auth.mode = "oidc";

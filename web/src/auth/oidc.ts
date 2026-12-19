@@ -66,3 +66,8 @@ export function passwordResultText(code: string | null): { text: string; error: 
     default: return null;
   }
 }
+
+/** Qué decir tras volver de `?reauth=` (la API lo pone cuando la reautenticación o la acción de cuenta no se completó). */
+export function reauthResultText(code: string | null): string | null {
+  return code === "error" ? "No se ha podido confirmar tu identidad. No se ha cambiado nada: inténtalo de nuevo." : null;
+}

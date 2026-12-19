@@ -1,6 +1,7 @@
 using System.Data;
 using System.Net.Mail;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SomosCotorra.Api.Auth.Idp;
@@ -31,7 +32,8 @@ public static class AuthEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         var auth = app.MapGroup("/api/auth").AllowAnonymous().RequireRateLimiting("auth");
-        auth.MapGet("/options", Options);
+        // Solo revela el modo y la web lo pide en cada carga: no gasta la cuota de «auth» (login, refresh y OIDC). Lo cubre el límite global del gateway.
+        auth.MapGet("/options", Options).DisableRateLimiting();
         // Contraseña propia: en modo oidc no existen (la contraseña vive en Keycloak).
         auth.MapPost("/register", Register).RequireAuthMode(AuthMode.Local, AuthMode.Dual);
         auth.MapPost("/login", Login).RequireAuthMode(AuthMode.Local, AuthMode.Dual);

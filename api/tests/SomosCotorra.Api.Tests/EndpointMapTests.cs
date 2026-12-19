@@ -29,7 +29,7 @@ public class EndpointMapTests(ApiFactory factory)
     // Las 49 filas de RF-05 (en su orden), las 3 de OIDC del plan 008, /health, el webhook de LiveKit y el hub con su negotiate.
     private static readonly string[] Expected =
     [
-        Row("GET", "/api/auth/options", Anon, "auth"),
+        Row("GET", "/api/auth/options", Anon, "disabled"),
         Row("GET", "/api/auth/oidc/start", Anon, "auth"),
         Row("GET", "/api/auth/oidc/callback", Anon, "auth"),
         Row("POST", "/api/auth/register", Anon, "auth"),
@@ -102,7 +102,8 @@ public class EndpointMapTests(ApiFactory factory)
             var access = e.Metadata.GetMetadata<IAllowAnonymous>() is not null ? Anon
                 : e.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0 ? Auth
                 : "none";
-            var limit = e.Metadata.GetOrderedMetadata<EnableRateLimitingAttribute>().LastOrDefault()?.PolicyName ?? "-";
+            var limit = e.Metadata.GetMetadata<DisableRateLimitingAttribute>() is not null ? "disabled"
+                : e.Metadata.GetOrderedMetadata<EnableRateLimitingAttribute>().LastOrDefault()?.PolicyName ?? "-";
             return Row(method, e.RoutePattern.RawText!, access, limit);
         });
 

@@ -380,6 +380,46 @@ public class OidcTests(OidcFixture fx)
     }
 
     [Test]
+    public async Task Un_fallo_remoto_en_una_reautenticacion_vuelve_a_la_app_con_un_parametro_fijo()
+    {
+        var joined = await JoinAsync();
+        var http = Flow.CreateClient();
+        var started = await Flow.StartAsync(http, "purpose=reauth&returnTo=/settings/security", joined.RefreshCookie);
+
+        var denied = await http.SendAsync(Callback($"error=access_denied&state={Uri.EscapeDataString(started.State)}", started.Cookies));
+
+        await Assert.That(denied.StatusCode).IsEqualTo(HttpStatusCode.Redirect);
+        await Assert.That(Location(denied)).IsEqualTo("/settings/security?reauth=error");
+        await Assert.That(Session.RefreshCookieOf(denied)).IsNull();
+    }
+
+    [Test]
+    public async Task Un_fallo_de_reautenticacion_con_destino_ajeno_o_con_consulta_conserva_solo_rutas_propias()
+    {
+        var joined = await JoinAsync();
+        foreach (var (returnTo, expected) in new[]
+        {
+            ("//evil.example/x", "/settings/account?reauth=error"),
+            ("https://evil.example", "/settings/account?reauth=error"),
+            ("/settings/account?x=1", "/settings/account?x=1&reauth=error"),
+        })
+        {
+            var started = await Flow.StartAsync(Flow.CreateClient(), $"purpose=reauth&returnTo={Uri.EscapeDataString(returnTo)}", joined.RefreshCookie);
+            var callback = await Flow.CallbackAsync(Flow.CreateClient(), started, Spec(Guid.NewGuid().ToString("N"), "otro@example.com"), joined.RefreshCookie);
+            await Assert.That(Location(callback)).IsEqualTo(expected);
+        }
+    }
+
+    [Test]
+    public async Task Un_fallo_al_entrar_sigue_yendo_a_login_aunque_el_destino_sea_una_ruta_de_ajustes()
+    {
+        var http = Flow.CreateClient();
+        var started = await Flow.StartAsync(http, "returnTo=/settings/account");
+        var denied = await http.SendAsync(Callback($"error=access_denied&state={Uri.EscapeDataString(started.State)}", started.Cookies));
+        await Assert.That(Location(denied)).IsEqualTo("/login?error=oidc");
+    }
+
+    [Test]
     public async Task Un_error_de_keycloak_un_estado_manipulado_o_sin_cookie_van_a_error_oidc()
     {
         var http = Flow.CreateClient();
@@ -488,11 +528,11 @@ public class OidcTests(OidcFixture fx)
             return await Flow.CallbackAsync(Flow.CreateClient(), started, spec, joined.RefreshCookie);
         }
 
-        await Assert.That(Location(await Reauth(Spec(other.Sub, other.Email)))).IsEqualTo("/login?error=oidc");
-        await Assert.That(Location(await Reauth(Spec(joined.Sub, joined.Email) with { Acr = "1" }))).IsEqualTo("/login?error=mfa_required");
+        await Assert.That(Location(await Reauth(Spec(other.Sub, other.Email)))).IsEqualTo("/settings?reauth=error");
+        await Assert.That(Location(await Reauth(Spec(joined.Sub, joined.Email) with { Acr = "1" }))).IsEqualTo("/settings?reauth=error");
         await Assert.That(Location(await Reauth(Spec(joined.Sub, joined.Email) with { AuthTime = DateTimeOffset.UtcNow.AddMinutes(-10) })))
-            .IsEqualTo("/login?error=oidc");
-        await Assert.That(Location(await Reauth(Spec(joined.Sub, joined.Email) with { OmitAuthTime = true }))).IsEqualTo("/login?error=oidc");
+            .IsEqualTo("/settings?reauth=error");
+        await Assert.That(Location(await Reauth(Spec(joined.Sub, joined.Email) with { OmitAuthTime = true }))).IsEqualTo("/settings?reauth=error");
 
         await Assert.That(await ReauthAsync(joined.RefreshCookie)).IsNull();
         await Assert.That(await ReauthAsync(other.RefreshCookie)).IsNull();
@@ -510,11 +550,11 @@ public class OidcTests(OidcFixture fx)
 
         var foreignStart = await Flow.StartAsync(Flow.CreateClient(), "action=update_password&returnTo=/settings/account", cookie);
         var foreign = await Flow.CallbackAsync(Flow.CreateClient(), foreignStart, Spec(), cookie);
-        await Assert.That(Location(foreign)).IsEqualTo("/login?error=oidc");
+        await Assert.That(Location(foreign)).IsEqualTo("/settings/account?reauth=error");
 
         var noMfaStart = await Flow.StartAsync(Flow.CreateClient(), "action=update_password", cookie);
         var noMfa = await Flow.CallbackAsync(Flow.CreateClient(), noMfaStart, Spec(joined.Sub, joined.Email) with { Acr = null }, cookie);
-        await Assert.That(Location(noMfa)).IsEqualTo("/login?error=mfa_required");
+        await Assert.That(Location(noMfa)).IsEqualTo("/settings/account?reauth=error");
 
         var stampBefore = await Factory.WithDbAsync(db => db.Users.Where(u => u.Id == joined.UserId).Select(u => u.SecurityStamp).SingleAsync());
         var okStart = await Flow.StartAsync(Flow.CreateClient(), "action=update_password&returnTo=/settings/account", cookie);

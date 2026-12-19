@@ -290,4 +290,23 @@ public class AuthModeTests
         await Assert.That((await http.GetAsync("/api/auth/oidc/start")).StatusCode).IsEqualTo(HttpStatusCode.Redirect);
         await Assert.That((await http.GetAsync("/api/auth/oidc/start")).StatusCode).IsEqualTo((HttpStatusCode)429);
     }
+
+    [Test]
+    public async Task Options_no_gasta_la_cuota_de_auth_de_start()
+    {
+        var (factory, idp) = await CreateAsync("dual", s =>
+        {
+            s["RateLimiting:Enabled"] = "true";
+            s["RateLimiting:AuthPermitLimit"] = "2";
+        });
+        await using var _f = factory;
+        await using var _i = idp;
+        var flow = new OidcFlow(factory, idp!);
+        var http = flow.CreateClient();
+        for (var i = 0; i < 6; i++)
+            await Assert.That((await http.GetAsync("/api/auth/options")).StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That((await http.GetAsync("/api/auth/oidc/start")).StatusCode).IsEqualTo(HttpStatusCode.Redirect);
+        await Assert.That((await http.GetAsync("/api/auth/oidc/start")).StatusCode).IsEqualTo(HttpStatusCode.Redirect);
+        await Assert.That((await http.GetAsync("/api/auth/oidc/start")).StatusCode).IsEqualTo((HttpStatusCode)429);
+    }
 }

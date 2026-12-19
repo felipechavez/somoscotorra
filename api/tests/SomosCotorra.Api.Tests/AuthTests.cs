@@ -280,6 +280,65 @@ public class AuthTests(ApiFactory factory)
         await Assert.That(statuses).IsEquivalentTo([HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests], CollectionOrdering.Matching);
     }
 
+    private static async Task<ApiFactory> LimitedAsync(int permits)
+    {
+        var limited = new ApiFactory();
+        limited.Settings["RateLimiting:Enabled"] = "true";
+        limited.Settings["RateLimiting:AuthPermitLimit"] = permits.ToString();
+        await limited.InitializeAsync();
+        return limited;
+    }
+
+    [Test]
+    public async Task Options_no_recibe_429_por_el_limite_de_auth_aunque_se_pida_muchas_veces()
+    {
+        await using var limited = await LimitedAsync(3);
+        var http = limited.CreateAnonymous();
+        for (var i = 0; i < 12; i++)
+        {
+            var response = await http.GetAsync("/api/auth/options");
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        }
+    }
+
+    [Test]
+    public async Task Options_no_consume_la_cuota_de_auth_y_el_login_sigue_limitado()
+    {
+        await using var limited = await LimitedAsync(3);
+        var http = limited.CreateAnonymous();
+        for (var i = 0; i < 8; i++) await http.GetAsync("/api/auth/options");
+
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 4; i++)
+            statuses.Add((await http.PostAsJsonAsync("/api/auth/login", new { email = NewEmail(), password = WrongPass })).StatusCode);
+
+        // Las 8 peticiones de options no gastaron nada: caben los 3 intentos y el cuarto se limita.
+        await Assert.That(statuses).IsEquivalentTo([HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Refresh_sigue_limitado_por_auth_y_options_no_lo_alivia()
+    {
+        await using var limited = await LimitedAsync(2);
+        var http = limited.CreateAnonymous();
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 3; i++)
+        {
+            await http.GetAsync("/api/auth/options");
+            statuses.Add((await http.PostAsync("/api/auth/refresh", null)).StatusCode);
+        }
+
+        await Assert.That(statuses).IsEquivalentTo([HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Options_con_los_limites_desactivados_responde_igual()
+    {
+        var response = await factory.CreateAnonymous().GetAsync("/api/auth/options");
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await response.Content.ReadAsStringAsync()).Contains("\"mode\"");
+    }
+
     [Test]
     [Arguments("")]
     [Arguments("demasiado-corta")]

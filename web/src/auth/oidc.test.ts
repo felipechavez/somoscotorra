@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorText, mfaResultText, passwordResultText, startUrl } from "./oidc";
+import { errorText, mfaResultText, passwordResultText, reauthResultText, startUrl } from "./oidc";
 
 describe("startUrl", () => {
   it("sin opciones va al inicio del flujo, sin parámetros", () => {
@@ -47,5 +47,12 @@ describe("textos de los retornos", () => {
     expect(mfaResultText("cancelled")).toMatchObject({ error: false });
     expect(mfaResultText("error")).toMatchObject({ error: true });
     expect(mfaResultText("otra")).toBeNull();
+  });
+
+  it("?reauth= solo conoce «error»: cualquier otro valor no muestra nada (no se refleja texto de la URL)", () => {
+    expect(reauthResultText("error")).toMatch(/No se ha podido confirmar tu identidad/);
+    expect(reauthResultText("<script>alert(1)</script>")).toBeNull();
+    expect(reauthResultText("done")).toBeNull();
+    expect(reauthResultText(null)).toBeNull();
   });
 });

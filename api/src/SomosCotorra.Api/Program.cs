@@ -301,14 +301,14 @@ services.AddOptions<OpenIdConnectOptions>(OidcEndpoints.Scheme)
             {
                 // Solo el tipo del fallo: el mensaje puede incluir el código, el estado o fragmentos de tokens.
                 logger.LogInformation("Fallo del flujo OIDC ({Kind}).", context.Failure?.GetType().Name ?? "desconocido");
-                context.Response.Redirect("/login?error=oidc");
+                context.Response.Redirect(OidcCallback.FailureDestination(context.Properties?.Items));
                 context.HandleResponse();
                 return Task.CompletedTask;
             },
             OnAccessDenied = context =>
             {
                 logger.LogInformation("Keycloak denegó el acceso.");
-                context.Response.Redirect("/login?error=oidc");
+                context.Response.Redirect(OidcCallback.FailureDestination(context.Properties?.Items));
                 context.HandleResponse();
                 return Task.CompletedTask;
             },

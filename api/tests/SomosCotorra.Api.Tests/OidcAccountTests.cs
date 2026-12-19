@@ -205,7 +205,7 @@ public class OidcAccountTests
         // El otro usuario completa la acción sobre la familia del primero.
         var callback = await PasswordCallbackAsync(user, user.RefreshCookie, "success", spec: Spec(other.Sub, other.Email));
 
-        await Assert.That(Location(callback)).IsEqualTo("/login?error=oidc");
+        await Assert.That(Location(callback)).IsEqualTo("/settings/account?reauth=error");
         await Assert.That(await StampAsync(user.UserId)).IsEqualTo(stamp);
         await Assert.That(await StampAsync(other.UserId)).IsEqualTo(otherStamp);
         await Assert.That(await RefreshWorksAsync(cookieB)).IsTrue();
@@ -220,7 +220,7 @@ public class OidcAccountTests
 
         var callback = await PasswordCallbackAsync(user, user.RefreshCookie, "success", spec: Spec(user.Sub, user.Email) with { Acr = "1" });
 
-        await Assert.That(Location(callback)).IsEqualTo("/login?error=mfa_required");
+        await Assert.That(Location(callback)).IsEqualTo("/settings/account?reauth=error");
         await Assert.That(await StampAsync(user.UserId)).IsEqualTo(stamp);
     }
 
@@ -450,6 +450,7 @@ public class OidcAccountTests
         var now = DateTimeOffset.UtcNow;
         var young = Guid.NewGuid().ToString();
         var old = Guid.NewGuid().ToString();
+        await Factory.WithDbAsync(db => db.IdpUserDeletions.ExecuteDeleteAsync());
         await Factory.WithDbAsync(async db =>
         {
             db.IdpUserDeletions.Add(new IdpUserDeletion { Id = Guid.NewGuid(), KeycloakUserId = young, EnqueuedAt = now.AddDays(-6), NextAttemptAt = now.AddDays(-1) });
@@ -536,6 +537,8 @@ public class OidcAccountTests
     {
         var sub = Guid.NewGuid().ToString();
         var now = DateTimeOffset.UtcNow;
+        // Hermética: otras pruebas de la clase dejan bajas con espera de 1 min que, 2 min después, contarían como vencidas.
+        await Factory.WithDbAsync(db => db.IdpUserDeletions.ExecuteDeleteAsync());
         await Factory.WithDbAsync(async db =>
         {
             db.IdpUserDeletions.Add(new IdpUserDeletion { Id = Guid.NewGuid(), KeycloakUserId = sub, EnqueuedAt = now, NextAttemptAt = now.AddMinutes(1) });

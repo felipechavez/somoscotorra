@@ -337,12 +337,12 @@ public class MfaTests
         var foreignStart = await Flow.StartAsync(Flow.CreateClient(), "action=recovery_codes&returnTo=/settings/security", user.RefreshCookie);
         var foreign = await Flow.CallbackAsync(Flow.CreateClient(), foreignStart, Spec(other.Sub, other.Email), user.RefreshCookie,
             extraQuery: "kc_action_status=success");
-        await Assert.That(Location(foreign)).IsEqualTo("/login?error=oidc");
+        await Assert.That(Location(foreign)).IsEqualTo("/settings/security?reauth=error");
 
         var noMfaStart = await Flow.StartAsync(Flow.CreateClient(), "action=recovery_codes", user.RefreshCookie);
         var noMfa = await Flow.CallbackAsync(Flow.CreateClient(), noMfaStart, Spec(user.Sub, user.Email) with { Acr = "1" }, user.RefreshCookie,
             extraQuery: "kc_action_status=success");
-        await Assert.That(Location(noMfa)).IsEqualTo("/login?error=mfa_required");
+        await Assert.That(Location(noMfa)).IsEqualTo("/settings/account?reauth=error");
     }
 
     [Test]

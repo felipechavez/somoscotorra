@@ -1,5 +1,8 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
+import { useReturnedResult } from "../account/useReturnedResult";
 import { useAuth } from "../auth/AuthContext";
+import { reauthResultText } from "../auth/oidc";
+import { Alert } from "../components/Alert";
 import { isDesktop } from "../desktop";
 
 const SECTIONS = [
@@ -17,6 +20,8 @@ export function UserSettingsPage() {
   const desktop = isDesktop();
   // La sección de seguridad (verificación en dos pasos) solo existe con Keycloak.
   const oidc = useAuth().mode === "oidc";
+  // Si Keycloak no completó una reautenticación o una acción de cuenta, la API vuelve aquí con `?reauth=error`.
+  const reauthError = useReturnedResult("reauth", reauthResultText);
   return (
     <main className="settings user-settings">
       <header>
@@ -31,7 +36,10 @@ export function UserSettingsPage() {
             ))}
           </ul>
         </nav>
-        <div className="user-settings-content"><Outlet /></div>
+        <div className="user-settings-content">
+          <Alert message={reauthError} />
+          <Outlet />
+        </div>
       </div>
     </main>
   );
