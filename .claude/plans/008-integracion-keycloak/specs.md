@@ -552,7 +552,7 @@ Sección «Seguridad» (`/settings/security`), solo en `oidc` (D-38):
 
 Subcomandos del ejecutable de la API (como `idp-migrate`, RF-16):
 
-- `idp-admin mfa-reset <userId>`: borra por la Admin API las credenciales de segundo factor del usuario (TOTP, WebAuthn y códigos), rota el stamp y revoca los refresh. Sus conexiones del hub caen en la siguiente reconciliación de stamps, porque el subcomando es un proceso aparte. En la siguiente entrada, Keycloak pide dar de alta TOTP. La salida y los logs solo llevan IDs.
+- `idp-admin mfa-reset <userId>`: borra por la Admin API las credenciales de segundo factor del usuario (TOTP, WebAuthn y códigos), revoca los refresh, rota el stamp y **cierra las sesiones de SSO del usuario en Keycloak** (con una sesión de SSO viva con `acr` 2 no se le pediría dar de alta otro factor; si solo falla este cierre, sale con 1 y lo avisa). Sus conexiones del hub caen en la siguiente reconciliación de stamps, porque el subcomando es un proceso aparte. En la siguiente entrada, Keycloak pide dar de alta TOTP. La salida y los logs solo llevan IDs.
 - `idp-admin revoke-all-sessions`: rota los stamps y revoca los refresh de todos los usuarios. Las conexiones de SignalR caen con el reinicio de la API que le sigue en el corte o, si la API sigue en marcha, en la siguiente reconciliación de stamps. Es un paso **obligatorio** del corte (decisión 14, RF-20, T-64). Pide confirmación con `--yes`.
 - `infra/PRODUCCION.md` documenta la verificación de identidad fuera de banda antes de un restablecimiento y recuerda a los usuarios que guarden los códigos de recuperación. No hay recuperación por correo (sin SMTP).
 

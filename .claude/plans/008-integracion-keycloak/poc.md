@@ -94,7 +94,7 @@ default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-
 | Anterior a la política actual (solo minúsculas) | rechazada | entra | `argon2` | entra |
 
 - Keycloak vuelve a hashear con Argon2 tras el primer login.
-- El `createdDate` de la credencial **no cambia** con ese rehash, así que sirve de referencia para `--report-local-gaps` (RF-16). Que sí cambie cuando el usuario cambia la contraseña **no está verificado**.
+- El `createdDate` de la credencial **no cambia** con ese rehash, así que sirve de referencia para `--report-local-gaps` (RF-16). Que sí cambie cuando se cambia la contraseña **quedó verificado en T-31** (Keycloak 26.8.2, `reset-password` por la Admin API: `createdDate` posterior); ver las notas del incremento 4 de [tasks.md](tasks.md) para el resto de comprobaciones contra Keycloak real.
 - Una contraseña que no cumple la política actual sigue entrando: la migración no obliga a cambiarla.
 
 **Comprobado por el `supervisor`** (no en las ejecuciones de este informe): `PUT /users/{id}` con `credentials` sustituye la credencial tanto antes como después del rehash a Argon2, lo que sirve para `--sync` (RF-16).

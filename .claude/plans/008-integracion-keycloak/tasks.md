@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO), el incremento 1 también (T-12), el incremento 2 está revisado (T-21, aprobado en segunda ronda) y el incremento 3 está implementado (T-22 a T-27 y T-59) a la espera de la revisión T-28. El resto está sin implementar.
+Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO), el incremento 1 también (T-12), el incremento 2 está revisado (T-21, aprobado en segunda ronda) y el incremento 3 está implementado (T-22 a T-27 y T-59) a la espera de la revisión T-28 y el incremento 4 está implementado (T-29, T-30, T-31, T-60 y T-64) a la espera de la revisión T-32. El resto está sin implementar.
 
 **Prueba de concepto:** `poc.md` está escrito y lo ha revisado el `supervisor`. Sus hallazgos ya están en el plan (RF-03, RF-04, RF-05, RF-07, RF-16, RNF-03, T-05, T-06, T-09, T-16, T-39 y las decisiones abiertas A-01 a A-07 de [intent.md](intent.md)).
 - Verificado: P4, la importación de los hashes de Identity v3.
@@ -365,23 +365,24 @@ Notas de la implementación del incremento 3 (pendiente la revisión de T-28):
 
 ## 4. Migración de cuentas
 
-- [ ] **T-29** Análisis del hash de Identity v3.
+- [x] **T-29** Análisis del hash de Identity v3.
   - Requisitos: RF-16.
   - Archivos: `Auth/Idp/IdentityV3Hash.cs`, `api/tests/SomosCotorra.Api.Tests/IdentityV3HashTests.cs` (nuevos).
   - Dependencias: T-28. Si la PdC falló en P4, la alternativa elegida por el usuario en T-04.
   - Hecho cuando: hay pruebas de SHA-512 (con `PasswordHasher<User>`), SHA-256, v2, base64 inválido, hash truncado y sal vacía, y la conversión a `secretData` y `credentialData` coincide con lo que aceptó Keycloak en la PdC.
-- [ ] **T-30** Subcomando `idp-migrate`.
+- [x] **T-30** Subcomando `idp-migrate`.
   - Requisitos: RF-16, RF-20, RNF-03, RNF-10.
   - Archivos: `Auth/Idp/IdpMigrationCommand.cs` (nuevo), `Program.cs` (despacho antes de `WebApplication.CreateBuilder`, `Program.cs:27`).
   - Dependencias: T-15, T-29.
   - Hecho cuando: funcionan `--dry-run`, `--sync` (rechazado en `oidc`), `--verify`, `--registration on|off` y `--report-local-gaps`; la salida solo tiene IDs y totales; el código de salida es distinto de 0 ante fallos o huecos; no se migran los usuarios borrados.
-- [ ] **T-60** Subcomandos `idp-admin` y recuento de MFA.
+- [x] **T-60** Subcomandos `idp-admin` y recuento de MFA.
   - Requisitos: RF-27, RF-16, RNF-03.
   - Archivos: `Auth/Idp/IdpAdminCommand.cs` (nuevo), `Program.cs` (despacho), `Auth/Idp/IdpMigrationCommand.cs` (recuento de MFA en `--verify`), `IdpAdminCommandTests.cs` (nuevo).
   - Dependencias: T-30, T-59.
   - Hecho cuando: se cumplen los CA de `mfa-reset` en RF-27 (borra los segundos factores, rota el stamp y revoca las sesiones; sin correos en la salida) y `--verify` informa de la MFA sin fallar por su ausencia.
   - `mfa-reset` borra **todas** las credenciales de segundo factor: TOTP (`otp`), passkeys (`webauthn`) **y códigos de recuperación** (`recovery-authn-codes`). El flujo del realm solo obliga a dar de alta TOTP si no queda ninguna: con los códigos sin borrar, la cuenta seguiría entrando con ellos. La prueba comprueba los tres tipos.
-- [ ] **T-64** Cierre de todas las sesiones en el corte (`idp-admin revoke-all-sessions`).
+  - También **cierra las sesiones de SSO del usuario en Keycloak** (RF-27): con una sesión de SSO viva con `acr` 2 no se le pediría dar de alta otro factor. Orden local: refresh revocados, stamp rotado y una última revocación (un refresh en vuelo no emite un JWT con el stamp nuevo ni deja familia activa).
+- [x] **T-64** Cierre de todas las sesiones en el corte (`idp-admin revoke-all-sessions`). (El paso en `infra/PRODUCCION.md` va en T-63.)
   - Requisitos: RF-20, RF-27, RNF-06 (decisión 14 del usuario).
   - Archivos: `Auth/Idp/IdpAdminCommand.cs` (subcomando `revoke-all-sessions`), `IdpAdminCommandTests.cs`, `infra/PRODUCCION.md` (paso del corte, en T-63).
   - Dependencias: T-60.
@@ -393,7 +394,7 @@ Notas de la implementación del incremento 3 (pendiente la revisión de T-28):
     - la salida solo da totales;
     - la guía lo sitúa antes del `up -d api` del corte, cuyo reinicio cierra el hub;
     - pruebas de las seis categorías.
-- [ ] **T-31** Pruebas contra un Keycloak real.
+- [x] **T-31** Pruebas contra un Keycloak real.
   - Requisitos: RF-05, RF-16, RNF-07.
   - Archivos: `api/tests/SomosCotorra.Api.Tests/KeycloakRealTests.cs` (nuevo; patrón de `LiveKitRealTests.cs`), realm de prueba en los recursos de las pruebas.
   - Dependencias: T-30.
@@ -403,6 +404,39 @@ Notas de la implementación del incremento 3 (pendiente la revisión de T-28):
   - Archivos: ninguno (revisión).
   - Dependencias: T-29 a T-31.
   - Hecho cuando: hay informe del supervisor.
+
+Notas de la implementación del incremento 4 (pendiente la revisión de T-32):
+
+- **Estado:** T-29, T-30, T-60, T-64 y T-31 hechas y verificadas con `dotnet test api/SomosCotorra.slnx` (los números van en el informe de la sesión). T-32 (supervisor) sin hacer. Falta en T-63 el paso del corte en `infra/PRODUCCION.md`.
+- **Archivos:** `Auth/Idp/{IdentityV3Hash,KeycloakEmailRules,IdpCommandHost,IdpMigrationCommand,IdpAdminCommand}.cs`, ampliaciones de `IIdpAdminClient`/`KeycloakAdminClient` (`CreateMigratedUserAsync`, `SyncMigratedUserAsync`; `UpdateUserAsync` corregido) y el despacho al principio de `Program.cs` (antes de `WebApplication.CreateBuilder`; sin servidor web, sin servicios en segundo plano y sin Redis, MinIO ni LiveKit). Pruebas: `IdentityV3HashTests`, `IdpMigrationCommandTests`, `IdpAdminCommandTests`, `KeycloakRealTests` (con `Support/{SharedKeycloak,KeycloakBrowser,CommandEnv}.cs`) y ampliaciones de `KeycloakAdminClientTests`.
+- **Uso (`docker compose run --rm api …`, con `IdpAdmin__*` y `ConnectionStrings__Default` del entorno de la API):**
+  - `idp-migrate --dry-run` (no escribe nada; lista por ID los correos que Keycloak rechazaría, los conflictos y los hashes inservibles);
+  - `idp-migrate` (migra; idempotente); `idp-migrate --sync` (sobrescribe contraseña, correo y nombre con lo local; rechazado con `Auth:Mode=oidc`);
+  - `idp-migrate --verify` (huecos, y recuento de MFA que no falla); `idp-migrate --registration on|off [--dry-run]`;
+  - `idp-migrate --report-local-gaps [--since <fecha ISO 8601>]`;
+  - `idp-admin mfa-reset <id local del usuario>` e `idp-admin revoke-all-sessions --yes` (sin `--yes` no cambia nada y sale con 64).
+  - Códigos de salida: 0 bien; 1 queda trabajo manual (huecos, conflictos, «requiere alternativa», usuario sin vínculo); 2 fallo de ejecución (Keycloak o la base de datos no responden, configuración incompleta, 403 al cambiar el registro); 64 uso incorrecto o petición rechazada.
+  - La salida solo lleva totales, IDs internos y motivos fijos (`formato-v2`, `sin-hash`, `base64-invalido`, `correo-rechazado`, `sin-vinculo`, `no-existe-en-keycloak`, `deshabilitado-en-keycloak`, `sin-contrasena-en-keycloak`, `sin-hash-local`, `contrasena-cambiada-en-keycloak`…); nunca correos, hashes, contraseñas ni mensajes de excepción.
+- **Decisiones de diseño tomadas:**
+  - `idp-migrate` y `idp-admin` valen en cualquier modo (también `local`, que es lo que permite ensayar antes del corte); solo `--sync` se niega en `oidc`. Validan ellos mismos `IdpAdmin:*` porque el validador de opciones no corre fuera del servidor web ni en `local`.
+  - Un hash de Identity v3 se acepta con los mismos mínimos que Identity al verificar (sal y clave de 16 bytes o más); PRF 0, 1 y 2 se traducen a `pbkdf2`, `pbkdf2-sha256` y `pbkdf2-sha512`.
+  - Un usuario sin vínculo y sin hash utilizable es «requiere alternativa» (no se crea sin contraseña); un 400 de Keycloak al crear lo pasa a «correo-rechazado» y un 409 a conflicto. Tras 5 fallos seguidos de Keycloak se aborta (salida 2).
+  - `--sync` sin hash local (cuenta nacida en Keycloak) sincroniza correo y nombre y no envía credencial.
+  - `--report-local-gaps` lista los vinculados sin hash local y los que cambiaron la contraseña en Keycloak: la referencia es `--since` o, por defecto, la fecha de creación del usuario de Keycloak más un minuto (la contraseña importada nace con él).
+  - `mfa-reset` borra `otp`, `webauthn`, `webauthn-passwordless` y `recovery-authn-codes` (nunca la contraseña ni tipos desconocidos), rota el stamp, revoca los refresh y **cierra además las sesiones de SSO del usuario en Keycloak** (no está en RF-27: con una sesión de SSO viva con `acr` 2 no se le pediría dar de alta otro factor). Si falla el borrado de factores no toca nada local; si falla solo el cierre de sesiones de Keycloak sale con 1 y lo avisa.
+  - `revoke-all-sessions --yes` rota el stamp con una sola sentencia SQL por lote de 200 (`gen_random_uuid()`, un sello distinto por usuario) y revoca los refresh por lotes; no llama a Keycloak (en el corte aún no tiene sesiones).
+- **Resultados de T-31 contra Keycloak 26.8.2 real** (imagen oficial con el mismo digest que `infra/keycloak.Dockerfile`, realm de `infra/keycloak/realm-cotorra.json` con `loginTheme` quitado, `sslRequired` y fuerza bruta desactivados y un flujo de contraseña directa y un cliente `cotorra-test-direct` solo en el realm de prueba; el del repositorio sigue denegándola y una prueba lo comprueba; el tema propio no se carga, las pantallas son las del tema por defecto):
+  - Hashes importados SHA-512 (ASCII, con ñ, € y emoji, y 128 caracteres), SHA-256 (100 000 y 10 000 iteraciones) y SHA-1: la contraseña original entra, otra se rechaza (400 `invalid_grant`, no 401), Keycloak rehashea a Argon2 sin cambiar `createdDate`, y la segunda ejecución no crea nada ni cambia el id de la credencial; `--verify` da 0 huecos. Cambiar la contraseña por la Admin API **sí** cambia `createdDate` (cierra el punto pendiente de P4 y valida `--report-local-gaps`).
+  - `acr` = `"2"`, `sid`, `auth_time`, `display_name`, `cotorra_user_id` y `email_verified` en el id_token. Con `max_age=0` y `kc_action=UPDATE_PASSWORD`: reautenticación completa (contraseña y TOTP), mismo `sid`, `auth_time` posterior, `acr` 2 y `kc_action_status=success` (o `cancelled` al cancelar). **Matiz:** `max_age=0` se compara en segundos; si la última autenticación fue en el mismo segundo no pide reautenticar (no afecta a personas, sí a pruebas rápidas).
+  - Keycloak rechaza reutilizar un código TOTP ya usado.
+  - `kc_action=webauthn-register` abre `login-webauthn-register` (JavaScript de `registerByWebAuthn`; completar la passkey exige un autenticador y se verifica en las e2e/manual) y `CONFIGURE_RECOVERY_AUTHN_CODES` abre `login-login-recovery-authn-code-config` y, al confirmar, crea la credencial con `credentialData` `{"algorithm":"SHA-512","totalCodes":12,"remainingCodes":12}`; el listado de credenciales no trae `secretData`.
+  - Admin API: `GET`/`DELETE /users/{id}/credentials/{id}` como asumía el código (404 al borrar una inexistente: idempotente); `createdTimestamp` en el listado; `/users` pagina por **nombre de usuario** (no por alta), sin repetidos, y no incluye la cuenta de servicio; `DELETE /sessions/{sid}` y `POST /users/{id}/logout` (404 si no existen); la búsqueda por correo no distingue mayúsculas; `PUT` parcial de correo conserva atributos y `emailVerified`; correo duplicado, 409.
+  - Permisos de la cuenta de servicio (`view-users`, `manage-users`, `query-users`): `PUT` del realm 403 (A-04 sigue abierta: `--registration` sale con 2 y lo explica), `/clients`, `/roles`, `/events`, `/authentication/flows` y `/client-scopes` 403; `GET` del realm raíz, `/groups` y `/users/count` 200.
+  - **Discrepancia corregida:** `UpdateUserAsync(id, null, displayName)` fallaba con 400 (`error-user-attribute-required` para el correo: un `PUT` con `attributes` sin correo no vale). Ahora lee el usuario y reenvía correo, nombre de usuario y todos los atributos. Nada de la API lo usa hoy (solo el correo), pero queda probado.
+  - **Discrepancia corregida:** la regla local de correos de `--dry-run` se había supuesto más estricta (ASCII) que la de Keycloak, que acepta comillas, caracteres de U+0080 a U+FFFF (no emojis) y dominios internacionales, y rechaza guiones al principio o final de etiqueta, `_` en el dominio, puntos dobles y partes locales de más de 64 caracteres o correos de más de 254. `KeycloakEmailRules` sigue ese comportamiento medido (una prueba compara 78 casos con Keycloak real; al actualizar Keycloak hay que repetirla).
+  - Logs: el cliente de producción de la Admin API no deja correos ni identificadores en los logs de la API (HttpClient ya oculta la query).
+- **Ajustes tras la revisión:** `revoke-all-sessions` y `mfa-reset` revocan los refresh antes de rotar el stamp (más una revocación final); sin mínimo de iteraciones en `IdentityV3Hash` (se mantiene como Identity); si la base de datos falla al vincular, `idp-migrate` sale con 2, muestra los totales y los IDs creados en Keycloak sin vincular (reejecutar los vincula) y solo el tipo de la excepción; un 400 de Keycloak al crear es `correo-rechazado` solo si su `field` es `email`/`username` (real: `field=email`, `error-invalid-email`) y si no `creacion-rechazada` (el cliente solo conserva `field` y `errorMessage` si son identificadores fijos). Keycloak 26.8.2 no valida la credencial importada: un algoritmo desconocido se acepta y un JSON roto da 500 (cuenta como fallo, no como correo).
+- **No verificado:** que `idp-migrate` corra en la imagen de producción con la configuración real (solo se probó el ejecutable de la solución con variables de entorno); el tema propio en las pantallas de `kc_action`; completar el registro de una passkey (necesita autenticador); Keycloak con PostgreSQL y `start --optimized` (las pruebas usan `start-dev` con la base interna).
 
 ## 5. Web y e2e
 
