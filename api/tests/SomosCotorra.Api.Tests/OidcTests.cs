@@ -599,11 +599,12 @@ public class OidcTests(OidcFixture fx)
     }
 
     [Test]
-    public async Task El_registro_la_reautenticacion_y_el_cambio_de_contrasena_piden_prompt_y_max_age()
+    public async Task La_reautenticacion_y_el_cambio_de_contrasena_piden_max_age_y_el_registro_ya_no_pide_prompt()
     {
         var joined = await JoinAsync();
+        // El registro de Keycloak está cerrado (RF-29): «intent=register» se trata como una entrada normal, sin prompt=create.
         var register = await Flow.StartAsync(Flow.CreateClient(), "intent=register");
-        await Assert.That(register.AuthRequest["prompt"]).IsEqualTo("create");
+        await Assert.That(register.AuthRequest.ContainsKey("prompt")).IsFalse();
 
         var reauth = await Flow.StartAsync(Flow.CreateClient(), "purpose=reauth", joined.RefreshCookie);
         await Assert.That(reauth.AuthRequest["max_age"]).IsEqualTo("0");

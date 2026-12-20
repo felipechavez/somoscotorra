@@ -103,7 +103,6 @@ test("login con credenciales incorrectas muestra un error y no inicia sesión", 
 });
 
 test("registro sin invitación con usuarios existentes muestra un error", async ({ page }) => {
-  test.skip(esOidc(), "Con Keycloak el alta termina en /login?error=invite_required: lo cubre keycloak.spec.ts.");
   const cuenta = nuevaCuenta("sinInvitacion");
   await page.goto("/register");
   await page.getByLabel("Correo electrónico").fill(cuenta.email);

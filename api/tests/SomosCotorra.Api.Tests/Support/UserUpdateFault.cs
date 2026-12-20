@@ -26,11 +26,14 @@ public sealed class LinkFault : SaveChangesInterceptor
 {
     public volatile bool Armed;
 
+    /// <summary>Con <see cref="Armed"/>, el fallo es una cancelación en lugar de un error de base de datos.</summary>
+    public volatile bool Cancel;
+
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
         if (Armed && eventData.Context!.ChangeTracker.Entries<Microsoft.AspNetCore.Identity.IdentityUserLogin<Guid>>().Any(e => e.State == EntityState.Added))
-            throw new DbUpdateException("fallo simulado");
+            throw Cancel ? new OperationCanceledException() : new DbUpdateException("fallo simulado");
         return ValueTask.FromResult(result);
     }
 }

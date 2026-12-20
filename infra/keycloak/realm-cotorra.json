@@ -8,7 +8,7 @@
     "es"
   ],
   "defaultLocale": "es",
-  "registrationAllowed": true,
+  "registrationAllowed": false,
   "registrationEmailAsUsername": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,

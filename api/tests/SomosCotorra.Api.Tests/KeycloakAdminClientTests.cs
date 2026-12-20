@@ -127,8 +127,85 @@ public class KeycloakAdminClientTests
         await Assert.That(body).Contains("\"displayName\":[\"Lola\"]");
     }
 
+    private static readonly string PlainPassword = "Aa1-" + Guid.NewGuid().ToString("N");
+
     [Test]
-    public async Task Busca_por_atributo_y_por_correo_y_lista_usuarios_y_cambia_el_registro()
+    public async Task Crea_con_contrasena_con_el_cuerpo_esperado_y_la_contrasena_solo_va_en_la_credencial()
+    {
+        var (client, handler, _) = Create((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Created);
+            response.Headers.Location = new Uri("http://keycloak:8080/idp/admin/realms/cotorra/users/nuevo-1");
+            return response;
+        });
+
+        var id = await client.CreateUserWithPasswordAsync("usuario@example.com", "Lola", "local-1", PlainPassword, CancellationToken.None);
+
+        await Assert.That(id).IsEqualTo("nuevo-1");
+        var call = handler.Admin.Single();
+        await Assert.That(call.Method).IsEqualTo(HttpMethod.Post);
+        await Assert.That(call.Url).EndsWith("/admin/realms/cotorra/users");
+        using var body = System.Text.Json.JsonDocument.Parse(call.Body);
+        var root = body.RootElement;
+        await Assert.That(root.GetProperty("emailVerified").GetBoolean()).IsTrue();
+        await Assert.That(root.GetProperty("enabled").GetBoolean()).IsTrue();
+        await Assert.That(root.GetProperty("attributes").GetProperty("cotorra_user_id")[0].GetString()).IsEqualTo("local-1");
+        var credential = root.GetProperty("credentials").EnumerateArray().Single();
+        await Assert.That(credential.GetProperty("type").GetString()).IsEqualTo("password");
+        await Assert.That(credential.GetProperty("value").GetString()).IsEqualTo(PlainPassword);
+        await Assert.That(credential.GetProperty("temporary").GetBoolean()).IsFalse();
+        // En ninguna otra parte de las peticiones (ni en la URL ni en la del token) aparece la contraseña.
+        await Assert.That(handler.Requests.Count(r => r.Body.Contains(PlainPassword) || r.Url.Contains(PlainPassword))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Crear_con_contrasena_traduce_el_400_de_politica_a_password_y_el_de_correo_a_email_sin_filtrar_nada()
+    {
+        var (client, _, _) = Create((_, _) => Json(HttpStatusCode.BadRequest,
+            "{\"error\":\"invalidPasswordMinLengthMessage\",\"error_description\":\"" + PlainPassword + " usuario@example.com\"}"));
+        var policy = await Assert.ThrowsAsync<IdpAdminException>(
+            () => client.CreateUserWithPasswordAsync("usuario@example.com", "Lola", "local-1", PlainPassword, CancellationToken.None));
+
+        var (mailClient, _, _) = Create((_, _) => Json(HttpStatusCode.BadRequest,
+            "{\"field\":\"email\",\"errorMessage\":\"error-invalid-email\",\"params\":[\"email\",\"usuario@example.com\"]}"));
+        var mail = await Assert.ThrowsAsync<IdpAdminException>(
+            () => mailClient.CreateUserWithPasswordAsync("usuario@example.com", "Lola", "local-1", PlainPassword, CancellationToken.None));
+
+        await Assert.That(policy!.Status).IsEqualTo(400);
+        await Assert.That(policy.Field).IsEqualTo("password");
+        await Assert.That(mail!.Status).IsEqualTo(400);
+        await Assert.That(mail.Field).IsEqualTo("email");
+        foreach (var exception in new[] { policy, mail })
+        {
+            var text = exception.ToString();
+            await Assert.That(text).DoesNotContain(PlainPassword);
+            await Assert.That(text).DoesNotContain("usuario@example.com");
+            await Assert.That(text).DoesNotContain(Secret);
+        }
+    }
+
+    [Test]
+    public async Task Crear_con_contrasena_da_409_y_5xx_como_excepciones_tipadas_sin_la_contrasena()
+    {
+        var (conflictClient, _, _) = Create((_, _) => Json(HttpStatusCode.Conflict, "{\"errorMessage\":\"User exists with same email\"}"));
+        var conflict = await Assert.ThrowsAsync<IdpAdminException>(
+            () => conflictClient.CreateUserWithPasswordAsync("usuario@example.com", "Lola", "local-1", PlainPassword, CancellationToken.None));
+        var (failingClient, _, _) = Create((_, _) => Json(HttpStatusCode.InternalServerError, "{\"error\":\"x\"}"));
+        var failure = await Assert.ThrowsAsync<IdpAdminException>(
+            () => failingClient.CreateUserWithPasswordAsync("usuario@example.com", "Lola", "local-1", PlainPassword, CancellationToken.None));
+
+        await Assert.That(conflict!.Status).IsEqualTo(409);
+        await Assert.That(failure!.Status).IsEqualTo(500);
+        await Assert.That(failure.Field).IsNull();
+        foreach (var exception in new[] { conflict, failure })
+        {
+            await Assert.That(exception.ToString()).DoesNotContain(PlainPassword);
+            await Assert.That(exception.ToString()).DoesNotContain("usuario@example.com");
+        }
+    }
+
+    [Test]
+    public async Task Busca_por_atributo_y_por_correo_y_lista_usuarios()
     {
         var (client, handler, _) = Create((request, _) =>
             request.Method == HttpMethod.Get
@@ -138,7 +215,6 @@ public class KeycloakAdminClientTests
         var byAttribute = await client.FindByAttributeAsync("cotorra_user_id", "local-1", CancellationToken.None);
         var byEmail = await client.FindByEmailAsync("usuario@example.com", CancellationToken.None);
         var all = await client.ListUsersAsync(0, 100, CancellationToken.None);
-        await client.SetRegistrationAllowedAsync(false, CancellationToken.None);
 
         await Assert.That(byAttribute!.Id).IsEqualTo("u1");
         await Assert.That(byAttribute.Enabled).IsFalse();
@@ -148,8 +224,6 @@ public class KeycloakAdminClientTests
         await Assert.That(handler.Admin[0].Url).Contains("q=cotorra_user_id%3Alocal-1");
         await Assert.That(handler.Admin[1].Url).Contains("email=usuario%40example.com");
         await Assert.That(handler.Admin[2].Url).EndsWith("/users?first=0&max=100");
-        await Assert.That(handler.Admin[3].Method).IsEqualTo(HttpMethod.Put);
-        await Assert.That(handler.Admin[3].Body).IsEqualTo("{\"registrationAllowed\":false}");
     }
 
     // ---- 2. Validaciones: caché del token ----

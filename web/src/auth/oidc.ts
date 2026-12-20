@@ -10,16 +10,19 @@ export interface StartOptions {
   /** `reauth` vuelve a pedir contraseña y segundo factor (`max_age=0`). */
   purpose?: "reauth" | undefined;
   action?: OidcAction | undefined;
+  /** Correo con el que se rellena la pantalla de Keycloak (`login_hint`): solo ahorra escribirlo tras crear la cuenta. */
+  loginHint?: string | undefined;
 }
 
 /** URL de inicio del flujo OIDC. Se abre con navegación de página completa: la API responde con una redirección. */
-export function startUrl({ returnTo, intent, invite, purpose, action }: StartOptions = {}): string {
+export function startUrl({ returnTo, intent, invite, purpose, action, loginHint }: StartOptions = {}): string {
   const query = new URLSearchParams();
   if (returnTo) query.set("returnTo", returnTo);
   if (intent) query.set("intent", intent);
   if (invite) query.set("invite", invite);
   if (purpose) query.set("purpose", purpose);
   if (action) query.set("action", action);
+  if (loginHint) query.set("login_hint", loginHint);
   const text = query.toString();
   return text ? `/api/auth/oidc/start?${text}` : "/api/auth/oidc/start";
 }

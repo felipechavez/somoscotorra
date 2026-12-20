@@ -52,6 +52,25 @@ public sealed class KeycloakAdminClient(
         return location;
     }
 
+    public async Task<string> CreateUserWithPasswordAsync(
+        string email, string displayName, string localUserId, string password, CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["username"] = email,
+            ["email"] = email,
+            ["enabled"] = true,
+            // No hay SMTP: el correo se da por verificado porque la invitación ya acreditó a la persona (RF-29).
+            ["emailVerified"] = true,
+            ["attributes"] = Attributes(displayName, localUserId),
+            ["credentials"] = new JsonArray(new JsonObject { ["type"] = "password", ["value"] = password, ["temporary"] = false }),
+        };
+        using var response = await SendAsync(HttpMethod.Post, Admin("/users"), body, ct);
+        var location = response.Headers.Location?.Segments.LastOrDefault()?.Trim('/');
+        if (string.IsNullOrEmpty(location)) throw new IdpAdminException("Keycloak no devolvió el id del usuario creado.");
+        return location;
+    }
+
     public async Task<string> CreateMigratedUserAsync(
         string email, string displayName, string localUserId, IdpImportedPassword? password, CancellationToken ct)
     {
@@ -226,13 +245,6 @@ public sealed class KeycloakAdminClient(
         }
     }
 
-    public async Task SetRegistrationAllowedAsync(bool allowed, CancellationToken ct)
-    {
-        // PUT parcial del realm: Keycloak solo cambia los campos que llegan.
-        var body = new JsonObject { ["registrationAllowed"] = allowed };
-        using var _ = await SendAsync(HttpMethod.Put, Admin(""), body, ct);
-    }
-
     private async Task<IReadOnlyList<IdpUser>> ReadUsersAsync(string url, CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, url, null, ct);
@@ -315,7 +327,7 @@ public sealed class KeycloakAdminClient(
     private static readonly System.Text.RegularExpressions.Regex Identifier = new("^[A-Za-z0-9_.-]{1,64}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// De un 400 solo se conservan <c>field</c> y <c>errorMessage</c> si son identificadores fijos; el resto del cuerpo (que puede
+    /// De un 400 solo se conservan <c>field</c> y <c>errorMessage</c> (o <c>error</c>) si son identificadores fijos; el resto del cuerpo (que puede
     /// llevar el correo o el valor rechazado) se descarta.
     /// </summary>
     private static async Task<(string? Field, string? Reason)> ReadValidationErrorAsync(HttpResponseMessage response, CancellationToken ct)
@@ -325,7 +337,11 @@ public sealed class KeycloakAdminClient(
             var node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
             string? Fixed(string name) =>
                 node?[name] is JsonValue v && v.TryGetValue<string>(out var text) && Identifier.IsMatch(text) ? text : null;
-            return (Fixed("field"), Fixed("errorMessage"));
+            var field = Fixed("field");
+            var reason = Fixed("errorMessage") ?? Fixed("error");
+            // Un rechazo de la política de contraseñas llega sin «field»: {"error":"invalidPasswordMinLengthMessage",…}.
+            if (field is null && reason is not null && reason.StartsWith("invalidPassword", StringComparison.Ordinal)) field = "password";
+            return (field, reason);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException)
         {

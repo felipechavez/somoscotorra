@@ -21,7 +21,7 @@ public static class OidcEndpoints
     public const string InviteKey = "cotorra.invite";
     public const string FamilyKey = "cotorra.family";
     public const string StartedKey = "cotorra.started";
-    public const string IntentKey = "cotorra.intent";
+    public const string HintKey = "cotorra.hint";
     public const string ActionKey = "cotorra.action";
 
     public const string PurposeLogin = "login";
@@ -52,17 +52,21 @@ public static class OidcEndpoints
 
     private static async Task<IResult> Start(
         HttpContext http, SomosCotorraDbContext db, TokenService tokens, TimeProvider time, CancellationToken ct,
-        string? returnTo = null, string? intent = null, string? invite = null, string? purpose = null, string? action = null)
+        string? returnTo = null, string? intent = null, string? invite = null, string? purpose = null, string? action = null,
+        [Microsoft.AspNetCore.Mvc.FromQuery(Name = "login_hint")] string? loginHint = null)
     {
+        // «intent=register» se acepta por compatibilidad, pero el registro de Keycloak está cerrado (RF-29): se trata como «login».
         if (intent is not (null or "" or "login" or "register") || purpose is not (null or "" or "reauth")
-            || (!string.IsNullOrEmpty(action) && KeycloakAction(action) is null))
+            || (!string.IsNullOrEmpty(action) && KeycloakAction(action) is null)
+            || loginHint is { Length: > 256 } || (loginHint is not null && loginHint.Any(char.IsControl)))
             return ApiResults.BadRequest("Los parámetros del inicio de sesión no son válidos.");
 
         var now = time.GetUtcNow();
         var props = new AuthenticationProperties { RedirectUri = "/" };
         props.Items[ReturnToKey] = ReturnTo.Normalize(returnTo);
         props.Items[StartedKey] = now.ToUnixTimeSeconds().ToString();
-        props.Items[IntentKey] = intent == "register" ? "register" : "login";
+        // Solo rellena el correo en la pantalla de Keycloak (P-02): no autentica nada.
+        if (!string.IsNullOrWhiteSpace(loginHint)) props.Items[HintKey] = loginHint.Trim();
 
         if (!string.IsNullOrEmpty(invite))
         {

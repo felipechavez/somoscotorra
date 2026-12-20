@@ -7,8 +7,8 @@ import { registrarConKeycloak, type CuentaConFactores } from "./keycloak";
 
 export { expect } from "@playwright/test";
 export {
-  altaDeTotp, añadirAutenticadorVirtual, codigoTotp, completarRegistroEnKeycloak, decodificarBase32, dejarPasarUnSegundo, entrarConCodigoDeRecuperacion, entrarConKeycloak, escribirCredenciales, escribirTotp,
-  entrarConPasskey, esperarApp, esperarKeycloak, guardarCodigosDeRecuperacion,
+  altaDeTotp, añadirAutenticadorVirtual, codigoTotp, decodificarBase32, dejarPasarUnSegundo, entrarConCodigoDeRecuperacion, entrarConKeycloak, escribirCredenciales, escribirTotp,
+  enviarRegistroDeLaApp, entrarConPasskey, esperarApp, esperarKeycloak, guardarCodigosDeRecuperacion, primeraEntradaEnKeycloak,
   reautenticarConKeycloak, registrarConKeycloak, siguienteCodigoTotp, usarCodigoDeRecuperacion, usarPasskey,
 } from "./keycloak";
 

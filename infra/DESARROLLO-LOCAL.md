@@ -86,6 +86,17 @@ El script comprueba el `.env`, levanta la base de datos, construye la API y Keyc
 - Con `AUTH_MODE=dual` la aplicación entra con usuario y contraseña de siempre.
 - El botón de entrar con Keycloak desde la web aún no existe (incremento 5). El flujo de Keycloak se puede recorrer desde `/idp` o llamando a la API.
 
+## Registro cerrado
+
+El realm `cotorra` se importa con `registrationAllowed: false` (RF-29): Keycloak no muestra «Regístrate» propio ni sirve su página de registro. Las cuentas nuevas las crea la API (`POST /api/auth/oidc/register`) con una invitación válida, desde el formulario `/register` de la aplicación (o `/invite/<código>`); después la persona entra por Keycloak, donde da de alta el segundo factor.
+
+Keycloak solo importa el realm la primera vez, así que **un realm ya importado con el registro abierto sigue abierto** hasta que se cierre de una de estas formas:
+
+- Reimportarlo: `.\infra\levantar-local.ps1 -ResetKeycloak` (borra los usuarios de prueba de Keycloak, no los datos de la aplicación).
+- Desde la consola de administración, que solo es accesible en `http://127.0.0.1:8090`: realm `cotorra`, «Realm settings», pestaña «Login», y apagar «User registration». La cuenta de servicio de la API no puede hacerlo (no tiene `manage-realm`): da 403, a propósito.
+
+En producción la consola no se publicará: se llegará solo por un túnel SSH, y la guía de producción lo detallará cuando se despliegue Keycloak (todavía no está en `docker-compose.prod.yml`).
+
 ## Problemas frecuentes
 
 ### `keycloak-db-init` termina con «exit 2» y la API queda `unhealthy`

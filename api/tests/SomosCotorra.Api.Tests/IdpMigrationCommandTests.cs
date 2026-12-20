@@ -10,7 +10,7 @@ namespace SomosCotorra.Api.Tests;
 
 /// <summary>
 /// <c>idp-migrate</c> (RF-16, T-30): migración idempotente, <c>--dry-run</c>, <c>--sync</c>, <c>--verify</c>,
-/// <c>--registration</c> y <c>--report-local-gaps</c>, contra la base real y el doble de la Admin API. La comprobación contra
+/// <c>--report-local-gaps</c>, contra la base real y el doble de la Admin API. La comprobación contra
 /// Keycloak 26.8.2 real está en <see cref="KeycloakRealTests"/>.
 /// </summary>
 [NotInParallel(nameof(IdpMigrationCommandTests))]
@@ -195,9 +195,9 @@ public class IdpMigrationCommandTests
         await env.AddUserAsync();
         foreach (var args in new[]
         {
-            new[] { "--nada" }, new[] { "--registration" }, new[] { "--registration", "quiza" }, new[] { "--verify", "--sync" },
+            new[] { "--nada" }, new[] { "--registration", "off" }, new[] { "--registration", "on", "--dry-run" }, new[] { "--verify", "--sync" },
             new[] { "--verify", "--report-local-gaps" }, new[] { "--verify", "--dry-run" }, new[] { "--since", "2026-01-01" },
-            new[] { "--report-local-gaps", "--since", "ayer" }, new[] { "--registration", "off", "--sync" },
+            new[] { "--report-local-gaps", "--since", "ayer" }, new[] { "--registration" },
         })
         {
             var (code, output) = await env.RunAsync("dual", Args(args));
@@ -492,7 +492,7 @@ public class IdpMigrationCommandTests
         await Assert.That(code).IsEqualTo(0);
         await Assert.That(output).Contains("Simulación");
         await Assert.That(output).Contains("Se crearían: 1");
-        await Assert.That(env.Idp.Calls.Any(c => c.Op is "CreateMigratedUser" or "SyncMigratedUser" or "SetRegistration" or "UpdateUser")).IsFalse();
+        await Assert.That(env.Idp.Calls.Any(c => c.Op is "CreateMigratedUser" or "SyncMigratedUser" or "UpdateUser")).IsFalse();
         await Assert.That(await env.LinkCountAsync()).IsEqualTo(1);
         await Assert.That((await env.LinksOfAsync(a.Id)).Count).IsEqualTo(0);
     }
@@ -539,7 +539,7 @@ public class IdpMigrationCommandTests
         await AssertNoPersonalData(env, output + verify + gaps, users);
     }
 
-    // ---- 6. --sync, --verify, --registration y --report-local-gaps --------------------------------------------------------
+    // ---- 6. --sync, --verify y --report-local-gaps --------------------------------------------------------
 
     [Test]
     public async Task Sync_sobrescribe_en_keycloak_correo_nombre_y_credencial_con_los_locales()
@@ -648,30 +648,17 @@ public class IdpMigrationCommandTests
     }
 
     [Test]
-    public async Task Registration_llama_a_la_admin_api_y_dry_run_no()
+    public async Task La_opcion_registration_ya_no_existe_y_la_ayuda_no_la_cita()
     {
         await using var env = await CommandEnv.CreateAsync();
-
-        var (off, _) = await env.RunAsync("dual", Args("--registration", "off"));
-        var (on, _) = await env.RunAsync("dual", Args("--registration", "on"));
-        var (dry, output) = await env.RunAsync("dual", Args("--registration", "off", "--dry-run"));
-
-        await Assert.That(off + on + dry).IsEqualTo(0);
-        await Assert.That(env.Idp.Calls.Where(c => c.Op == "SetRegistration").Select(c => c.Id!).ToArray())
-            .IsEquivalentTo(new[] { "False", "True" });
-        await Assert.That(output).Contains("No se ha escrito nada");
-    }
-
-    [Test]
-    public async Task Registration_con_403_explica_que_falta_manage_realm_y_sale_con_2()
-    {
-        await using var env = await CommandEnv.CreateAsync();
-        env.Idp.FailOps["SetRegistration"] = new IdpAdminException("Keycloak respondió 403.", status: 403);
 
         var (code, output) = await env.RunAsync("dual", Args("--registration", "off"));
 
-        await Assert.That(code).IsEqualTo(IdpCommandHost.Failure);
-        await Assert.That(output).Contains("manage-realm");
+        await Assert.That(code).IsEqualTo(IdpCommandHost.Usage);
+        await Assert.That(output).Contains("Argumento no reconocido.");
+        await Assert.That(output).DoesNotContain("idp-migrate --registration");
+        await Assert.That(IdpMigrationCommand.Usage).DoesNotContain("registration");
+        await Assert.That(env.Idp.Calls).IsEmpty();
     }
 
     [Test]

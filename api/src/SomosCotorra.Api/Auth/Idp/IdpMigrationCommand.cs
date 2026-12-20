@@ -37,7 +37,7 @@ public static class IdpMigrationCommand
     // Margen entre la creación del usuario y la de su credencial importada, para el informe de huecos locales.
     private static readonly TimeSpan CredentialSlack = TimeSpan.FromMinutes(1);
 
-    private sealed record Options(bool DryRun, bool Sync, bool Verify, bool ReportGaps, bool? Registration, DateTimeOffset? Since)
+    private sealed record Options(bool DryRun, bool Sync, bool Verify, bool ReportGaps, DateTimeOffset? Since)
     {
         /// <summary>Cómo se obtiene la credencial de un hash. Las pruebas la sustituyen (por DI) para provocar la guarda.</summary>
         public Func<IdentityV3Hash, IdpImportedPassword> Credential { get; init; } = hash => hash.ToKeycloakCredential();
@@ -78,7 +78,6 @@ public static class IdpMigrationCommand
         var db = scope.ServiceProvider.GetRequiredService<SomosCotorraDbContext>();
         var idp = scope.ServiceProvider.GetRequiredService<IIdpAdminClient>();
 
-        if (options.Registration is { } registration) return await RegistrationAsync(idp, registration, options.DryRun, output, ct);
         if (options.Verify) return await VerifyAsync(db, idp, output, ct);
         if (options.ReportGaps) return await ReportLocalGapsAsync(db, idp, options.Since, output, ct);
         var factory = scope.ServiceProvider.GetService<Func<IdentityV3Hash, IdpImportedPassword>>();
@@ -89,15 +88,13 @@ public static class IdpMigrationCommand
     public const string Usage =
         "Uso: idp-migrate [--dry-run] [--sync]\n" +
         "     idp-migrate --verify\n" +
-        "     idp-migrate --registration on|off [--dry-run]\n" +
         "     idp-migrate --report-local-gaps [--since <fecha ISO 8601>]";
 
     private static bool TryParse(string[] args, out Options options, out string error)
     {
-        options = new Options(false, false, false, false, null, null);
+        options = new Options(false, false, false, false, null);
         error = string.Empty;
         bool dryRun = false, sync = false, verify = false, gaps = false;
-        bool? registration = null;
         DateTimeOffset? since = null;
         for (var i = 0; i < args.Length; i++)
         {
@@ -107,10 +104,6 @@ public static class IdpMigrationCommand
                 case "--sync": sync = true; break;
                 case "--verify": verify = true; break;
                 case "--report-local-gaps": gaps = true; break;
-                case "--registration":
-                    if (i + 1 >= args.Length || args[i + 1] is not ("on" or "off")) { error = "--registration necesita on u off."; return false; }
-                    registration = args[++i] == "on";
-                    break;
                 case "--since":
                     if (i + 1 >= args.Length
                         || !DateTimeOffset.TryParse(args[++i], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
@@ -122,38 +115,13 @@ public static class IdpMigrationCommand
                     return false;
             }
         }
-        var actions = (verify ? 1 : 0) + (gaps ? 1 : 0) + (registration is not null ? 1 : 0);
-        if (actions > 1) { error = "--verify, --report-local-gaps y --registration no se combinan."; return false; }
+        var actions = (verify ? 1 : 0) + (gaps ? 1 : 0);
+        if (actions > 1) { error = "--verify y --report-local-gaps no se combinan."; return false; }
         if (actions == 1 && sync) { error = "--sync solo vale al migrar."; return false; }
-        if (dryRun && (verify || gaps)) { error = "--dry-run solo vale al migrar o con --registration: --verify y --report-local-gaps ya no escriben nada."; return false; }
+        if (dryRun && (verify || gaps)) { error = "--dry-run solo vale al migrar: --verify y --report-local-gaps ya no escriben nada."; return false; }
         if (since is not null && !gaps) { error = "--since solo vale con --report-local-gaps."; return false; }
-        options = new Options(dryRun, sync, verify, gaps, registration, since);
+        options = new Options(dryRun, sync, verify, gaps, since);
         return true;
-    }
-
-    // ---- --registration -------------------------------------------------------------------------------------------------
-
-    private static async Task<int> RegistrationAsync(IIdpAdminClient idp, bool allowed, bool dryRun, TextWriter output, CancellationToken ct)
-    {
-        var word = allowed ? "activar" : "desactivar";
-        if (dryRun)
-        {
-            await output.WriteLineAsync($"Simulación: se pediría {word} el registro del realm. No se ha escrito nada.");
-            return IdpCommandHost.Ok;
-        }
-        try
-        {
-            await idp.SetRegistrationAllowedAsync(allowed, ct);
-        }
-        catch (IdpAdminException ex)
-        {
-            await output.WriteLineAsync($"No se pudo {word} el registro (Keycloak respondió {ex.Status?.ToString(CultureInfo.InvariantCulture) ?? "sin respuesta"}).");
-            if (ex.Status == 403)
-                await output.WriteLineAsync("La cuenta de servicio no tiene permiso sobre el realm (manage-realm). Cámbialo a mano en la consola de administración.");
-            return IdpCommandHost.Failure;
-        }
-        await output.WriteLineAsync(allowed ? "Registro del realm activado." : "Registro del realm desactivado.");
-        return IdpCommandHost.Ok;
     }
 
     // ---- migración ------------------------------------------------------------------------------------------------------

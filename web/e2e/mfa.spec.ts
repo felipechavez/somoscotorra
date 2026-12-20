@@ -1,7 +1,7 @@
 import { execSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 import {
-  altaDeTotp, añadirAutenticadorVirtual, codigoBase, dejarPasarUnSegundo, entrarConCodigoDeRecuperacion, entrarConKeycloak, entrarConPasskey, escribirCredenciales, esOidc, esperarApp,
+  altaDeTotp, añadirAutenticadorVirtual, codigoBase, dejarPasarUnSegundo, enviarRegistroDeLaApp, entrarConCodigoDeRecuperacion, entrarConKeycloak, entrarConPasskey, escribirCredenciales, esOidc, esperarApp,
   esperarKeycloak, expect, guardarCodigosDeRecuperacion, nuevaCuenta, reautenticarConKeycloak, siguienteCodigoTotp, test,
 } from "./support";
 
@@ -24,14 +24,10 @@ test("la primera entrada obliga a dar de alta una app de autenticación y entreg
     const page = await contexto.newPage();
     const cuenta = nuevaCuenta("alta");
     await page.goto("/register");
-    await page.getByLabel("Código de invitación (opcional)").fill(codigoBase());
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    // La cuenta se crea en el formulario de la app; la primera entrada por Keycloak pide la contraseña y obliga al TOTP.
+    await enviarRegistroDeLaApp(page, cuenta, codigoBase());
     await esperarKeycloak(page);
-    await page.getByLabel("Correo electrónico").fill(cuenta.email);
-    await page.getByLabel("Nombre visible").fill(cuenta.displayName);
-    await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
-    await page.getByLabel("Repite la contraseña", { exact: true }).fill(cuenta.password);
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await escribirCredenciales(page, cuenta);
 
     // Sin segundo factor no se sigue: Keycloak pide dar de alta TOTP antes de volver a la app.
     await expect(page.getByRole("heading", { level: 1, name: "Protege tu cuenta." })).toBeVisible();
@@ -147,6 +143,8 @@ test("quitar un método sin reautenticación reciente pide confirmar la identida
   await page.goto("/settings/security");
   await expect(metodos(page).getByRole("listitem")).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^Quitar/ })).toHaveCount(0);
+  // max_age=0 se compara en segundos: si se pide en el mismo segundo de la entrada, Keycloak no vuelve a pedir nada.
+  await dejarPasarUnSegundo(page);
   await page.getByRole("button", { name: "Confirmar identidad" }).click();
   await reautenticarConKeycloak(page, cuenta);
   await expect(page).toHaveURL(/\/settings\/security$/);

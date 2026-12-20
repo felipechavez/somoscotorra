@@ -17,6 +17,11 @@ describe("startUrl", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ intent: "register", invite: "codigo ficticio&x", returnTo: "/invite/codigo" });
   });
 
+  it("la pista de correo va como login_hint codificado y solo si se pide", () => {
+    expect(startUrl({ returnTo: "/", loginHint: "ana+a@example.com" })).toBe("/api/auth/oidc/start?returnTo=%2F&login_hint=ana%2Ba%40example.com");
+    expect(startUrl({ loginHint: "" })).toBe("/api/auth/oidc/start");
+  });
+
   it("reautenticación y acciones de Keycloak", () => {
     expect(startUrl({ purpose: "reauth", returnTo: "/settings/account" })).toBe("/api/auth/oidc/start?returnTo=%2Fsettings%2Faccount&purpose=reauth");
     for (const action of ["update_password", "configure_totp", "webauthn_register", "recovery_codes"] as const) {

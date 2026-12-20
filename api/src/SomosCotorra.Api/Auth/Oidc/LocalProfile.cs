@@ -40,6 +40,13 @@ internal static class LocalProfile
         await db.UserLogins.AsNoTracking().Where(l => l.LoginProvider == Provider && l.ProviderKey == sub)
             .Join(db.Users, l => l.UserId, u => u.Id, (_, u) => u).FirstOrDefaultAsync(ct);
 
+    /// <summary>Añade al usuario como miembro del servidor de la invitación (dentro de la transacción del alta).</summary>
+    internal static async Task AddMemberAsync(SomosCotorraDbContext db, Guid serverId, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        db.Members.Add(new Member { ServerId = serverId, UserId = userId, Role = ServerRole.Member, JoinedAt = now });
+        await db.SaveChangesAsync(ct);
+    }
+
     public static async Task<ProfileResult> EnsureAsync(
         SomosCotorraDbContext db, UserManager<User> users, RealtimeNotifier notifier, TimeProvider time,
         string sub, string? email, string? displayName, string? inviteCode, CancellationToken ct)
@@ -80,11 +87,7 @@ internal static class LocalProfile
         var linked = await users.AddLoginAsync(user, new UserLoginInfo(Provider, sub, Provider));
         if (!linked.Succeeded) return new ProfileResult(ProfileOutcome.Invalid);
 
-        if (serverId is not null)
-        {
-            db.Members.Add(new Member { ServerId = serverId.Value, UserId = user.Id, Role = ServerRole.Member, JoinedAt = now });
-            await db.SaveChangesAsync(ct);
-        }
+        if (serverId is not null) await AddMemberAsync(db, serverId.Value, user.Id, now, ct);
         await tx.CommitAsync(ct);
 
         // 7. Tras el commit: los demás miembros reciben MemberJoined.

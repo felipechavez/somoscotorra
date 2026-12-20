@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 
 /**
- * Pantallas reales del tema de Keycloak (modo `oidc`): registro con alta obligatoria de TOTP, entrada, código de recuperación
+ * Pantallas reales del tema de Keycloak (modo `oidc`): primera entrada tras el registro de la app con alta obligatoria de TOTP, entrada, código de recuperación
  * y reautenticación. Sin dependencias: el generador TOTP es el de RFC 6238 (D-45).
  */
 
@@ -110,25 +110,36 @@ export async function guardarCodigosDeRecuperacion(page: Page, cuenta: CuentaCon
 }
 
 /**
- * Registro por la interfaz: `/register` de la app (con el código de invitación, si hay), formulario de Keycloak, alta
- * obligatoria de TOTP y códigos de recuperación. Termina con la app cargada y la sesión abierta.
+ * Registro por la interfaz (registro cerrado, RF-29): formulario de `/register` de la app (con el código de invitación, si hay),
+ * que crea la cuenta por la API y lleva a Keycloak; allí la primera entrada con alta obligatoria de TOTP y códigos de
+ * recuperación. Termina con la app cargada y la sesión abierta.
  */
 export async function registrarConKeycloak(page: Page, cuenta: CuentaConFactores, inviteCode?: string): Promise<void> {
   await page.goto("/register");
-  if (inviteCode) await page.getByLabel("Código de invitación (opcional)").fill(inviteCode);
-  await page.getByRole("button", { name: "Crear cuenta" }).click();
-  await completarRegistroEnKeycloak(page, cuenta);
+  await enviarRegistroDeLaApp(page, cuenta, inviteCode);
+  await primeraEntradaEnKeycloak(page, cuenta);
   await esperarApp(page);
 }
 
-/** Desde el formulario de registro de Keycloak: datos, alta obligatoria de TOTP y códigos de recuperación. */
-export async function completarRegistroEnKeycloak(page: Page, cuenta: CuentaConFactores): Promise<void> {
-  await esperarKeycloak(page);
+/** Rellena y envía el formulario de registro de la app (la página ya está en `/register` o en una invitación con el formulario abierto). */
+export async function enviarRegistroDeLaApp(page: Page, cuenta: CuentaConFactores, inviteCode?: string): Promise<void> {
   await page.getByLabel("Correo electrónico").fill(cuenta.email);
   await page.getByLabel("Nombre visible").fill(cuenta.displayName);
   await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
   await page.getByLabel("Repite la contraseña", { exact: true }).fill(cuenta.password);
+  if (inviteCode) await page.getByLabel("Código de invitación (opcional)").fill(inviteCode);
   await page.getByRole("button", { name: "Crear cuenta" }).click();
+}
+
+/**
+ * Tras crear la cuenta en la app: Keycloak llega con el correo ya escrito (`login_hint`), pide la contraseña, obliga a dar de
+ * alta el TOTP y entrega los códigos de recuperación.
+ */
+export async function primeraEntradaEnKeycloak(page: Page, cuenta: CuentaConFactores): Promise<void> {
+  await esperarKeycloak(page);
+  const correo = (await page.getByLabel("Correo electrónico").inputValue()).toLowerCase();
+  expect(correo).toBe(cuenta.email.toLowerCase());
+  await escribirCredenciales(page, cuenta);
   await altaDeTotp(page, cuenta);
   await guardarCodigosDeRecuperacion(page, cuenta);
 }

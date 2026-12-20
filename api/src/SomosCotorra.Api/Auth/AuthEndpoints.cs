@@ -26,6 +26,10 @@ public static class AuthEndpoints
     // Clave del advisory lock que serializa los registros (arranque de la comunidad).
     internal const long RegistrationLockKey = 7_001_001;
 
+    /// <summary>Mensaje de la política de contraseñas nuevas (el registro local y el alta cerrada de OIDC dan el mismo).</summary>
+    internal const string PasswordPolicyMessage =
+        "La contraseña no cumple los requisitos (mínimo 10 caracteres, con mayúscula, minúscula, número y símbolo).";
+
     // Hash ficticio para igualar el coste de login con un correo inexistente.
     private static readonly string DummyHash = new PasswordHasher<User>().HashPassword(new User(), Guid.NewGuid().ToString("N"));
 
@@ -86,7 +90,7 @@ public static class AuthEndpoints
             // La transacción se revierte al salir: la invitación no se consume.
             if (created.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
                 return ApiResults.Conflict("No se pudo completar el registro con esos datos.");
-            errors.Add("password", "La contraseña no cumple los requisitos (mínimo 10 caracteres, con mayúscula, minúscula, número y símbolo).");
+            errors.Add("password", PasswordPolicyMessage);
             return errors.ToResult();
         }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/errors";
-import { invitesApi } from "../api/client";
+import { authApi, invitesApi } from "../api/client";
 import type { Server } from "../api/types";
 import { Alert } from "../components/Alert";
 import { AuthLayout } from "../components/AuthLayout";
@@ -118,11 +118,14 @@ interface RegisterFormProps {
   loginState?: LocationState;
   title: string;
   subtitle: string;
+  /** Modo `oidc` (registro cerrado, RF-29): la API crea la cuenta en Keycloak y después se entra por su pantalla. */
+  oidc?: boolean;
 }
 
-function RegisterForm({ initialCode, loginState, title, subtitle }: RegisterFormProps) {
+function RegisterForm({ initialCode, loginState, title, subtitle, oidc = false }: RegisterFormProps) {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -143,6 +146,13 @@ function RegisterForm({ initialCode, loginState, title, subtitle }: RegisterForm
     if (found.password || found.confirm) return;
     setBusy(true);
     try {
+      if (oidc) {
+        // La cuenta queda creada y sin sesión: la primera entrada es por Keycloak (con el alta del segundo factor).
+        const address = email.trim();
+        await authApi.oidcRegister(address, displayName, password, inviteCode.trim());
+        goTo(startUrl({ returnTo: loginState?.from ?? "/", loginHint: address }));
+        return;
+      }
       await register(email, displayName, password, inviteCode.trim());
       void navigate("/", { replace: true });
     } catch (e) {
@@ -169,37 +179,9 @@ function RegisterForm({ initialCode, loginState, title, subtitle }: RegisterForm
         <Field label="Repite la contraseña" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={invalid.confirm} />
         <Field label="Código de invitación (opcional)" autoComplete="off" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} error={apiError?.field("inviteCode")} />
         {error && !apiError?.hasFieldErrors && <Alert message={error.message} />}
-        <button type="submit" disabled={busy}>Crear cuenta</button>
-      </form>
-    </AuthLayout>
-  );
-}
-
-/** Alta con Keycloak (modo `oidc`): pide la invitación y sigue en el registro de Keycloak, que pide el resto de los datos. */
-function OidcRegisterForm({ initialCode, loginState, title, subtitle }: RegisterFormProps) {
-  const [params] = useSearchParams();
-  const [inviteCode, setInviteCode] = useState(initialCode);
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    goTo(startUrl({ intent: "register", invite: inviteCode.trim() || undefined, returnTo: loginState?.from ?? "/" }));
-  }
-
-  return (
-    <AuthLayout
-      title={title}
-      subtitle={subtitle}
-      footer={
-        <p className="auth-switch">
-          ¿Ya tienes cuenta? <Link to="/login" state={loginState}>Inicia sesión</Link>
-        </p>
-      }
-    >
-      <form onSubmit={submit} noValidate>
-        <Field label="Código de invitación (opcional)" autoComplete="off" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} />
-        <Alert message={loginErrorText(params.get("error"))} />
-        <button type="submit">Crear cuenta</button>
-        <p className="hint">Elegirás tu contraseña y activarás un segundo factor en el siguiente paso.</p>
+        {oidc && !error && <Alert message={loginErrorText(params.get("error"))} />}
+        <button type="submit" disabled={busy}>{busy && oidc ? "Creando…" : "Crear cuenta"}</button>
+        {oidc && <p className="hint">Después entrarás con tu contraseña y activarás un segundo factor.</p>}
       </form>
     </AuthLayout>
   );
@@ -212,14 +194,39 @@ export function RegisterPage() {
   if (status === "authenticated") return <Navigate to="/" replace />;
   const waiting = modeScreen(mode, retryMode);
   if (waiting) return waiting;
-  const Form = mode === "oidc" ? OidcRegisterForm : RegisterForm;
   return (
-    <Form
+    <RegisterForm
+      oidc={mode === "oidc"}
       initialCode=""
       title="Únete a la conversación."
       subtitle="Crea tu cuenta y entra con tu comunidad."
       {...(from ? { loginState: { from } } : {})}
     />
+  );
+}
+
+/**
+ * Invitación sin sesión en modo `oidc`: «Crear cuenta» abre el formulario de registro con el código relleno (RF-29) y «Ya tengo
+ * cuenta» entra con Keycloak y vuelve a la invitación.
+ */
+function OidcInvite({ code, returnTo }: { code: string; returnTo: string }) {
+  const [creating, setCreating] = useState(false);
+  if (creating) {
+    return (
+      <RegisterForm
+        oidc
+        initialCode={code}
+        title={INVITE_TITLE}
+        subtitle="Crea tu cuenta para unirte. Si ya tienes una, inicia sesión."
+        loginState={{ from: returnTo }}
+      />
+    );
+  }
+  return (
+    <AuthLayout title={INVITE_TITLE} subtitle="Crea tu cuenta para unirte. Si ya tienes una, entra.">
+      <button type="button" onClick={() => setCreating(true)}>Crear cuenta</button>
+      <button type="button" className="secondary" onClick={() => goTo(startUrl({ intent: "login", returnTo }))}>Ya tengo cuenta</button>
+    </AuthLayout>
   );
 }
 
@@ -253,14 +260,7 @@ export function InvitePage() {
     const waiting = modeScreen(mode, retryMode);
     if (waiting) return waiting;
     const returnTo = `/invite/${encodeURIComponent(code)}`;
-    if (mode === "oidc") {
-      return (
-        <AuthLayout title={INVITE_TITLE} subtitle="Crea tu cuenta para unirte. Si ya tienes una, entra.">
-          <button type="button" onClick={() => goTo(startUrl({ intent: "register", invite: code, returnTo }))}>Crear cuenta</button>
-          <button type="button" className="secondary" onClick={() => goTo(startUrl({ intent: "login", returnTo }))}>Ya tengo cuenta</button>
-        </AuthLayout>
-      );
-    }
+    if (mode === "oidc") return <OidcInvite code={code} returnTo={returnTo} />;
     return (
       <RegisterForm
         initialCode={code}

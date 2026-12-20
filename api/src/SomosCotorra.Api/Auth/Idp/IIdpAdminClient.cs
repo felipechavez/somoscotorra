@@ -39,6 +39,15 @@ public interface IIdpAdminClient
     Task<string> CreateUserAsync(string email, string displayName, string localUserId, CancellationToken ct);
 
     /// <summary>
+    /// Alta cerrada (RF-29): crea el usuario con correo verificado (<c>emailVerified=true</c>, no hay SMTP), los atributos
+    /// <c>displayName</c> y <c>cotorra_user_id</c> y la contraseña recibida como credencial no temporal, y devuelve su id de
+    /// Keycloak. La contraseña solo viaja en el cuerpo de esta petición: nunca va a un mensaje, una excepción ni un log.
+    /// Errores tipados en <see cref="IdpAdminException"/>: 400 con <see cref="IdpAdminException.Field"/> <c>password</c> (Keycloak
+    /// rechaza la contraseña por su política) o <c>email</c> (rechaza el correo), 409 (ya existe) y cualquier otro fallo (503).
+    /// </summary>
+    Task<string> CreateUserWithPasswordAsync(string email, string displayName, string localUserId, string password, CancellationToken ct);
+
+    /// <summary>
     /// Crea el usuario de la migración (RF-16): correo verificado (<c>emailVerified=true</c>), atributos <c>displayName</c> y
     /// <c>cotorra_user_id</c> y, si se indica, la contraseña importada. Devuelve su id de Keycloak. Un 400 (<see cref="IdpAdminException.Status"/>)
     /// es que Keycloak rechaza los datos (típicamente el correo) y un 409, que ya existe.
@@ -82,7 +91,4 @@ public interface IIdpAdminClient
 
     /// <summary>Borra una credencial del usuario. Idempotente: si ya no existe, no falla.</summary>
     Task DeleteCredentialAsync(string idpUserId, string credentialId, CancellationToken ct);
-
-    /// <summary>Abre o cierra el registro propio del realm (para la ventana de migración).</summary>
-    Task SetRegistrationAllowedAsync(bool allowed, CancellationToken ct);
 }

@@ -5,7 +5,7 @@ import { fieldError } from "../text";
 import type { Props } from "./types";
 
 export default function Login({ kcContext, i18n, Template, classes }: Props<"login.ftl">) {
-  const { url, messagesPerField, login, usernameHidden, auth, realm, registrationDisabled } = kcContext;
+  const { url, messagesPerField, login, usernameHidden, auth } = kcContext;
   const [busy, setBusy] = useState(false);
   // Keycloak no dice cuál de los dos falla: el mensaje va en la contraseña y los dos quedan marcados.
   const error = fieldError(messagesPerField, "password") ?? fieldError(messagesPerField, "username");
@@ -18,10 +18,11 @@ export default function Login({ kcContext, i18n, Template, classes }: Props<"log
       doUseDefaultCss={false}
       headerNode="Iniciar sesión"
       displayMessage={error === undefined}
-      displayInfo={realm.registrationAllowed && !registrationDisabled && !usernameHidden}
+      // El registro de Keycloak está cerrado (RF-29): el enlace lleva al de la app, que valida la invitación y crea la cuenta.
+      displayInfo={!usernameHidden}
       infoNode={
         <p className="auth-switch">
-          {/* El registro de la app pide la invitación antes de volver a Keycloak (D-32). */}
+          {/* El registro de la app pide la invitación y crea la cuenta; Keycloak ya no registra (D-32, RF-29). */}
           ¿No tienes cuenta? <a href="/register">Regístrate</a>
         </p>
       }

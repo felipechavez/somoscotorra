@@ -14,6 +14,9 @@ public sealed class OidcFixture : IAsyncInitializer, IAsyncDisposable
     /// <summary>Fallo a demanda del guardado de usuarios (rotación del stamp).</summary>
     public UserUpdateFault Fault { get; } = new();
 
+    /// <summary>Fallo a demanda del guardado del vínculo con Keycloak (alta cerrada: el usuario de Keycloak ya existe).</summary>
+    public LinkFault Links { get; } = new();
+
     /// <summary>Hace coincidir las lecturas de la tabla de bajas pendientes de dos procesos (prueba de la reclamación de filas).</summary>
     public ArrivalBarrierInterceptor DeletionReads { get; } = new(sql => sql.Contains("\"IdpUserDeletions\"") && sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
 
@@ -24,6 +27,7 @@ public sealed class OidcFixture : IAsyncInitializer, IAsyncDisposable
         Factory.ConfigureTestServices = services =>
         {
             services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(Fault);
+            services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(Links);
             services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(DeletionReads);
         };
         Idp.Configure(Factory, "oidc");

@@ -286,7 +286,8 @@ services.AddOptions<OpenIdConnectOptions>(OidcEndpoints.Scheme)
                 message.UiLocales = "es";
                 // Siempre se pide el nivel 2 (contraseña y segundo factor) para que Keycloak no conceda uno inferior (RF-25).
                 message.AcrValues = OidcCallback.RequiredAcrLevel.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (items.TryGetValue(OidcEndpoints.IntentKey, out var intent) && intent == "register") message.Prompt = "create";
+                // El registro de Keycloak está cerrado (RF-29): «intent=register» ya no pide prompt=create y se trata como una entrada.
+                if (items.TryGetValue(OidcEndpoints.HintKey, out var hint) && !string.IsNullOrEmpty(hint)) message.LoginHint = hint;
                 if (purpose is OidcEndpoints.PurposeReauth or OidcEndpoints.PurposeCredentialChange or OidcEndpoints.PurposeMfaAction)
                     message.MaxAge = "0";
                 // El cambio de contraseña y la gestión del segundo factor son acciones obligatorias de Keycloak (kc_action).
@@ -414,6 +415,7 @@ app.MapGet("/health", async (SomosCotorraDbContext db, CancellationToken ct) =>
 
 AuthEndpoints.Map(app);
 OidcEndpoints.Map(app);
+OidcRegisterEndpoint.Map(app);
 AccountEndpoints.Map(app);
 MfaEndpoints.Map(app);
 AvatarEndpoints.Map(app);

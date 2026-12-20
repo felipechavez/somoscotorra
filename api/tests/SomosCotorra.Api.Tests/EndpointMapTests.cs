@@ -32,6 +32,7 @@ public class EndpointMapTests(ApiFactory factory)
         Row("GET", "/api/auth/options", Anon, "disabled"),
         Row("GET", "/api/auth/oidc/start", Anon, "auth"),
         Row("GET", "/api/auth/oidc/callback", Anon, "auth"),
+        Row("POST", "/api/auth/oidc/register", Anon, "auth"),
         Row("POST", "/api/auth/register", Anon, "auth"),
         Row("POST", "/api/auth/login", Anon, "auth"),
         Row("POST", "/api/auth/refresh", Anon, "auth"),
@@ -110,8 +111,8 @@ public class EndpointMapTests(ApiFactory factory)
     [Test]
     public async Task El_inventario_de_endpoints_es_el_esperado()
     {
-        // 49 filas de RF-05 + health + webhook + hub + negotiate + 3 de OIDC (options, start y callback) + 2 de MFA (listar y quitar), sin repetidos.
-        await Assert.That(Expected.Length).IsEqualTo(58);
+        // 49 filas de RF-05 + health + webhook + hub + negotiate + 4 de OIDC (options, start, callback y registro cerrado) + 2 de MFA (listar y quitar), sin repetidos.
+        await Assert.That(Expected.Length).IsEqualTo(59);
         await Assert.That(Expected.Distinct().Count()).IsEqualTo(Expected.Length);
         await Assert.That(Actual().Order(StringComparer.Ordinal).ToList()).IsEquivalentTo(Expected.Order(StringComparer.Ordinal).ToList(), CollectionOrdering.Matching);
     }

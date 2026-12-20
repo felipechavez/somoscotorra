@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -363,21 +364,6 @@ public class KeycloakRealTests
         await Assert.That(verifyCode).IsEqualTo(0);
         await Assert.That(verify).Contains("Con segundo factor: 1; sin segundo factor: 0");
         await Assert.That((await env.LinksOfAsync(local.Id)).Single()).IsEqualTo(sub);
-    }
-
-    [Test]
-    public async Task Registration_real_falla_con_403_porque_la_cuenta_de_servicio_no_tiene_manage_realm()
-    {
-        var kc = await SharedKeycloak.GetAsync();
-        await using var env = await CommandEnv.CreateAsync(kc);
-
-        var (code, output) = await env.RunAsync("dual", IdpMigrationCommand.Name, "--registration", "off");
-
-        await Assert.That(code).IsEqualTo(IdpCommandHost.Failure);
-        await Assert.That(output).Contains("403");
-        await Assert.That(output).Contains("manage-realm");
-        var exception = await Assert.ThrowsAsync<IdpAdminException>(() => kc.CreateAdminClient().SetRegistrationAllowedAsync(false, CancellationToken.None));
-        await Assert.That(exception!.Status).IsEqualTo(403);
     }
 
     // ================= RF-27: idp-admin con Keycloak real =================
@@ -823,5 +809,202 @@ public class KeycloakRealTests
         page = await second.SubmitAsync(page, new() { ["otp"] = KeycloakBrowser.Totp(otpSecret) });
 
         await Assert.That(PageId(page)).IsEqualTo("login-login-otp");
+    }
+
+    // ================= RF-29: registro cerrado, alta por la Admin API =================
+
+    [Test]
+    public async Task El_realm_del_repositorio_tiene_el_registro_cerrado_y_keycloak_no_sirve_su_pagina_de_registro()
+    {
+        var repo = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "realm-cotorra.json")))!;
+        await Assert.That(repo["registrationAllowed"]!.GetValue<bool>()).IsFalse();
+        var kc = await SharedKeycloak.GetAsync();
+
+        // La página de registro de Keycloak (el enlace «Regístrate» del tema por defecto y la ruta directa) no se sirve.
+        using var browser = new KeycloakBrowser(kc);
+        var query = $"client_id={SharedKeycloak.ApiClientId}&response_type=code&scope=openid&redirect_uri={Uri.EscapeDataString(SharedKeycloak.WebOrigin + "/api/auth/oidc/callback")}";
+        var direct = await browser.GetAsync($"{kc.RealmUrl}/protocol/openid-connect/registrations?{query}");
+        await Assert.That(direct.Html is null || !direct.Html.Contains("password-confirm")).IsTrue();
+        await Assert.That(PageId(direct)).IsNotEqualTo("login-register");
+
+        var login = await browser.StartAsync();
+        await Assert.That(PageId(login)).IsEqualTo("login-login");
+        await Assert.That(login.Html!).DoesNotContain("/login-actions/registration");
+        await Assert.That(login.Html!).DoesNotContain("password-confirm");
+    }
+
+    [Test]
+    public async Task Crear_con_contrasena_deja_la_cuenta_verificada_con_atributos_entra_con_la_contrasena_y_pide_dar_de_alta_el_totp()
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        var client = kc.CreateAdminClient();
+        var email = NewEmail();
+        var password = NewPassword();
+        var local = Guid.NewGuid().ToString();
+
+        var id = await client.CreateUserWithPasswordAsync(email, "Ana", local, password, CancellationToken.None);
+
+        var (status, body, _) = await kc.AdminAsync(HttpMethod.Get, $"/users/{id}");
+        await Assert.That(status).IsEqualTo(200);
+        var user = JsonNode.Parse(body)!;
+        await Assert.That(user["email"]!.GetValue<string>()).IsEqualTo(email);
+        await Assert.That(user["username"]!.GetValue<string>()).IsEqualTo(email);
+        await Assert.That(user["emailVerified"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(user["enabled"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(user["attributes"]!["cotorra_user_id"]![0]!.GetValue<string>()).IsEqualTo(local);
+        await Assert.That(user["attributes"]!["displayName"]![0]!.GetValue<string>()).IsEqualTo("Ana");
+        await Assert.That((await client.FindByAttributeAsync("cotorra_user_id", local, CancellationToken.None))!.Id).IsEqualTo(id);
+        // Solo hay contraseña (no temporal): ninguna acción obligatoria de cambio y ningún segundo factor todavía.
+        await Assert.That((await CredentialsAsync(kc, id)).Select(c => Type(c!)).ToArray()).IsEquivalentTo(new[] { "password" });
+        await Assert.That(user["requiredActions"]!.AsArray().Count).IsEqualTo(0);
+        await Assert.That((await kc.DirectLoginAsync(email, password)).Status).IsEqualTo(200);
+        await Assert.That((await kc.DirectLoginAsync(email, password + "x")).Status).IsEqualTo(400);
+
+        // Primera entrada por el flujo de código con login_hint: el correo llega rellenado y, tras la contraseña, pide dar de alta el TOTP.
+        using var browser = new KeycloakBrowser(kc);
+        var page = await browser.StartAsync($"login_hint={Uri.EscapeDataString(email)}");
+        await Assert.That(PageId(page)).IsEqualTo("login-login");
+        await Assert.That(page.Html!).Contains(email);
+        page = await browser.SubmitAsync(page, new() { ["username"] = email, ["password"] = password });
+        await Assert.That(PageId(page)).IsEqualTo("login-login-config-totp");
+
+        // Alta del TOTP con el secreto de la propia pantalla (como haría la app de autenticación) y entrada con sesión.
+        var secret = System.Text.RegularExpressions.Regex.Match(page.Html!, "name=\"totpSecret\"[^>]*value=\"([^\"]*)\"").Groups[1].Value;
+        if (secret.Length == 0)
+            secret = System.Text.RegularExpressions.Regex.Match(page.Html!, "value=\"([^\"]*)\"[^>]*name=\"totpSecret\"").Groups[1].Value;
+        await Assert.That(secret.Length).IsGreaterThan(0);
+        var counter = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+        var message = new byte[8];
+        for (var i = 7; i >= 0; i--) { message[i] = (byte)(counter & 0xff); counter >>= 8; }
+        var hash = HMACSHA1.HashData(Encoding.UTF8.GetBytes(secret), message);
+        var offset = hash[^1] & 0x0f;
+        var code = (((hash[offset] & 0x7f) << 24) | (hash[offset + 1] << 16) | (hash[offset + 2] << 8) | hash[offset + 3]) % 1_000_000;
+        page = await browser.SubmitAsync(page, new() { ["totp"] = code.ToString("D6"), ["userLabel"] = "Móvil" });
+        if (PageId(page) == "login-login-recovery-authn-code-config")
+            page = await browser.SubmitAsync(page, new() { ["kcRecoveryCodesConfirmationCheck"] = "on" });
+        await Assert.That(page.Callback).IsNotNull();
+        var idToken = await browser.ExchangeAsync(page);
+        await Assert.That(idToken.GetProperty("sub").GetString()).IsEqualTo(id);
+        await Assert.That(idToken.GetProperty("acr").GetString()).IsEqualTo("2");
+        await Assert.That(idToken.GetProperty("cotorra_user_id").GetString()).IsEqualTo(local);
+    }
+
+    [Test]
+    public async Task Crear_con_contrasena_traduce_el_correo_repetido_la_contrasena_floja_y_el_correo_invalido_sin_filtrar_datos()
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        var client = kc.CreateAdminClient();
+        var email = NewEmail();
+        var password = NewPassword();
+        var id = await client.CreateUserWithPasswordAsync(email, "Ana", Guid.NewGuid().ToString(), password, CancellationToken.None);
+
+        var duplicate = await Assert.ThrowsAsync<IdpAdminException>(
+            () => client.CreateUserWithPasswordAsync(email.ToUpperInvariant(), "Otra", Guid.NewGuid().ToString(), NewPassword(), CancellationToken.None));
+        var weakEmail = NewEmail();
+        var weak = await Assert.ThrowsAsync<IdpAdminException>(
+            () => client.CreateUserWithPasswordAsync(weakEmail, "Floja", Guid.NewGuid().ToString(), "corta", CancellationToken.None));
+        var badEmail = new string('a', 65) + "@example.com";
+        var rejected = await Assert.ThrowsAsync<IdpAdminException>(
+            () => client.CreateUserWithPasswordAsync(badEmail, "Mala", Guid.NewGuid().ToString(), NewPassword(), CancellationToken.None));
+
+        await Assert.That(duplicate!.Status).IsEqualTo(409);
+        await Assert.That(weak!.Status).IsEqualTo(400);
+        await Assert.That(weak.Field).IsEqualTo("password");
+        await Assert.That(rejected!.Status).IsEqualTo(400);
+        await Assert.That(rejected.Field).IsEqualTo("email");
+        // Nada a medias: la contraseña rechazada no deja usuario y el duplicado no toca al original.
+        await Assert.That(await client.FindByEmailAsync(weakEmail, CancellationToken.None)).IsNull();
+        await Assert.That((await kc.DirectLoginAsync(email, password)).Status).IsEqualTo(200);
+        foreach (var exception in new[] { duplicate, weak, rejected })
+        {
+            var text = exception.ToString();
+            await Assert.That(text).DoesNotContain("corta");
+            await Assert.That(text).DoesNotContain(password);
+            await Assert.That(text).DoesNotContain("example.com");
+        }
+        await client.DeleteUserAsync(id, CancellationToken.None);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Vectors))]
+    public async Task Los_vectores_de_la_politica_dan_el_mismo_resultado_al_crear_con_contrasena_que_al_cambiarla(Vector vector)
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        var client = kc.CreateAdminClient();
+        var email = NewEmail();
+
+        if (!vector.Valid)
+        {
+            var rejected = await Assert.ThrowsAsync<IdpAdminException>(
+                () => client.CreateUserWithPasswordAsync(email, "V", Guid.NewGuid().ToString(), vector.Value, CancellationToken.None));
+            await Assert.That(rejected!.Status).IsEqualTo(400).Because(vector.Case);
+            await Assert.That(rejected.Field).IsEqualTo("password").Because(vector.Case);
+            await Assert.That(await client.FindByEmailAsync(email, CancellationToken.None)).IsNull().Because(vector.Case);
+            return;
+        }
+        var id = await client.CreateUserWithPasswordAsync(email, "V", Guid.NewGuid().ToString(), vector.Value, CancellationToken.None);
+        try { await Assert.That((await kc.DirectLoginAsync(email, vector.Value)).Status).IsEqualTo(200).Because(vector.Case); }
+        finally { await client.DeleteUserAsync(id, CancellationToken.None); }
+    }
+
+    [Test]
+    public async Task El_endpoint_de_registro_con_keycloak_real_crea_la_cuenta_y_si_falla_la_base_borra_el_usuario_de_keycloak()
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        var links = new LinkFault();
+        var provider = await FakeOidcProvider.StartAsync();
+        await using var _p = provider;
+        await using var factory = new ApiFactory();
+        // La API habla con el Keycloak real solo para la Admin API; el flujo de código lo cubre otra prueba.
+        provider.Configure(factory, "oidc");
+        factory.Settings["IdpAdmin:BaseUrl"] = kc.BaseUrl;
+        factory.Settings["IdpAdmin:Realm"] = SharedKeycloak.Realm;
+        factory.Settings["IdpAdmin:ClientId"] = SharedKeycloak.AdminClientId;
+        factory.Settings["IdpAdmin:ClientSecret"] = kc.AdminSecret;
+        factory.Settings["IdpAdmin:RequestTimeoutSeconds"] = "20";
+        factory.ConfigureTestServices = services =>
+        {
+            services.RemoveAll<IIdpAdminClient>();
+            services.AddSingleton<IIdpAdminClient, KeycloakAdminClient>();
+            services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(links);
+        };
+        await factory.InitializeAsync();
+        var world = await World.CreateAsync(factory);
+        var invite = (await world.CreateInviteAsync(new { maxUses = 5 })).Code;
+        var admin = kc.CreateAdminClient();
+        var email = NewEmail();
+        var password = NewPassword();
+        var http = factory.CreateAnonymous();
+
+        var created = await http.PostAsJsonAsync("/api/auth/oidc/register", new { inviteCode = invite, email, displayName = "Ana", password });
+
+        await Assert.That(created.StatusCode).IsEqualTo(System.Net.HttpStatusCode.Created);
+        var local = await factory.WithDbAsync(db => db.Users.AsNoTracking().SingleAsync(u => u.Email == email));
+        var sub = await factory.WithDbAsync(db => db.UserLogins.Where(l => l.UserId == local.Id).Select(l => l.ProviderKey).SingleAsync());
+        await Assert.That((await admin.FindByAttributeAsync("cotorra_user_id", local.Id.ToString(), CancellationToken.None))!.Id).IsEqualTo(sub);
+        await Assert.That((await kc.DirectLoginAsync(email, password)).Status).IsEqualTo(200);
+
+        // El mismo correo otra vez: 409 genérico, uno solo en Keycloak.
+        var again = await http.PostAsJsonAsync("/api/auth/oidc/register", new { inviteCode = invite, email, displayName = "Otra", password });
+        await Assert.That(again.StatusCode).IsEqualTo(System.Net.HttpStatusCode.Conflict);
+        await Assert.That(await factory.WithDbAsync(db => db.Invites.Where(i => i.Code == invite).Select(i => i.Uses).SingleAsync())).IsEqualTo(1);
+
+        // Contraseña que Keycloak (y la política local) rechazan: 400 y nada creado.
+        var weakEmail = NewEmail();
+        var weak = await http.PostAsJsonAsync("/api/auth/oidc/register", new { inviteCode = invite, email = weakEmail, displayName = "Floja", password = "corta" });
+        await Assert.That(weak.StatusCode).IsEqualTo(System.Net.HttpStatusCode.BadRequest);
+        await Assert.That(await admin.FindByEmailAsync(weakEmail, CancellationToken.None)).IsNull();
+
+        // Falla la base tras crear en Keycloak: compensación real.
+        var failedEmail = NewEmail();
+        links.Armed = true;
+        var failed = await http.PostAsJsonAsync("/api/auth/oidc/register", new { inviteCode = invite, email = failedEmail, displayName = "Falla", password = NewPassword() });
+        links.Armed = false;
+        await Assert.That(failed.StatusCode).IsEqualTo(System.Net.HttpStatusCode.InternalServerError);
+        await Assert.That(await admin.FindByEmailAsync(failedEmail, CancellationToken.None)).IsNull();
+        await Assert.That(await factory.WithDbAsync(db => db.Users.CountAsync(u => u.Email == failedEmail))).IsEqualTo(0);
+        await Assert.That(await factory.WithDbAsync(db => db.Invites.Where(i => i.Code == invite).Select(i => i.Uses).SingleAsync())).IsEqualTo(1);
+        await Assert.That(factory.Logs.Any(l => l.Contains(email) || l.Contains(failedEmail) || l.Contains(password))).IsFalse();
+        await admin.DeleteUserAsync(sub, CancellationToken.None);
     }
 }

@@ -46,6 +46,21 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
     /// <summary>Contraseñas importadas (migración y sincronización) por usuario de Keycloak.</summary>
     public ConcurrentDictionary<string, IdpImportedPassword> ImportedPasswords { get; } = new();
 
+    /// <summary>Contraseñas en claro con las que se crearon usuarios (<see cref="CreateUserWithPasswordAsync"/>), por usuario de Keycloak.</summary>
+    public ConcurrentDictionary<string, string> CreatedPasswords { get; } = new();
+
+    /// <summary>Si es true, <see cref="CreateUserWithPasswordAsync"/> rechaza la contraseña con un 400 de política, como haría Keycloak.</summary>
+    public volatile bool RejectPasswords;
+
+    /// <summary>Si es true, <see cref="CreateUserWithPasswordAsync"/> crea el usuario pero falla sin respuesta (tiempo agotado): la API no sabe si se creó.</summary>
+    public volatile bool LoseCreateResponse;
+
+    /// <summary>Si es true, <see cref="CreateUserWithPasswordAsync"/> crea el usuario y después lanza <see cref="OperationCanceledException"/> (la petición se cancela mientras Keycloak procesa el alta).</summary>
+    public volatile bool CancelAfterCreate;
+
+    /// <summary>Retraso de <see cref="CreateUserWithPasswordAsync"/> para provocar solapes entre registros simultáneos.</summary>
+    public volatile int CreateDelayMs;
+
     /// <summary>Retraso de <see cref="DeleteUserAsync"/> para provocar solapes.</summary>
     public volatile int DeleteDelayMs;
 
@@ -68,6 +83,11 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
         ByEmail.Clear();
         RejectedEmails.Clear();
         ImportedPasswords.Clear();
+        CreatedPasswords.Clear();
+        RejectPasswords = false;
+        LoseCreateResponse = false;
+        CancelAfterCreate = false;
+        CreateDelayMs = 0;
         DeleteDelayMs = 0;
     }
 
@@ -87,6 +107,27 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
     {
         await Record("CreateUser", localUserId);
         return Guid.NewGuid().ToString();
+    }
+
+    public async Task<string> CreateUserWithPasswordAsync(
+        string email, string displayName, string localUserId, string password, CancellationToken ct)
+    {
+        await Record("CreateUserWithPassword", localUserId);
+        if (CreateDelayMs > 0) await Task.Delay(CreateDelayMs, ct);
+        var key = email.ToLowerInvariant();
+        if (RejectedEmails.ContainsKey(key))
+            throw new IdpAdminException("Keycloak respondió 400.", status: 400, field: "email", reason: "error-invalid-email");
+        if (RejectPasswords)
+            throw new IdpAdminException("Keycloak respondió 400.", status: 400, field: "password", reason: "password-policy");
+        var id = Guid.NewGuid().ToString();
+        if (!ByEmail.TryAdd(key, id)) throw new IdpAdminException("Keycloak respondió 409.", status: 409);
+        Users[id] = new IdpUser(id, key, displayName, true, DateTimeOffset.UtcNow);
+        ByLocalId[localUserId] = id;
+        CreatedPasswords[id] = password;
+        Credentials[id] = [new IdpCredential(Guid.NewGuid().ToString(), "password", null, DateTimeOffset.UtcNow)];
+        if (CancelAfterCreate) throw new OperationCanceledException();
+        if (LoseCreateResponse) throw new IdpAdminException("Keycloak no respondió a tiempo.");
+        return id;
     }
 
     public async Task<string> CreateMigratedUserAsync(
@@ -148,6 +189,8 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
         await Record("DeleteUser", idpUserId);
         if (DeleteDelayMs > 0) await Task.Delay(DeleteDelayMs, ct);
         Users.TryRemove(idpUserId, out _);
+        foreach (var (email, id) in ByEmail.ToArray()) if (id == idpUserId) ByEmail.TryRemove(email, out _);
+        foreach (var (local, id) in ByLocalId.ToArray()) if (id == idpUserId) ByLocalId.TryRemove(local, out _);
     }
 
     public Task LogoutSessionAsync(string sessionId, CancellationToken ct) => Record("LogoutSession", sessionId);
@@ -176,6 +219,4 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
         await Record("DeleteCredential", idpUserId, credentialId);
         if (Credentials.TryGetValue(idpUserId, out var credentials)) credentials.RemoveAll(c => c.Id == credentialId);
     }
-
-    public Task SetRegistrationAllowedAsync(bool allowed, CancellationToken ct) => Record("SetRegistration", allowed.ToString());
 }

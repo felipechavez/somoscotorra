@@ -28,6 +28,11 @@ describe("login", () => {
     expect(container.querySelector("[style]")).toBeNull();
   });
 
+  it("con el registro de Keycloak cerrado sigue enlazando al registro de la app", async () => {
+    await renderPage("login.ftl", { realm: { registrationAllowed: false }, url: { loginAction: "/accion" } });
+    expect(screen.getByRole("link", { name: "Regístrate" }).getAttribute("href")).toBe("/register");
+  });
+
   it("enlaza el error de Keycloak con la contraseña, una sola vez y como texto", async () => {
     await renderPage("login.ftl", {
       ...context,

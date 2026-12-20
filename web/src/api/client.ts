@@ -36,6 +36,17 @@ export const authApi = {
       }),
     );
   },
+  /**
+   * Alta en modo `oidc` (registro cerrado, RF-29): la API valida la invitación y crea la cuenta en Keycloak con esta contraseña.
+   * No abre sesión: tras el 201 hay que entrar por Keycloak.
+   */
+  async oidcRegister(email: string, displayName: string, password: string, inviteCode?: string): Promise<void> {
+    await request<unknown>("/api/auth/oidc/register", {
+      method: "POST",
+      body: { email, displayName, password, inviteCode: inviteCode || null },
+      authenticated: false,
+    });
+  },
   async logout(): Promise<void> {
     try {
       await request<void>("/api/auth/logout", { method: "POST", authenticated: false, credentials: true });
