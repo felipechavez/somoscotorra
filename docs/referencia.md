@@ -188,6 +188,44 @@ Las pruebas de voz (`e2e/voz.spec.ts`) usan el LiveKit real del compose y el mic
 - La prueba de `mfa-reset` ejecuta `idp-admin`: define `E2E_IDP_ADMIN_COMMAND` con el comando que lo lanza contra esta API (p. ej. `docker compose -f infra/docker-compose.yml run --rm -T api idp-admin`); sin él se salta.
 - Para no chocar con otra instancia de Vite, `E2E_PORT` cambia el puerto (y `VITE_API_TARGET` apunta al gateway de ese stack); el origen web debe coincidir con `WEB_ORIGIN` del compose, porque de él salen la URI de retorno de OIDC y el `KC_HOSTNAME`.
 
+## Inicio de sesión con Keycloak (plan 008)
+
+**Modos** (`AUTH_MODE` → `Auth__Mode`, se lee al arrancar; `GET /api/auth/options` devuelve `{"mode": "local|dual|oidc"}` y no gasta la cuota de `auth`): `local`
+(por defecto: correo y contraseña de la API), `dual` (ambos, solo transición) y `oidc` (solo Keycloak). Cada ruta declara los modos que admite y, en otro modo, responde 404.
+
+**Flujo (`oidc`).** La web navega a `GET /api/auth/oidc/start`; la API fija `state`, `nonce` y PKCE (S256) y redirige a Keycloak en `/idp/realms/cotorra` (mismo origen). Tras la contraseña y el
+segundo factor, Keycloak vuelve a `/api/auth/oidc/callback` (lo atiende el manejador OIDC); la API valida firma, `iss`, `aud`, `exp` y `nonce`, enlaza la cuenta por el atributo
+`cotorra_user_id` (el `sub` de Keycloak se guarda como login externo), da de alta el perfil local si es la primera entrada, exige `acr` de segundo factor y abre su sesión propia:
+JWT (con `sst` y, tras una reautenticación, `rat`) y cookie de refresh de siempre. Los tokens de Keycloak no llegan al navegador y el secreto del cliente solo va por entorno.
+
+| Endpoint | Contrato |
+|---|---|
+| `GET /api/auth/oidc/start` | `dual` y `oidc`. Parámetros: `returnTo` (solo ruta relativa), `invite` (código), `login_hint` (correo, ≤ 256 caracteres), `purpose=reauth` (reautenticación reciente), `action=update_password\|configure_totp\|webauthn_register\|recovery_codes` (acción obligatoria de Keycloak). `intent=register` se acepta y se trata como entrada. Política `auth` |
+| `POST /api/auth/oidc/register` | Solo `oidc`. `{email, displayName, password, inviteCode}`. La API crea la cuenta (perfil local y usuario de Keycloak con la contraseña) sin sesión: 201 `{}`; 403 genérico sin invitación válida (salvo el primer usuario); 409 genérico si el correo existe; 400 por campo (`email`, `password`, la misma política que el registro local). Borra de Keycloak lo que haya quedado si algo falla. Política `auth` |
+| `GET /api/me/mfa` y `DELETE /api/me/mfa/{credentialId}` | Solo `oidc`, con sesión. Lista y quita segundos factores (`totp`, `passkey`, `recovery-codes`); quitar exige reautenticación reciente y no deja la cuenta sin segundo factor. Política `account` |
+| Reautenticación reciente | Las operaciones sensibles en `oidc` (contraseña, correo, borrado, quitar un factor) piden un JWT con `rat` de menos de `Auth__ReauthMinutes` (5): si falta, 403 `{reauth: true}` (nunca 401, que el cliente tomaría por sesión caducada) y la web abre `start?purpose=reauth` |
+
+`local` y `dual` conservan `POST /api/auth/register`, `/login`, `/refresh` y `/logout`; en `oidc` solo siguen `refresh` y `logout`. `logout` cierra también la sesión de SSO en Keycloak (mejor esfuerzo).
+
+**Reconciliación y borrado.** Un servicio en segundo plano (cada `Oidc__ReconcileMinutes`, 5; no hace nada en `local`) compara los vínculos locales con Keycloak: expulsa a quien
+ya no está en Keycloak o está deshabilitado y, con `Oidc__DeleteOrphans=true` (fijo en producción; por defecto `false`), borra de Keycloak a quien no tenga perfil local pasadas
+`Oidc__OrphanGraceHours` (24 h). Salvaguardas: un listado vacío o con más del 10 % de ausencias (`Oidc__MaxMissingRatio`) no actúa. Borrar la cuenta en la app la borra también en Keycloak (con reintentos).
+
+**Subcomandos del ejecutable de la API** (`docker compose -f infra/docker-compose.prod.yml run --rm -T api <subcomando>`; usan la misma configuración y no levantan el servidor web; solo imprimen totales e IDs):
+
+| Subcomando | Qué hace |
+|---|---|
+| `idp-migrate [--dry-run] [--sync]` | Crea en Keycloak los usuarios locales con su hash importado (Identity v3) y los vincula. Idempotente. `--dry-run` no escribe. `--sync` sobrescribe en Keycloak contraseña, correo y nombre con los locales (no vale en `oidc`) |
+| `idp-migrate --verify` | Comprueba vínculo, usuario habilitado y contraseña de cada usuario activo; informa de quién tiene segundo factor. Salida 1 si hay huecos |
+| `idp-migrate --report-local-gaps [--since <ISO 8601>]` | Cuentas que la base local no puede atender si se vuelve a `local` (sin hash local o con la contraseña cambiada en Keycloak después de `--since`) |
+| `idp-admin mfa-reset <userId>` | Borra los segundos factores de un usuario, revoca sus sesiones y cierra su SSO |
+| `idp-admin revoke-all-sessions --yes` | Rota el sello de seguridad y revoca los refresh de **todos** los usuarios (sin `--yes`, no cambia nada y sale con 64) |
+
+Códigos de salida: 0 correcto; 1 queda trabajo manual; 2 fallo (Keycloak o base de datos) o configuración incompleta; 64 uso incorrecto. El procedimiento del corte, la vuelta atrás y `mfa-reset` están en
+[../infra/PRODUCCION.md](../infra/PRODUCCION.md).
+
+**Tema de Keycloak.** `web/idp-theme/` (Keycloakify): `npm run build:idp-theme` genera `cotorra-theme.jar` (necesita Java 21 y Maven; `infra/keycloak.Dockerfile` lo construye sin instalarlos en tu equipo). La CSP de `/idp` es propia (con `'unsafe-inline'` en scripts y estilos y `data:` en imágenes para el QR) y vive en `infra/Caddyfile`.
+
 ## Registro
 
 El registro está cerrado: se necesita un código de invitación. Solo el primer usuario de una instalación vacía puede registrarse sin código.

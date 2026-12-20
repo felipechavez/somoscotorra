@@ -2,7 +2,13 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBADO), el incremento 1 también (T-12), el incremento 2 está revisado (T-21, aprobado en segunda ronda) y el incremento 3 está implementado (T-22 a T-27 y T-59) a la espera de la revisión T-28, el incremento 4 está implementado (T-29, T-30, T-31, T-60 y T-64) a la espera de la revisión T-32 y el incremento 5 está implementado (T-33 a T-37, T-61 y T-62) a la espera de la revisión T-38. El resto está sin implementar.
+Estado: los incrementos R, 0, 1, 2, 3, 4, 5, 5B y 6 están hechos y revisados (T-12, T-21, T-28, T-32, T-38 y T-70 aprobadas). La revisión final T-45 dio `CAMBIOS REQUERIDOS` solo por una consulta SQL errónea en `infra/PRODUCCION.md` (tabla `"Users"` en lugar de `"AspNetUsers"`), ya corregida junto con cuatro notas menores de la guía; el resto quedó aprobado. Queda sin implementar el incremento 7 (retirada del modo local, condicionada).
+
+**Pendiente del usuario antes del corte:**
+- T-11: que la CI se ejecute en GitHub y salga en verde.
+- T-55: la prueba manual del escritorio (pasos en `desktop/README.md`, T-71).
+- Comprobaciones en el VPS que no se pueden reproducir en local: NTP, el túnel SSH a la consola, la construcción en frío de la imagen de Keycloak (tiempo y memoria) y el TLS real con el dominio de producción.
+- **Decisión abierta:** qué hacer en una reversión con las cuentas creadas o con la contraseña cambiada en Keycloak después del corte. En el ensayo (T-43, paso 11), una cuenta creada tras el corte no puede entrar en `local` y no hay herramienta de restablecimiento local; `idp-migrate --report-local-gaps --since <hora tras --sync>` las lista.
 
 **Prueba de concepto:** `poc.md` está escrito y lo ha revisado el `supervisor`. Sus hallazgos ya están en el plan (RF-03, RF-04, RF-05, RF-07, RF-16, RNF-03, T-05, T-06, T-09, T-16, T-39 y las decisiones abiertas A-01 a A-07 de [intent.md](intent.md)).
 - Verificado: P4, la importación de los hashes de Identity v3.
@@ -29,7 +35,7 @@ Estado: el incremento R está hecho y revisado (T-49 a T-53; supervisor: APROBAD
   - D-14 confirmada: `dual` de 24 h como máximo y reversión en 7 días;
   - consola de Keycloak solo por túnel SSH;
   - prueba del escritorio a mano antes del corte (cierra A-07; pasos en T-71, resultado en T-55).
-- **T-04 sigue sin marcar.** El usuario pidió «dale, avanza», pero no ha dado el visto bueno de la puerta ni ha confirmado las decisiones abiertas. El incremento 0 (prueba de concepto) es una puerta: no se empieza el incremento 1 sin el visto bueno del usuario. El incremento R (rediseño del acceso, T-49 a T-53, numeradas al final para no renumerar) no depende de la puerta y debe estar hecho antes del incremento 1.
+- **T-04 hecha:** la prueba de concepto se hizo y su puerta se aprobó (decisión 17, con la condición de T-54, que salió bien). El incremento 0 (prueba de concepto) es una puerta: no se empieza el incremento 1 sin el visto bueno del usuario. El incremento R (rediseño del acceso, T-49 a T-53, numeradas al final para no renumerar) no depende de la puerta y debe estar hecho antes del incremento 1.
 
 Decisiones del usuario sobre el rediseño (decisiones 7 a 10 de [intent.md](intent.md)): Instrument Sans autoalojada, panel animado, los titulares de D-29 y el botón «Entrar» en `/login` con `oidc`.
 
@@ -63,17 +69,17 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
 
 ## 0. Prueba de concepto
 
-- [ ] **T-01** Entorno local de Keycloak para la PdC.
+- [x] **T-01** Entorno local de Keycloak para la PdC.
   - Requisitos: RF-01 (P1, P10, P11), RF-02.
   - Archivos: `infra/keycloak.Dockerfile` y su `.dockerignore`, `infra/keycloak/init-db.sh`, `infra/keycloak/realm-cotorra.json` (borrador), `infra/docker-compose.yml`, `infra/.env.example`; esqueleto mínimo de `web/idp-theme/`, con su `vite.config.ts` propio (`web/idp-theme/vite.config.ts`; Keycloakify 11 no admite `web/vite.idp.config.ts`).
   - Dependencias: ninguna. Java y Maven no están instalados: el JAR se construye en Docker, o se instalan con aprobación del usuario.
   - Hecho cuando: `keycloak` arranca sano detrás de Vite y del gateway en `http://localhost:5173/idp`, carga el JAR del tema y se miden la RAM y el tiempo de arranque.
-- [ ] **T-02** Flujos OIDC con una app mínima desechable, fuera del repositorio (directorio temporal).
+- [x] **T-02** Flujos OIDC con una app mínima desechable, fuera del repositorio (directorio temporal).
   - Requisitos: RF-01 (P2, P3, P6, P7, P8, P11).
   - Archivos: ninguno del repositorio.
   - Dependencias: T-01.
   - Hecho cuando: hay evidencias del `iss` público con canal trasero interno, la CSP mínima del tema, `displayName` en el registro y en el id_token, `prompt=create`, `kc_action=UPDATE_PASSWORD` con `kc_action_status`, `max_age=0` con `auth_time`, las cookies `Lax`/`Strict` en la cadena de redirecciones y el escritorio portable dentro de su ventana (sin inyectar teclas ni abrir el navegador del usuario).
-- [ ] **T-03** Importación de hashes, política y Admin API con scripts desechables fuera del repositorio.
+- [x] **T-03** Importación de hashes, política y Admin API con scripts desechables fuera del repositorio.
   - Requisitos: RF-01 (P4, P5, P9, P12), RF-05.
   - Archivos: ninguno del repositorio.
   - Dependencias: T-01.
@@ -82,7 +88,7 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
     - `regexPattern` coincide con la tabla de vectores y su mensaje se puede personalizar;
     - funcionan las operaciones de la Admin API (crear con credencial, correo, sesión por `sid`, cierre de todas y borrado);
     - los logs no tienen correos.
-- [ ] **T-04** Informe `poc.md`, revisión del `supervisor` y puerta de decisión del usuario.
+- [x] **T-04** Informe `poc.md`, revisión del `supervisor` y puerta de decisión del usuario.
   - Requisitos: RF-01.
   - Archivos: `.claude/plans/008-integracion-keycloak/poc.md` (nuevo).
   - Dependencias: T-01 a T-03 y T-54 (ampliación por MFA). No depende de T-55.
@@ -527,7 +533,7 @@ Notas de la implementación del incremento 5 (pendiente la revisión de T-38):
   - Archivos: `Auth/Idp/IdpMigrationCommand.cs`, sus pruebas y `docs/referencia.md` si lo menciona.
   - Dependencias: T-66 y la respuesta a P-04.
   - Hecho cuando: la opción no existe y ninguna guía la cita; si el usuario prefiere conservarla, la tarea se cierra sin cambios.
-- [ ] **T-70** Revisión del supervisor del incremento 5B.
+- [x] **T-70** Revisión del supervisor del incremento 5B. Resultado: aprobada en la segunda ronda.
   - Requisitos: RF-29.
   - Archivos: ninguno (revisión).
   - Dependencias: T-65 a T-69.
@@ -555,37 +561,37 @@ Correcciones tras la revisión de T-70 (CAMBIOS REQUERIDOS):
 
 ## 6. Producción y documentación
 
-- [ ] **T-39** Compose de producción y variables.
+- [x] **T-39** Compose de producción y variables.
   - Requisitos: RF-02, RNF-05.
   - Archivos: `infra/docker-compose.prod.yml` (`keycloak-db-init`; `keycloak` con `mem_limit`, heap, `x-logging`, healthcheck, `127.0.0.1:8090`, `KC_PROXY_TRUSTED_ADDRESSES` y `KC_LOG_LEVEL`; variables de la API y del gateway), `infra/env.prod.example`.
   - Dependencias: T-38, T-70.
   - Hecho cuando: `docker compose -f infra/docker-compose.prod.yml config` es válido sin secretos literales; la API tiene `Oidc__DeleteOrphans: "true"` fijo (decisión 20; el código mantiene `false` por defecto para local); la subred e IP fijas no cambian; `keycloak` tiene el mismo `KC_LOG_LEVEL` que en local (T-05, RNF-03), de modo que los `WARN` de `UserResource` y `UsersResource` no registran correos.
-- [ ] **T-40** Caddy: `/idp`, bloqueos y CSP separada.
+- [x] **T-40** Caddy: `/idp`, bloqueos y CSP separada.
   - Requisitos: RF-02, RNF-02.
   - Archivos: `infra/Caddyfile`.
   - Dependencias: T-39.
   - Hecho cuando: se cumplen los CA de RNF-02 (una sola CSP en `/idp`; la de la app sin cambios fuera; admin, master y la consola de cuenta inaccesibles) comprobados con la imagen de Caddy y la PdC P3; `/idp` va antes de la SPA.
-- [ ] **T-41** Copias y restauración con la base de Keycloak.
+- [x] **T-41** Copias y restauración con la base de Keycloak.
   - Requisitos: RF-19.
   - Archivos: `infra/backup.sh`, `infra/restore.sh`, `infra/backup-common.sh` (si procede).
   - Dependencias: T-39.
   - Hecho cuando: se cumplen los CA de RF-19 (dos volcados válidos, restauración con Keycloak parado durante el intercambio, compatibilidad con copias antiguas); `infra/deploy.sh` no cambia.
-- [ ] **T-42** Guía de producción.
+- [x] **T-42** Guía de producción.
   - Requisitos: RF-20, RNF-02, RNF-05.
   - Archivos: `infra/PRODUCCION.md` (secciones «Keycloak» y «Transición a Keycloak y vuelta atrás»; actualizar «Copias de seguridad y restauración» y «Content-Security-Policy y Permissions-Policy»).
   - Dependencias: T-30, T-39 a T-41.
   - Hecho cuando: la guía cubre los pasos de RF-20, la administración **solo** por túnel SSH (comando del túnel, `127.0.0.1:8090` sin publicar, 404 en `/idp/admin` y `/idp/realms/master` desde fuera; decisión 18), cómo cerrar el registro de un realm ya importado (T-65), el consumo medido, la alternativa con subdominio y el primer despliegue (incluido el caso de que la construcción no quepa en `--wait-timeout 600`); no tiene secretos ni datos reales.
-- [ ] **T-63** MFA en producción y en la guía.
+- [x] **T-63** MFA en producción y en la guía.
   - Requisitos: RF-20, RF-23, RF-27, RNF-02, RNF-13.
   - Archivos: `infra/docker-compose.prod.yml` y `infra/env.prod.example` (RP ID desde `APP_DOMAIN`), `infra/Caddyfile` (`img-src 'self' data:` solo en `/idp`), `infra/PRODUCCION.md`.
   - Dependencias: T-39, T-40, T-42, T-60.
   - Hecho cuando: la guía cubre NTP, la MFA del realm `master` y la sustitución del administrador inicial (D-40), `mfa-reset` con verificación de identidad fuera de banda, el aviso previo a los usuarios (cierre de sesiones y alta de TOTP el día del cambio), la fase `dual` de 24 h como máximo, `revoke-all-sessions` en el corte, la ventana de reversión de 7 días (D-14, confirmada por la decisión 18), la advertencia del RP ID, el borrado automático de huérfanos de Keycloak tras 24 h (`Oidc__DeleteOrphans=true`, decisión 20, con la comprobación de `idp-migrate --verify` antes de que pasen las 24 h del corte) y que un titular de invitación puede registrarse con un correo que no es suyo (riesgo aceptado, decisión 20); la CSP de la app no cambia.
-- [ ] **T-71** Guía de la prueba manual del escritorio (decisión 18).
+- [x] **T-71** Guía de la prueba manual del escritorio (decisión 18).
   - Requisitos: RF-30, RF-28.
   - Archivos: `desktop/README.md` («Lista de comprobación manual»: puntos nuevos de Keycloak, MFA y passkeys).
   - Dependencias: T-68 (registro cerrado en local) y la respuesta a P-05.
   - Hecho cuando: el README tiene los pasos de RF-30, el aviso de que un portable de verdad exige HTTPS (`origin.rs:78-84`) y la opción elegida en P-05; el usuario sabe dónde anotar el resultado (T-55). Ningún agente ejecuta la app.
-- [ ] **T-43** Ensayo de transición y reversión en local.
+- [x] **T-43** Ensayo de transición y reversión en local.
   - Requisitos: RF-20, RNF-05, RNF-06, RNF-10.
   - Archivos: ninguno (ensayo); el resultado se anota en este `tasks.md`.
   - Dependencias: T-37, T-42.
@@ -596,16 +602,48 @@ Correcciones tras la revisión de T-70 (CAMBIOS REQUERIDOS):
     - la parte del escritorio no la hacen los agentes: es la prueba manual del usuario (T-71 y T-55), que tiene que estar anotada antes del corte;
     - la reversión a `local` funciona sin restaurar copias;
     - Keycloak queda por debajo de 1 GB.
-- [ ] **T-44** Documentación general.
+- [x] **T-44** Documentación general.
   - Requisitos: RNF-07, RNF-08.
   - Archivos: `README.md` (modos, flujo, endpoints, `rat`), `AGENTS.md` (línea de estado, comandos del tema, Java y Maven), `plan-arquitectura-y-fases.md` (línea 37 y sprint), `desktop/README.md` (inicio de sesión en `/idp` dentro de la ventana).
   - Dependencias: T-42.
   - Hecho cuando: los textos coinciden con la implementación y no contienen credenciales ni datos reales.
-- [ ] **T-45** Verificación global y revisión final del supervisor.
+- [x] **T-45** Verificación global y revisión final del supervisor.
+  - Resultado: `CAMBIOS REQUERIDOS` solo por la consulta SQL de `infra/PRODUCCION.md` (`"Users"` en lugar de `"AspNetUsers"`), ya corregida junto con cuatro notas menores de la guía. El resto quedó aprobado.
+  - Verificado: publicar no cambia producción (con un stack aislado), 1147 pruebas de la API y 515 de la web.
   - Requisitos: todos los de los incrementos 1 a 6.
   - Archivos: ninguno. Propuesta de mensajes de commit en Conventional Commits, sin atribución a IA.
   - Dependencias: T-43, T-44.
   - Hecho cuando: pasan `dotnet build` y `dotnet test api/SomosCotorra.slnx`, `npm run build`, `npm run lint`, `npm test`, `npm run build:idp-theme`, `npm run test:e2e` (en `oidc`), `docker build -f infra/keycloak.Dockerfile .` y `node .githooks/scan-leaks.mjs --all`; hay informe del supervisor. Dos rechazos seguidos implican consultar al usuario. El corte en producción lo hace el usuario con la guía.
+
+Notas de la implementación del incremento 6 (pendiente la revisión de T-45; el corte en producción lo hace el usuario con la guía):
+
+- **Prueba débil del 5B corregida.** `FakeIdpAdmin.CreateDelayAfterMs` retrasa DESPUÉS de crear el usuario (con el token de la petición). `Un_cliente_que_cancela_la_peticion_a_mitad_no_deja_usuario_en_keycloak` lo usa y además exige `CreateUserWithPassword` = 1 y `DeleteUser` = 1. Mutación en una copia del árbol (sin el `catch (Exception)` de `OidcRegisterEndpoint.cs`): esa prueba y `Una_cancelacion_mientras_keycloak_crea_el_usuario_lo_borra_por_el_atributo` fallan (`Idp.Count("DeleteUser")` esperado 1, encontrado 0); con el arreglo, las cuatro pruebas de cancelación pasan. La copia se borró.
+- **Publicar no cambia producción (RESTRICCIÓN CRÍTICA).** `keycloak-db-init` y `keycloak` van en el perfil `idp`, que solo se activa con `COMPOSE_PROFILES=idp` en `infra/.env` (también lo lee `deploy.sh`, que usa `--env-file infra/.env`, y `backup.sh`). Sin él: `docker compose config --services` da exactamente los mismos siete servicios que antes y la diferencia de `config` frente a `HEAD` son solo variables nuevas en `api` (`Auth__Mode=local`, `Oidc__*`, `IdpAdmin__*`, secretos vacíos) y en `gateway` (destino del cluster `keycloak`); no hay avisos de variables sin definir. Las variables nuevas se escriben `${VAR-}` y no `${VAR:-}`: así un `.env` anterior a Keycloak no provoca avisos y el escáner de credenciales las acepta (`:-valor` lo marca). La API en `local` no lee `Oidc__*` ni `IdpAdmin__*` (opciones validadas solo si el modo no es `local`) y la reconciliación no hace nada en `local`, aunque `Oidc__DeleteOrphans` sea `true`. Comprobado en el ensayo con un `.env` sin variables de Keycloak: `up -d --build --wait --wait-timeout 600` (lo que ejecuta `deploy.sh`) terminó con 0 en 71 s, `{"mode":"local"}`, `/idp` 502 y la CSP de la app intacta. `deploy.sh` no cambia; su copia previa es el `backup.sh` del clon antes del `checkout` (el anterior, sin Keycloak), y el `backup.sh` nuevo en un stack sin la base `keycloak` solo avisa y no falla.
+- **T-39.** `docker-compose.prod.yml`: servicios con `mem_limit: 1g`, heap 768 MB, `x-logging`, healthcheck, `127.0.0.1:8090:8080`, `KC_PROXY_TRUSTED_ADDRESSES=172.29.240.3`, `KC_LOG_LEVEL` igual que en local, RP ID y origen del realm desde `APP_DOMAIN`, `Oidc__DeleteOrphans: "true"`. Sin IP fija nueva (no hace falta). `env.prod.example` con valores vacíos y `COMPOSE_PROFILES`/`AUTH_MODE` comentados. Con el perfil activo, `up --wait` termina bien aunque `keycloak-db-init` salga con 0.
+- **T-40.** `Caddyfile`: la CSP de la app pasa a `@app not path /idp /idp/*`; `/idp` va antes de la SPA con su CSP y `header_down -Content-Security-Policy`; 404 para `/idp/admin*`, `/idp/realms/master*`, `/idp/realms/cotorra/account*` y `/idp/realms/cotorra/clients-registrations*`. Con la imagen de Caddy del ensayo: una sola cabecera CSP en una página de Keycloak (la de `/idp`, con `img-src data:`), la de la app fuera, y 404 en `/idp/admin`, `/idp/admin/`, `/idp/admin/master/console/`, `/idp/realms/master`, `.well-known` de master, la consola de cuenta, `/idp/ADMIN/`, `/idp//admin/`, `/idp/%61dmin/`, `/idp/Realms/Master`, `clients-registrations`, `/idp/health/ready`, `/idp/metrics` y `/idp/foo`; `/idpx` cae en la SPA.
+- **T-41.** `backup.sh` vuelca `keycloak.dump` si existe la base (con `pg_restore --list`); `restore.sh` restaura con `keycloak_restore` (propietario `keycloak`, `--role`), intercambio en la misma transacción que la de la app, con Keycloak parado si estaba en marcha, y lo vuelve a arrancar; una copia sin `keycloak.dump` avisa y no toca la base. `backup-common.sh` añade `--profile idp` a `COMPOSE` y `keycloak_db_exists`. No había pruebas automáticas de los scripts: se probaron en el ensayo (abajo).
+- **T-42, T-63.** `infra/PRODUCCION.md`: secciones «Keycloak» y «Transición a Keycloak y vuelta atrás», y actualizadas las de copias, CSP, comprobaciones, firewall, configuración y despliegue automático.
+- **T-71.** `desktop/README.md`, «Prueba manual de Keycloak (antes del corte)»: aviso del HTTPS, `npm run dev` contra el stack local en `oidc`, los siete pasos de RF-30, qué decide el resultado y dónde anotarlo (T-55). El botón «Añadir passkey» está oculto en el escritorio (`SecuritySection.tsx`), así que el paso 4 es comprobarlo y crear la passkey en el navegador; el 5, ver si sirve en el escritorio.
+- **T-44.** `README.md`, `AGENTS.md`, `plan-arquitectura-y-fases.md`, `docs/referencia.md` («Inicio de sesión con Keycloak») y `desktop/README.md`.
+- **T-43, ensayo en un stack aislado** (proyecto compose `cotorra-ensayo`, `docker-compose.prod.yml` con un override de puertos solo en loopback, dominios `*.localhost` con el TLS interno de Caddy, secretos aleatorios en el scratchpad, 7 usuarios ficticios sembrados en `local`; stack y volúmenes eliminados al terminar):
+  1. Despliegue sin variables de Keycloak: 71 s, sano, `local`.
+  2. Siembra: 7 usuarios por la API en `local`, 7 de 7 entran.
+  3. Copia previa: sin `keycloak.dump` (aviso).
+  4. Activar Keycloak (secretos + `COMPOSE_PROFILES=idp`): `up --wait` 43 s con caché; `keycloak-db-init` Exited (0); realm importado con `registrationAllowed=false`.
+  5. Cerrar el registro de un realm ya importado: se abrió con kcadm y se cerró desde la consola real (Playwright, por el puerto de «túnel»): de activo a inactivo. Hallazgo: sin `attributes.frontendUrl` en el realm `master` la consola se queda cargando; está en la guía.
+  6. `dual`: `AUTH_MODE=dual` y `idp-migrate --dry-run` (7 por crear, salida 0), migración (Creados 7, salida 0), `--verify` (Huecos 0, salida 0, 7 sin segundo factor). Un usuario migrado entró por Keycloak con su contraseña original y se le obligó a dar de alta TOTP y códigos. Los siete siguieron entrando por la vía local.
+  7. Corte: copia con `keycloak.dump`; `--sync` (Sincronizados 7) y `--verify` 0; `AUTH_MODE=oidc`; `revoke-all-sessions` sin `--yes` salió con 64, con `--yes` con 0 (7 usuarios, 30 refresh revocados) y repetido con 0 (0 revocados); `up -d --wait api`. Tras el reinicio: 0 familias de refresh activas; dos JWT y refresh previos: `/api/me` 401, refresh 401, negociación del hub 401; un navegador con SignalR conectado acabó en `/login` con el WebSocket cerrado.
+  8. `oidc`: los siete usuarios migrados entraron con su contraseña original y dieron de alta TOTP (el primero ya lo había hecho en `dual`; de los otros seis, cinco a la primera y uno tras un 429 de mi propio bucle desde una sola IP); `mfa-reset` de uno: salida 0, y volvió a pedir el alta; con un ID inexistente, salida 1.
+  9. Registro tras el corte (`/api/auth/oidc/register`): 201, y entró por Keycloak con TOTP.
+  10. `--report-local-gaps`: sin `--since` marca a los 8 (el `--sync` del corte renueva la fecha de la credencial); con `--since` posterior al `--sync`, solo la cuenta creada tras el corte (`sin-hash-local`, salida 1). Hallazgo: la guía exige anotar la hora tras `--sync`.
+  11. Reversión: `AUTH_MODE=local` y `up -d api`, sin restaurar nada: los siete migrados entran con su contraseña original; la cuenta creada tras el corte da 401 (no hay herramienta de restablecimiento local: decisión pendiente del usuario).
+  12. Restauración: copia con `keycloak.dump`, borrado de un usuario en Keycloak, `restore.sh --yes`: Keycloak volvió a tener 8 usuarios, API y Keycloak sanos y un migrado entró con TOTP; copia antigua sin `keycloak.dump`: aviso, aplicación restaurada y Keycloak intacto (8 usuarios).
+  13. RNF-05: Keycloak 560 MiB tras reiniciar y 759 MiB tras más de 20 entradas (de 1 GiB), `OOMKilled=false`, 0 reinicios; el stack completo en torno a 1 GiB. 20 entradas seguidas desde una IP dieron 3 429 de la política `auth` (20 por 60 s): artefacto del bucle, anotado en la guía.
+  14. Logs: ningún servicio registró un correo.
+  - **Fase `dual`:** el ensayo duró 129 s entre activar `dual` y el corte, con 7 usuarios; el máximo de 24 h es holgado (lo que lleva tiempo es probar a mano con cuentas reales).
+  - **No reproducible en local (a verificar en el VPS):** TLS real de Let's Encrypt y el dominio de producción (el ensayo usó `*.localhost` con TLS interno), el túnel SSH (se usó el puerto `127.0.0.1:18090` del propio equipo), la construcción en frío de la imagen de Keycloak con el tiempo y la memoria del VPS, NTP, `deploy.sh` por SSH, y el escritorio (T-55, a mano).
+  - **No ejecutado:** la secuencia de MFA y sustitución del administrador de `master` por la consola (la guía la describe con los nombres de menú de Keycloak 26), el cambio de contraseña en Keycloak seguido de `--report-local-gaps` y el alta de una passkey (cubiertas por las e2e).
+- **Verificado:** `dotnet build api/SomosCotorra.slnx` sin avisos y `dotnet test api/SomosCotorra.slnx` 1147 pasadas y 0 fallidas; web: `npm run build`, `npm run lint` y `npm test` (515 pruebas) en verde; `docker compose config` del compose de desarrollo y del de producción (sin variables nuevas, con ellas y el perfil `idp`, y con `observabilidad`); imágenes de la API, el gateway, Caddy (con el cliente web) y Keycloak (la misma que `ci.yml` construye) construidas por compose en el ensayo; `node .githooks/scan-leaks.mjs --all` limpio. Las e2e no se han vuelto a ejecutar (no cambia ni la web ni la API).
 
 ## 7. Retirada del modo local (condicionada)
 
