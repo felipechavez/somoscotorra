@@ -500,13 +500,16 @@ public class OidcRegisterTests
     {
         var email = NewEmail();
         var code = await InviteAsync();
-        Idp.CreateDelayMs = 2000;
+        // El retraso ocurre DESPUÉS de crear el usuario: al cancelarse la petición ya existe en Keycloak y la API aún no tiene su id.
+        Idp.CreateDelayAfterMs = 2000;
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
 
         try { await Factory.CreateAnonymous().PostAsJsonAsync("/api/auth/oidc/register", Body(code, email), cts.Token); }
         catch (OperationCanceledException) { }
         await Task.Delay(2500); // la API termina de abortar y compensar
 
+        await Assert.That(Idp.Count("CreateUserWithPassword")).IsEqualTo(1);
+        await Assert.That(Idp.Count("DeleteUser")).IsEqualTo(1);
         await Assert.That(Idp.Users).IsEmpty();
         await Assert.That(await LocalCountAsync(email)).IsEqualTo(0);
         await Assert.That(await UsesAsync(code)).IsEqualTo(0);

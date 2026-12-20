@@ -61,6 +61,9 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
     /// <summary>Retraso de <see cref="CreateUserWithPasswordAsync"/> para provocar solapes entre registros simultáneos.</summary>
     public volatile int CreateDelayMs;
 
+    /// <summary>Retraso de <see cref="CreateUserWithPasswordAsync"/> DESPUÉS de crear el usuario (con el token de la petición): permite cancelar la petición cuando el usuario ya existe en Keycloak pero la API aún no tiene su id.</summary>
+    public volatile int CreateDelayAfterMs;
+
     /// <summary>Retraso de <see cref="DeleteUserAsync"/> para provocar solapes.</summary>
     public volatile int DeleteDelayMs;
 
@@ -88,6 +91,7 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
         LoseCreateResponse = false;
         CancelAfterCreate = false;
         CreateDelayMs = 0;
+        CreateDelayAfterMs = 0;
         DeleteDelayMs = 0;
     }
 
@@ -125,6 +129,7 @@ public sealed class FakeIdpAdmin : IIdpAdminClient
         ByLocalId[localUserId] = id;
         CreatedPasswords[id] = password;
         Credentials[id] = [new IdpCredential(Guid.NewGuid().ToString(), "password", null, DateTimeOffset.UtcNow)];
+        if (CreateDelayAfterMs > 0) await Task.Delay(CreateDelayAfterMs, ct);
         if (CancelAfterCreate) throw new OperationCanceledException();
         if (LoseCreateResponse) throw new IdpAdminException("Keycloak no respondió a tiempo.");
         return id;
