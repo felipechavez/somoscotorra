@@ -56,3 +56,4 @@ infra/desktop-releases/
 
 # Material de diseño de referencia: no se versiona ni se usa en el build
 design/
+/graphify-out
