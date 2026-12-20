@@ -60,7 +60,7 @@ Antes de escribir código definitivo de la API, una prueba de concepto local res
 Archivo `infra/keycloak/realm-cotorra.json`, importado en el primer arranque, con los secretos como variables de entorno (PdC P11):
 
 - Correo como nombre de usuario, login con correo, sin correos duplicados, sin verificación de correo, sin «He olvidado mi contraseña» ni «Recordarme», e internacionalización activa con `es` como idioma por defecto.
-- Registro permitido (D-05). Se puede desactivar con el subcomando de RF-16 durante la transición; según la PdC P9, eso exige `manage-realm` (decisión abierta A-04). Que el registro siga abierto tras el corte está pendiente de la decisión abierta A-01 de [intent.md](intent.md): con el registro abierto se pueden enumerar cuentas y pre-registrar correos.
+- **Registro cerrado** (`registrationAllowed: false`; decisión 18, D-05): las cuentas nuevas las crea la API (RF-29). Con el registro abierto se podían enumerar correos y pre-registrar el de un invitado (antigua A-01). Un realm ya importado con el registro abierto se cierra desde la consola por el túnel SSH (la Admin API da 403, P9) o se vuelve a importar.
 - Política de contraseñas: `length(10) and maxLength(128) and regexPattern(<expresión ASCII de RF-05>)` (D-04).
 - Detección de fuerza bruta: 5 fallos, 15 min de espera y sin bloqueo permanente (D-19).
 - Sesión SSO: 30 min de inactividad y 10 h de máximo (D-09).
@@ -157,7 +157,7 @@ Archivo `infra/keycloak/realm-cotorra.json`, importado en el primer arranque, co
 | Parámetro | Valores | Regla |
 |---|---|---|
 | `returnTo` | ruta relativa | Empieza por `/` y no por `//` ni `/\`, con 512 caracteres como máximo. Si no, `/` |
-| `intent` | `login` (por defecto) o `register` | `register` añade `prompt=create` (PdC P7) |
+| `intent` | `login` (por defecto) o `register` | Con el registro cerrado (RF-29), `register` ya no añade `prompt=create` y se trata como `login`. La web ya no lo usa |
 | `invite` | código de 64 caracteres como máximo | Se comprueba sin consumirlo. Si no es válido, 302 a `/register?error=invite_invalid` |
 | `purpose` | `reauth` | Exige una cookie de refresh con familia activa (si no, 302 a `/login?error=session`) y añade `max_age=0` |
 | `action` | `update_password` | Igual que `reauth` en cuanto a la cookie, y añade `kc_action=UPDATE_PASSWORD` |
@@ -298,7 +298,7 @@ Un servicio periódico (`Oidc:ReconcileMinutes` = 5), activo en `dual` y `oidc`,
 
 - **Vínculo cuyo usuario de Keycloak no existe o está deshabilitado:** pone `User.IdpDisabledAt`, rota el stamp, revoca las familias y desconecta SignalR. Lo hace una sola vez: si ya estaba marcado, no repite.
 - **Usuario reactivado:** limpia `IdpDisabledAt`.
-- **Usuarios de Keycloak sin vínculo y con más de `Oidc:OrphanGraceHours` (24):** solo cuenta y registra sus IDs de Keycloak. Si `Oidc:DeleteOrphans=true` (por defecto `false`), los borra.
+- **Usuarios de Keycloak sin vínculo y con más de `Oidc:OrphanGraceHours` (24):** cuenta y registra sus IDs de Keycloak y, si `Oidc:DeleteOrphans=true`, los borra. El valor por defecto del código es `false` (desarrollo local), y la configuración de producción lo fija a `true` (decisión 20). Con el registro cerrado (RF-29), los huérfanos solo nacen de un alta fallida a medias, y borrarlos deja al invitado volver a registrarse con su invitación sin gastar.
 - **Salvaguarda:** si el listado falla, llega vacío o faltan más del `Oidc:MaxMissingRatio` (10 %) de los vínculos, no actúa y registra un aviso.
 - `RotateAsync` (`Auth/TokenService.cs:74-105`) y `SessionValidator` (`Auth/SessionValidator.cs:16-31`) rechazan a usuarios con `IdpDisabledAt`.
 
@@ -307,6 +307,7 @@ Un servicio periódico (`Oidc:ReconcileMinutes` = 5), activo en `dual` y `oidc`,
 - Dado un usuario deshabilitado en el doble de Keycloak, cuando corre la reconciliación, entonces su refresh falla, su JWT da 401 y su hub se cierra.
 - Dado un listado vacío o con el 50 % de los vínculos ausentes, entonces nadie pierde la sesión.
 - Dado `DeleteOrphans=false`, entonces ningún usuario de Keycloak se borra.
+- Dado `DeleteOrphans=true` y un usuario de Keycloak sin vínculo con más de 24 h, entonces se borra, siempre que la salvaguarda no se active.
 
 ### RF-16 Migración de cuentas
 
@@ -324,7 +325,7 @@ Subcomando `idp-migrate` del ejecutable de la API, que se ejecuta con `docker co
   - `--dry-run`: no escribe nada.
   - `--sync`: con vínculo, sobrescribe en Keycloak la credencial, el correo y `displayName` con los locales. Se niega a correr si `Auth:Mode=oidc`.
   - `--verify`: comprueba que cada usuario activo tiene un vínculo, que su usuario de Keycloak existe, está habilitado y tiene credencial de contraseña, y que nadie queda en «requiere alternativa». Informa además, solo con totales e IDs, de cuántos tienen segundo factor (D-42). No falla por la falta de MFA: las cuentas migradas la dan de alta en su primera entrada.
-  - `--registration on|off`: activa o desactiva el registro del realm.
+  - `--registration on|off`: activa o desactiva el registro del realm. Con el registro cerrado siempre (decisión 18) ya no tiene uso y sale con 2 por el 403 de la Admin API; se retira (P-04, aprobada por la decisión 19; T-69).
 - **Salida:** totales (creados, vinculados, sincronizados, conflictos y «requiere alternativa») y una lista **solo de IDs**. El código de salida es distinto de 0 si hay fallos, o si `--verify` encuentra huecos.
 
 **Criterios de aceptación**
@@ -344,8 +345,8 @@ En `oidc`, según `GET /api/auth/options`, que se pide al cargar. Si falla, se r
 - Todas estas pantallas usan `AuthLayout` (RF-22).
 - `/login`: el botón «Entrar», sin redirección automática a Keycloak (D-31, decisión 10 del usuario), que navega a `/api/auth/oidc/start?returnTo=<from>`, y el mensaje del `?error=` si lo hay. El titular es el de D-29.
 - `/login?error=invite_required`: además del texto, enlaza a `/register` para introducir el código.
-- `/register`: campo «Código de invitación (opcional)» y botón «Crear cuenta», que navega a `start?intent=register&invite=…`.
-- `/invite/:code` sin sesión: «Crear cuenta» (`intent=register&invite=<code>&returnTo=/invite/<code>`) y «Ya tengo cuenta» (`intent=login&returnTo=/invite/<code>`). Con sesión, igual que hoy (`pages/AuthPages.tsx:144-156`).
+- `/register`: formulario completo de RF-29 (código de invitación, correo, nombre visible, contraseña con indicador y repetición). Al crear la cuenta, navega a `start?returnTo=…` para la primera entrada con MFA. Sustituye al formulario que solo pedía el código y seguía al registro de Keycloak.
+- `/invite/:code` sin sesión: «Crear cuenta» (el formulario de RF-29 con el código relleno) y «Ya tengo cuenta» (`intent=login&returnTo=/invite/<code>`). Con sesión, igual que hoy (`pages/AuthPages.tsx:144-156`).
 - Textos de `?error=`: `invite_required`, `invite_invalid`, `account_conflict`, `account_unavailable`, `oidc` y `session`, con un texto genérico para los demás.
 - En `local` y `dual` las páginas no cambian (`pages/AuthPages.tsx:34-123`).
 - Tras el callback, la SPA restaura la sesión con el refresh de siempre (`api/session.ts:120-127`): `session.ts` no cambia.
@@ -394,19 +395,21 @@ En `oidc`:
 0. Antes de empezar:
    - NTP activo en el VPS (RNF-13);
    - MFA del administrador de Keycloak configurada (D-40);
+   - prueba manual del escritorio hecha y anotada (RF-30, T-55 y T-71): si la entrada sale de la ventana, no se hace el corte;
+   - acceso a la consola de Keycloak solo por túnel SSH (`ssh -L 8090:127.0.0.1:8090 <vps>`), sin publicarla (decisión 18, D-03);
    - aviso a los usuarios: el día del cambio se cerrarán todas las sesiones y tendrán que volver a entrar con su contraseña y dar de alta una app de autenticación, y deberán guardar sus códigos de recuperación.
 1. Desplegar la versión con Keycloak en `AUTH_MODE=local`.
-2. Pasar a `dual` **como máximo 24 h** (propuesta de D-14), ejecutar `idp-migrate --registration off`, `--dry-run`, la migración real y `--verify`, y probar el inicio de sesión OIDC (con alta de TOTP) con una cuenta de prueba y con la del administrador. En `dual` se entra sin segundo factor por la vía local: si no se completa a tiempo, se vuelve a `local` y se repite otro día.
+2. Pasar a `dual` **como máximo 24 h** (D-14, confirmada por la decisión 18), ejecutar `idp-migrate --dry-run`, la migración real y `--verify`, y probar el inicio de sesión OIDC (con alta de TOTP) con una cuenta de prueba y con la del administrador. En `dual` se entra sin segundo factor por la vía local: si no se completa a tiempo, se vuelve a `local` y se repite otro día.
 3. Ventana de corte:
    1. copia de seguridad;
    2. `idp-migrate --sync` y `--verify` con 0 huecos;
    3. `AUTH_MODE=oidc`;
-   4. `idp-migrate --registration on` (o lo que se decida en A-01);
+   4. (sin paso de registro: el realm lo tiene cerrado siempre, decisión 18);
    5. **`idp-admin revoke-all-sessions --yes`** (decisión 14, T-64): rota todos los stamps y revoca todos los refresh, para que nadie siga dentro sin MFA;
    6. `up -d api`: el reinicio cierra además todas las conexiones de SignalR;
    7. comprobar que no queda ninguna familia de refresh activa anterior al corte.
 4. Vigilar los errores de entrada (incluido `mfa_required`) y la reconciliación.
-5. **Reversión** (solo dentro de la ventana de 7 días propuesta en D-14): `AUTH_MODE=local` y `up -d api`. **Supone entrar sin MFA**, así que es una decisión explícita del usuario y no un paso rutinario. Los usuarios que cambiaron su contraseña en Keycloak o se registraron después del corte se listan por ID con `idp-migrate --report-local-gaps` y se atienden a mano.
+5. **Reversión** (solo dentro de la ventana de 7 días de D-14, confirmada por la decisión 18): `AUTH_MODE=local` y `up -d api`. **Supone entrar sin MFA**, así que es una decisión explícita del usuario y no un paso rutinario. Los usuarios que cambiaron su contraseña en Keycloak o se registraron después del corte se listan por ID con `idp-migrate --report-local-gaps` y se atienden a mano.
 6. Los usuarios en «requiere alternativa» se resuelven antes del corte con la alternativa que elija el usuario (D-13).
 
 **Criterios de aceptación**
@@ -577,6 +580,76 @@ Subcomandos del ejecutable de la API (como `idp-migrate`, RF-16):
 **Criterios de aceptación**
 
 - El resultado de la prueba (pasa, falla o parcial) queda anotado en `tasks.md` con la versión de WebView2 y de Windows, y la sección «Seguridad» se comporta en consecuencia.
+- Los pasos concretos están en RF-30.
+
+### RF-29 Registro cerrado: la API crea la cuenta (incremento 5B)
+
+Decisiones 18 y 19 del usuario: alternativa A de D-46, con `login_hint` (P-02), la invitación gastada al crear la cuenta (P-03) y la retirada de `idp-migrate --registration` (P-04).
+
+- **Realm:** `registrationAllowed: false`. Keycloak no muestra «Regístrate» ni sirve su página de registro. `GET /idp/realms/cotorra/protocol/openid-connect/registrations` no permite crear cuentas.
+- **Endpoint:** `POST /api/auth/oidc/register`, anónimo, con la política `auth`. Solo existe en `oidc`; en `local` y `dual` da 404, y en `dual` el registro sigue siendo el local, cuyas cuentas migra `idp-migrate` en el corte. Cuerpo: `{inviteCode, email, displayName, password}`. Orden:
+  1. **Validación sin llamadas externas:** correo (≤ 256, `MailAddress` y las reglas de Keycloak de `KeycloakEmailRules`), nombre (`ValidationErrors.Name(…, 32)`) y contraseña con la política del sprint 007 (10 a 128, mayúscula, minúscula, número y símbolo, con la misma semántica que el realm, RF-05). Si falla, 400 por campo.
+  2. **Transacción con el bloqueo consultivo del registro** (`AuthEndpoints.RegistrationLockKey`). Se calcula el primer usuario y se **consume la invitación** (`InviteEndpoints.ConsumeAsync`). Sin invitación válida y sin ser el primer usuario: **403 genérico, sin mirar el correo**, el mismo que el registro de hoy (`AuthEndpoints.cs:71-72`).
+  3. **Correo duplicado en local:** 409 genérico («No se pudo completar el registro con esos datos.»). La transacción se revierte y la invitación no se gasta.
+  4. **Perfil local** sin `PasswordHash` (`UserManager.CreateAsync(user)`) y membresía si hay invitación.
+  5. **Usuario de Keycloak por la Admin API** (`manage-users`): correo, `emailVerified=true` (no hay SMTP), atributos `displayName` y `cotorra_user_id` y una credencial de contraseña no temporal con la contraseña recibida. Keycloak vuelve a aplicar su política.
+     - Un 400 de política da 400 en `password` con `PASSWORD_POLICY_ERROR`.
+     - Un 400 de correo da 400 en `email`.
+     - Un 409 (el correo existe en Keycloak) da el mismo 409 genérico.
+     - Otro fallo da 503.
+     - En todos esos casos se revierte la transacción local.
+  6. **Vínculo** `AspNetUserLogins` (`keycloak`, id de Keycloak) y commit. Si el commit falla después de crear el usuario de Keycloak, se borra en mejor esfuerzo (`DeleteUserAsync`) y se registra un aviso solo con IDs. Si eso también falla, la reconciliación (RF-15) lo verá como huérfano.
+  7. Tras el commit, `AnnounceJoinAsync` y **201 sin sesión**. La primera entrada es por Keycloak: el invitado escribe otra vez su contraseña y da de alta TOTP (MFA obligatoria). El callback encuentra el vínculo y abre la sesión.
+- **Contraseña en claro en la API:** solo existe en memoria durante la petición. No se guarda ni se registra (tampoco en excepciones ni en los cuerpos de error de la Admin API), viaja a Keycloak por la red interna y se aplica `KC_LOG_LEVEL` (RNF-03) por si Keycloak escribe el `WARN` de política con el correo.
+- **Web:** `/register` e `/invite/:code` en `oidc` usan el formulario de registro de la app, que es el del sprint 007 (`PasswordField` con barra y lista, más la repetición), con el código de invitación. Con 201, navegan a `start?returnTo=…`, con `login_hint` (el correo; P-02, aprobada). Los errores van por campo, y el 403 y el 409 como texto genérico.
+- **Tema:** el enlace «Regístrate» del login sigue yendo a `/register` de la app (D-32). La página `register` del tema queda sin uso y se conserva.
+- **Pruebas:**
+  - API (`OidcRegisterTests.cs`, seis categorías, con `FakeIdpAdmin`):
+    - camino correcto;
+    - validaciones;
+    - 403 sin invitación, sin llamar a la Admin API ni consultar el correo;
+    - 409 local y de Keycloak, con la invitación sin gastar;
+    - 400 de política de Keycloak;
+    - fallo tras crear en Keycloak con borrado compensatorio;
+    - dos registros simultáneos con una invitación de un uso;
+    - primer usuario sin invitación;
+    - logs sin correo ni contraseña.
+  - `KeycloakRealTests`: crear con contraseña por la Admin API y entrar con alta de TOTP.
+  - e2e: `keycloak.spec.ts` actualizado (registro en la app, primera entrada con TOTP y sin invitación no se crea nada).
+
+**Criterios de aceptación**
+
+- Dado un código de invitación válido y datos válidos, entonces 201, existe el usuario en Keycloak vinculado al perfil local, la invitación está gastada y la primera entrada por Keycloak pide dar de alta TOTP y termina con sesión en la app.
+- Dado un código inválido y un correo ya registrado, entonces 403 igual que con un correo nuevo, y el doble de la Admin API no recibe ninguna llamada (no se puede enumerar).
+- Dado un correo existente en Keycloak, entonces 409 genérico, sin perfil local y con la invitación sin gastar.
+- Dada una contraseña que Keycloak rechaza, entonces 400 en `password` y nada queda creado.
+- Dado el realm, entonces `registrationAllowed` es `false` y la página de registro de Keycloak no está disponible (e2e o `KeycloakRealTests`).
+- Los logs capturados no contienen el correo ni la contraseña.
+- En `local` y `dual`, `POST /api/auth/oidc/register` da 404.
+
+### RF-30 Prueba manual del escritorio antes del corte (la hace el usuario)
+
+Decisión 18: la hace el usuario a mano, antes del corte, con los pasos que da el plan (T-71). Los agentes no ejecutan la app ni interactúan con el equipo.
+
+- **Aviso:** un portable de verdad (`npm run build`) exige HTTPS en `COTORRA_APP_URL` (`desktop/src-tauri/src/origin.rs:78-84`) y una clave de firma, así que no puede apuntar a `http://localhost`. Hay dos opciones; la decisión 19 (P-05) elige la (a):
+  - **(a, recomendada para empezar)** la compilación de depuración del escritorio (`npm run dev` en `desktop/`) contra el stack local en `oidc` (`http://localhost:5173`). Usa la misma WebView2, la misma política del webview y la misma comparación de origen, pero no es el exe portable;
+  - **(b)** un portable de prueba firmado con una clave desechable (nunca la de producción), contra un entorno HTTPS de pruebas: un dominio temporal con su propio stack, o Caddy local con un certificado propio que hay que añadir a los de confianza de Windows.
+- **Pasos** (documentados en `desktop/README.md`, «Lista de comprobación manual», puntos nuevos):
+  1. entrar con «Entrar»: Keycloak se abre **dentro** de la ventana, no en el navegador del sistema;
+  2. con una cuenta nueva (invitación), registrarse, dar de alta TOTP y guardar los códigos;
+  3. cerrar sesión y entrar con TOTP;
+  4. añadir una passkey de Windows Hello desde «Seguridad» (si el botón aparece) y entrar con ella;
+  5. comprobar si una passkey creada en el navegador del mismo equipo sirve en el escritorio;
+  6. cambiar la contraseña y volver a entrar;
+  7. anotar las versiones de Windows y de WebView2 y el resultado (pasa, falla o parcial) en `tasks.md` (T-55).
+- **Si la entrada sale de la ventana**, no se hace el corte: el escritorio dejaría de poder entrar.
+- **Si fallan las passkeys**, no se bloquea el corte: en el escritorio se ofrece solo TOTP (RF-28).
+
+**Criterios de aceptación**
+
+- `desktop/README.md` tiene los pasos con el aviso del HTTPS.
+- El resultado está anotado en `tasks.md` antes del corte, con las versiones.
+- El paso 0 de RF-20 incluye «prueba del escritorio hecha».
 
 ## Requisitos no funcionales
 

@@ -329,11 +329,60 @@ Lo que no encaja en ninguna ruta da 404. Las pruebas van en `RoutingTests` (admi
     - cierre de sesión que obliga a introducir la contraseña de nuevo.
   - El README documenta `AUTH_MODE=oidc` para las e2e.
 
+## 5B. Incremento 5B: registro cerrado (T-65 a T-70)
+
+Decisión 18 del usuario: solo crea cuenta quien tiene una invitación validada por la app. Va antes del incremento 6, porque el corte no debe hacerse con el registro de Keycloak abierto. Depende de los incrementos 2 (callback y perfil local), 4 (`KeycloakEmailRules` y el cliente de la Admin API) y 5 (formularios de la web). Las tareas van numeradas al final (T-65 a T-70) para no renumerar el resto.
+
+**Hechos que condicionan el diseño**
+
+- El realm tiene hoy `registrationAllowed: true` (`infra/keycloak/realm-cotorra.json:11`).
+- La cuenta de servicio crea usuarios por la Admin API (`IIdpAdminClient.CreateUserAsync` y `CreateMigratedUserAsync`, `Auth/Idp/IIdpAdminClient.cs:39-46`), pero no puede cambiar el realm (403, `tasks.md`, notas del incremento 4).
+- `LocalProfile.EnsureAsync` (`Auth/Oidc/LocalProfile.cs`) ya tiene el patrón del alta: bloqueo consultivo, primer usuario, `ConsumeAsync`, conflicto por correo y vínculo.
+- `/register` en `oidc` solo pide el código y sigue al registro de Keycloak (`web/src/pages/AuthPages.tsx`, `OidcRegisterForm`).
+- El formulario de registro del modo `local`, con `PasswordField`, ya existe en la web.
+- No hay SMTP ni verificación de correo, y la MFA es obligatoria en la primera entrada (flujo de nivel 2, RF-23).
+
+**Alternativas comparadas**
+
+| | A. La API crea el usuario con la contraseña del formulario de la app | B. La API lo crea sin contraseña y Keycloak la pide con una acción requerida | C. Autenticador propio en Keycloak que exige el código |
+|---|---|---|---|
+| Viabilidad sin SMTP | Sí | **No**: el invitado no tiene con qué entrar la primera vez. Los enlaces de acción solo se envían por correo, y mostrar una contraseña temporal en pantalla la expone | Sí |
+| Enumeración y pre-registro | Sin invitación, 403 antes de mirar el correo | — | Depende de validar el código antes que el correo en el formulario de Keycloak; hay que demostrarlo |
+| Contraseña en claro en la API | Sí, en memoria y sin registrar (como el modo `local` de hoy) | No | No |
+| Consumo de la invitación | En la misma transacción y con el mismo bloqueo que hoy | — | Llamada de Keycloak a la API, con una carrera entre crear el usuario y gastar la invitación |
+| Política e indicador del sprint 007 | `PasswordField` de la app, ya probado, y Keycloak la vuelve a aplicar | — | La página de registro del tema, que ya lo tiene |
+| CSP y accesibilidad | Sin cambios: formulario de la app ya revisado | — | Sin cambios en CSP; la página del tema ya es accesible |
+| Trabajo y pruebas | Un endpoint en .NET, sus pruebas con `FakeIdpAdmin` y `KeycloakRealTests`, y la web | — | Código Java (SPI) en el JAR, pruebas Java o de integración y un endpoint interno con secreto en la API |
+| Experiencia | Escribe la contraseña dos veces (al crear y en la primera entrada); `login_hint` ahorra el correo | — | Un solo formulario en Keycloak |
+
+**Recomendación: A.** Es la única que cierra la enumeración y el pre-registro sin código Java ni llamadas de Keycloak a la API, y reutiliza el alta local y el formulario ya probados. Su coste, la contraseña en claro en la API, ya existía en el modo `local` y se acota con las reglas de RF-29. Aprobada por el usuario (decisión 19, P-01).
+
+**Diseño (con A)**
+
+- **Realm (T-65).** `registrationAllowed: false`. Guía para cerrar un realm ya importado: consola por túnel SSH o volver a importarlo (P11).
+- **API (T-66).**
+  - `Auth/Oidc/OidcRegisterEndpoint.cs` (`POST /api/auth/oidc/register`, solo en `oidc`, política `auth`) sigue el orden de RF-29.
+  - Lógica compartida con `LocalProfile`: se extrae lo común sin cambiar su comportamiento.
+  - `IIdpAdminClient.CreateUserWithPasswordAsync(email, displayName, localUserId, password)`, con `credentials: [{type: password, temporary: false}]` y errores tipados (400 de política, 400 de correo, 409). Sin la contraseña en logs ni excepciones.
+  - Borrado compensatorio si el commit falla.
+  - `intent=register` en `start` deja de añadir `prompt=create`.
+- **Pruebas de la API (T-67).** `OidcRegisterTests.cs` (seis categorías, `CaptureLoggerProvider`, concurrencia con una invitación de un uso) y un caso en `KeycloakRealTests` (crear con contraseña y entrar con alta de TOTP; registro de Keycloak no disponible).
+- **Web (T-68).**
+  - `OidcRegisterForm` pasa a ser el formulario completo (reutiliza el del modo `local`, con `PasswordField` y la repetición) y llama a `authApi.oidcRegister`.
+  - Con 201, `goTo(startUrl({returnTo, loginHint}))`.
+  - `/invite/:code` usa el mismo formulario con el código relleno.
+  - Vitest y e2e (`keycloak.spec.ts`: registro en la app y primera entrada con TOTP; sin invitación, 403 y nada creado; la página de registro de Keycloak no está disponible).
+- **Limpieza (T-69, aprobada en P-04).** Quitar `idp-migrate --registration` y su mención en la guía.
+- **Revisión (T-70).**
+
 ## 6. Incremento 6: producción y documentación (T-39 a T-45)
+
+Decisión 18: consola de Keycloak solo por túnel SSH, plazos de D-14 confirmados y prueba manual del escritorio antes del corte.
+
 
 - **Compose de producción (T-39).**
   - Servicios `keycloak-db-init` y `keycloak` (con `mem_limit: 1g`, heap de 768 MB, `x-logging`, healthcheck, `127.0.0.1:8090:8080`, `KC_HOSTNAME=https://${APP_DOMAIN}/idp`, `KC_PROXY_TRUSTED_ADDRESSES=172.29.240.3`, y el mismo `KC_LOG_LEVEL` que en local para que no se registren correos, RNF-03).
-  - API: `Auth__Mode: ${AUTH_MODE:-local}`, `Oidc__*` e `IdpAdmin__*`.
+  - API: `Auth__Mode: ${AUTH_MODE:-local}`, `Oidc__*` e `IdpAdmin__*`, con **`Oidc__DeleteOrphans: "true"` fijo en producción** (decisión 20; el valor por defecto del código sigue en `false` para local).
   - Gateway: la dirección del cluster `keycloak`.
   - `infra/env.prod.example` con las variables nuevas.
 - **Caddy (T-40).**
@@ -344,7 +393,12 @@ Lo que no encaja en ninguna ruta da 404. Las pruebas van en `RoutingTests` (admi
   - Se documenta en `infra/PRODUCCION.md` («Content-Security-Policy y Permissions-Policy»).
 - **Copias (T-41).** `backup.sh`, `restore.sh` y, si hace falta, `backup-common.sh` según RF-19.
 - **Guía (T-42).** `infra/PRODUCCION.md` gana:
-  - la sección «Keycloak»: variables, administración por túnel SSH, primer arranque e importación del realm, actualizaciones de versión, consumo y alternativa con subdominio;
+  - la sección «Keycloak»: variables, primer arranque e importación del realm (incluido cerrar el registro de un realm ya importado), actualizaciones de versión, consumo y alternativa con subdominio;
+  - **administración solo por túnel SSH** (decisión 18):
+    - el puerto `127.0.0.1:8090` del VPS no se publica, y Caddy responde 404 a `/idp/admin` y a `/idp/realms/master`;
+    - el acceso es `ssh -L 8090:127.0.0.1:8090 <usuario>@<vps>` y la consola se abre en `http://127.0.0.1:8090/idp/admin/`;
+    - el administrador usa MFA (D-40);
+    - se cierra el túnel al terminar;
   - la sección «Transición a Keycloak y vuelta atrás» (RF-20);
   - la actualización de las secciones de copias, CSP y comprobaciones.
 - **MFA en producción (T-63).**
@@ -355,9 +409,10 @@ Lo que no encaja en ninguna ruta da 404. Las pruebas van en `RoutingTests` (admi
     - MFA del realm `master` y sustitución del administrador inicial (D-40);
     - procedimiento de `mfa-reset` con verificación de identidad fuera de banda;
     - aviso a los usuarios antes del corte;
-    - fase `dual` de 24 h como máximo, `revoke-all-sessions` en el corte y ventana de reversión de 7 días (D-14, propuesta);
+    - fase `dual` de 24 h como máximo, `revoke-all-sessions` en el corte y ventana de reversión de 7 días (D-14, confirmada por la decisión 18);
     - advertencia sobre el RP ID (RNF-13).
-- **Ensayo (T-43).** Stack local con usuarios ficticios sembrados por la API en modo `local`: transición completa, reversión y medidas de RNF-05 y RNF-06.
+- **Guía de la prueba manual del escritorio (T-71).** Puntos nuevos en `desktop/README.md` («Lista de comprobación manual») con los pasos de RF-30, el aviso de que un portable de verdad exige HTTPS y la opción elegida en P-05 (`npm run dev` en `desktop/` contra el stack local, decisión 19). El usuario la ejecuta antes del corte y anota el resultado en T-55. Los agentes no ejecutan la app.
+- **Ensayo (T-43).** Stack local con usuarios ficticios sembrados por la API en modo `local`: transición completa, reversión y medidas de RNF-05 y RNF-06. La parte del escritorio no la hacen los agentes: es la prueba manual de T-71.
 - **Documentación (T-44).**
   - `README.md`: modos, flujo OIDC, endpoints nuevos, `rat` y e2e.
   - `AGENTS.md`: línea de estado y comandos (`npm run build:idp-theme`, Java y Maven).
@@ -407,7 +462,10 @@ Solo tras la ventana de reversión y con la aprobación del usuario registrada e
 - **XSS en `/idp` con el mismo origen.** Está descrito en RNF-02, con sus mitigaciones. La alternativa con subdominio exige publicar antes una versión del escritorio (D-01), y queda documentada.
 - **Semántica Unicode de la política.** D-04 (`regexPattern` ASCII) y la tabla de vectores compartida, probada en Vitest, en Identity y en Keycloak.
 - **Reconciliación que expulsa a todos por un fallo de Keycloak.** La salvaguarda de RF-15 (listado vacío o más del 10 % ausente: no se actúa) y una prueba específica.
-- **Borrado de usuarios reales como «huérfanos».** `DeleteOrphans=false` por defecto. Hasta que la verificación tras el corte sea correcta, solo se notifican IDs.
+- **Borrado de usuarios reales como «huérfanos».**
+  - El código deja `DeleteOrphans=false` por defecto, y producción lo fija a `true` (decisión 20).
+  - Lo acotan la gracia de 24 h, la salvaguarda de RF-15 (listado vacío o más del 10 % ausente: no se actúa) y que sin ningún vínculo local nunca se borra.
+  - Tras el corte, comprobar que `idp-migrate --verify` da 0 huecos antes de que pasen las 24 h.
 - **Registros directos en Keycloak durante `dual`** que chocarían con la migración. `idp-migrate --registration off` hasta el corte. Los conflictos se notifican y nunca se vinculan por correo.
 - **La Admin API caída.** El cierre de sesión es de mejor esfuerzo, con la sesión SSO corta. El borrado usa la outbox. El cambio de correo devuelve error sin tocar el correo local. La reconciliación no actúa.
 - **Desfase del correo entre Keycloak y la copia local.** Se sincroniza en cada entrada (RF-08) y el orden de escritura está definido (RF-13).
@@ -438,6 +496,11 @@ Solo tras la ventana de reversión y con la aprobación del usuario registrada e
 - **Desplazamiento del formulario en la ventana mínima del escritorio (900×600):** RNF-12 y las capturas de T-52 lo comprueban.
 - **`prompt=create`, `kc_action_status` o `auth_time` se comportan distinto según la versión (P7).** Si la PdC lo detecta, se ajusta: por ejemplo, el registro iría al endpoint `/registrations` de Keycloak.
 
+- **Registro cerrado (5B):**
+  - contraseña en claro en la API: solo en memoria, sin logs ni excepciones, y `KC_LOG_LEVEL` en Keycloak; una prueba con `CaptureLoggerProvider` lo comprueba;
+  - usuario creado en Keycloak sin perfil local si el commit falla: borrado compensatorio y la reconciliación (RF-15) como red;
+  - quien tenga una invitación válida puede comprobar un correo o registrar uno que no es suyo: riesgo residual **aceptado por el usuario** (decisión 20), igual que hoy.
+
 ## Verificación
 
 - API: `dotnet build api/SomosCotorra.slnx` y `dotnet test api/SomosCotorra.slnx` (con Docker; incluye `KeycloakRealTests` y las pruebas del gateway).
@@ -450,17 +513,18 @@ Solo tras la ventana de reversión y con la aprobación del usuario registrada e
 
 ## Orden de entrega
 
-Nueve incrementos. Cada uno termina con build, pruebas y la revisión del `supervisor`. Como máximo hay dos vueltas de cambios antes de consultar al usuario.
+Diez incrementos. Cada uno termina con build, pruebas y la revisión del `supervisor`. Como máximo hay dos vueltas de cambios antes de consultar al usuario.
 
 1. (0) Prueba de concepto. **Puerta:** visto bueno del usuario y, si P4 falla, la elección de la alternativa de migración.
    - (R) Rediseño del acceso en la app. Es independiente de Keycloak: va en paralelo a la PdC o justo después, y se puede publicar en modo `local`. Debe estar hecho antes del incremento 1, porque el tema usa `AuthLayout`.
 
-El usuario aprobó implementar el incremento R (hecho y revisado: T-49 a T-53) y añadir `design/` a `.gitignore`. Los demás incrementos siguen pendientes de su aprobación.
+Estado: los incrementos R y 0 a 5 están hechos. El incremento 5B tiene sus decisiones cerradas (decisión 19) y está en curso.
 2. (1) Keycloak local, realm y tema.
 3. (2) API: modos, OIDC y perfil local.
 4. (3) API: cuenta y reconciliación.
 5. (4) Migración de cuentas.
 6. (5) Web y e2e.
+   - (5B) Registro cerrado (decisión 18), antes del 6.
 7. (6) Producción y documentación. El corte en producción lo ejecuta el usuario siguiendo la guía; los agentes no tocan el VPS.
 
 MFA dentro de ese orden:

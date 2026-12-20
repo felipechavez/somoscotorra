@@ -59,6 +59,7 @@ Además, todas las pantallas de acceso adoptan el diseño de `design/`: la entra
   - app: sección «Seguridad» en la configuración de usuario para ver, añadir y quitar métodos;
   - restablecimiento por el administrador si se pierde el dispositivo.
   Las passkeys en la app de escritorio solo se ofrecen si una prueba manual lo confirma.
+- Registro cerrado: el realm no admite altas propias, y las cuentas las crea la API tras validar la invitación (RF-29).
 - La web adaptada al modo `oidc` (entrada, registro, invitación y configuración de usuario). Las suites de .NET, Vitest y Playwright en verde. La guía de producción cubre el corte y la vuelta atrás.
 
 ## Decisiones del usuario
@@ -92,6 +93,20 @@ Respuestas literales del usuario a esas cuatro preguntas:
     - la puerta T-04 queda **aprobada con la condición de que T-54 salga bien**;
     - la prueba del escritorio (P8 y T-55) se hace antes de producción y no bloquea los incrementos 1 a 5;
     - se empieza por T-54 y sigue el incremento 1.
+18. **Registro cerrado, plazos, consola y escritorio:** «sí a todo, hice los commits». Respondía a cuatro propuestas:
+    - **registro cerrado** (cierra A-01 y A-04): solo crea cuenta quien tiene una invitación validada por la app. Se le recomendó que las cuentas las cree la API (por la Admin API, tras validar la invitación) o un paso propio en Keycloak que exija el código, sabiendo que es trabajo nuevo. El diseño está en el incremento 5B (RF-29, D-46);
+    - **D-14 confirmada**: convivencia de los dos logins (`dual`) de 24 h como máximo y ventana de reversión de 7 días;
+    - **consola de administración de Keycloak en producción solo por túnel SSH** al VPS, sin publicarla (confirma D-03);
+    - **prueba del escritorio** (cierra A-07): la hace el usuario a mano con un portable de prueba antes del corte, incluidas las passkeys (T-55), siguiendo los pasos que da el plan (RF-30, T-71).
+19. **Registro cerrado y prueba del escritorio, en detalle:** «si a todo». Cierra P-01 a P-05 con la recomendación de cada una:
+    - P-01: alternativa A (la API crea la cuenta con la contraseña del formulario de la app);
+    - P-02: `login_hint` con el correo en la primera entrada;
+    - P-03: la invitación se gasta al crear la cuenta;
+    - P-04: se retira `idp-migrate --registration`;
+    - P-05: la prueba del escritorio se hace con `npm run dev` en `desktop/` contra el stack local.
+20. **Huérfanos y correo no verificado:** «sí a las dos». Se le plantearon dos cosas:
+    - **activar en producción el borrado automático de las cuentas huérfanas de Keycloak** tras la gracia de 24 h (`Oidc__DeleteOrphans=true`). Con el registro cerrado, los huérfanos solo nacen de un alta fallida a medias, y borrarlos deja al invitado volver a registrarse con su invitación sin gastar. El valor por defecto del código sigue siendo `false`, para el desarrollo local;
+    - **aceptar que quien tenga una invitación se registre con un correo que no es suyo** (`emailVerified=true` sin SMTP): nada se fía del correo, y el 409 local protege a los usuarios existentes.
 
 Respuesta literal del usuario a esas cuatro preguntas: «- Fuente del diseño / - Animado / - Las del plan / - Boton entrar». «¿La olvidaste?» y los enlaces legales quedan fuera, como proponía D-24, sin objeción del usuario.
 
@@ -103,18 +118,18 @@ Propuestas por el plan; se cambian si no encajan. Las que el usuario debe confir
 
 - **D-01 Mismo origen, bajo `/idp`.** Confirmada por el usuario (decisión 17). Con un subdominio, la versión publicada del escritorio abriría el inicio de sesión en el navegador del sistema (`desktop/src-tauri/src/origin.rs:126-128` compara por origen y `desktop/src-tauri/src/webview_policy.rs:19-27` saca fuera todo lo demás), y habría que publicar antes una versión nueva. La contrapartida es que la CSP de `/idp` es más laxa (Keycloakify inyecta un script en línea) en el mismo origen que la app. El riesgo y su mitigación están en RNF-02 de [specs.md](specs.md).
 - **D-02 Keycloak pasa por el gateway.** El recorrido es Caddy → gateway → Keycloak, con una ruta `/idp` que solo deja pasar el realm `cotorra` y los recursos estáticos, el límite global por IP y uno propio para los envíos de formularios de inicio de sesión. Caddy no tiene limitador.
-- **D-03 Las consolas de administración y de cuenta no se publican.** `/idp/admin` y `/idp/realms/master` dan 404 desde fuera, y la administración se hace por túnel SSH a `127.0.0.1:8090`. La consola de cuenta de Keycloak queda bloqueada: el perfil se gestiona en la app.
+- **D-03 Las consolas de administración y de cuenta no se publican** (confirmada por la decisión 18). `/idp/admin` y `/idp/realms/master` dan 404 desde fuera, y la administración se hace por túnel SSH a `127.0.0.1:8090`. La consola de cuenta de Keycloak queda bloqueada: el perfil se gestiona en la app.
 - **D-04 La política se expresa con `regexPattern` de semántica ASCII**, más `length(10)` y `maxLength(128)`, y no con `upperCase`, `lowerCase`, `digits` ni `specialChars`. Esas cuatro clasifican por Unicode: la «Ñ» es mayúscula para Keycloak y símbolo para la web y para Identity. Con ellas, el indicador marcaría «Fuerte» contraseñas que Keycloak rechaza, como una de 10 caracteres con mayúscula, minúscula, número y una «ñ» como único «símbolo». La expresión replica exactamente `passwordPolicy.ts:5-11` e Identity (`Program.cs:150-154`).
-- **D-05 Registro abierto en el realm e invitación exigida en la API.** La invitación se valida (sin consumirla) al iniciar el flujo, viaja en el estado OIDC y se consume al crear el perfil local en el callback, con el mismo bloqueo consultivo y la misma excepción del primer usuario que hoy (`AuthEndpoints.cs:63-72`). Nunca se vincula una cuenta automáticamente por correo.
+- **D-05 Registro cerrado en el realm** (decisión 18; sustituye al registro abierto inicial). El realm tiene `registrationAllowed: false` y las cuentas nuevas las crea la API tras validar y consumir la invitación (D-46, RF-29). La lógica original de esta decisión sigue en el callback para los usuarios que lleguen sin vínculo: la invitación se valida (sin consumirla) al iniciar el flujo, viaja en el estado OIDC y se consume al crear el perfil local en el callback, con el mismo bloqueo consultivo y la misma excepción del primer usuario que hoy (`AuthEndpoints.cs:63-72`). Nunca se vincula una cuenta automáticamente por correo.
 - **D-06 Nombre visible en el formulario de registro de Keycloak**, como atributo `displayName` del perfil de usuario declarativo, que llega a la API en un claim del id_token. Después de la primera entrada solo se edita en la app, como hoy.
 - **D-07 Keycloak es el maestro del correo y de la contraseña.** La API guarda una copia del correo que se sincroniza en cada entrada. El cambio de correo desde la app lo hace la API con la Admin API de Keycloak.
 - **D-08 «Reautenticación reciente» en lugar de «contraseña actual».** Cambiar el correo y borrar la cuenta exigen haber pasado por Keycloak con `max_age=0` en los últimos 5 minutos (claim `rat` del access token). En modo `local` y `dual` se sigue pidiendo la contraseña actual.
 - **D-09 Cierre de sesión coordinado.** Al cerrar sesión se revoca la familia de refresh y además la sesión de Keycloak por su `sid`. Al cerrar todas las sesiones se cierran también todas las de Keycloak. Si Keycloak no responde, la API registra un aviso (solo IDs) y su propio cierre sigue siendo efectivo. La sesión SSO de Keycloak es corta (30 min de inactividad) para acotar ese caso.
 - **D-10 Borrado de cuenta:** la anonimización local se mantiene y la baja en Keycloak se encola en una outbox con reintentos.
-- **D-11 Propagación desde Keycloak** por reconciliación periódica (cada 5 min) con la Admin API. Un usuario deshabilitado o borrado en Keycloak pierde sus sesiones en la API. Las cuentas de Keycloak sin vínculo de más de 24 h solo se notifican (por ID) hasta que se active su borrado por configuración. La reconciliación no actúa si el listado de Keycloak llega vacío o le falta una proporción anómala de usuarios.
+- **D-11 Propagación desde Keycloak** por reconciliación periódica (cada 5 min) con la Admin API. Un usuario deshabilitado o borrado en Keycloak pierde sus sesiones en la API. Las cuentas de Keycloak sin vínculo de más de 24 h se notifican por ID y, si `Oidc:DeleteOrphans=true`, se borran. El código lo deja en `false` por defecto (desarrollo local), y producción lo fija a `true` (decisión 20). La reconciliación no actúa si el listado de Keycloak llega vacío o le falta una proporción anómala de usuarios.
 - **D-12 Tres modos (`Auth:Mode` = `local` | `dual` | `oidc`)**, por variable de entorno, con `local` por defecto. La web los consulta en `GET /api/auth/options`. En `dual` funcionan el login por contraseña y el flujo OIDC (este último sin anunciarse en la web, para verificar el corte).
 - **D-13 Migración importando los hashes** de Identity v3 a credenciales `pbkdf2-sha256` o `pbkdf2-sha512` de Keycloak con su sal e iteraciones, mediante un subcomando de la API (`idp-migrate`) idempotente, con `--dry-run`, `--sync` y `--verify`. Que Keycloak acepte esos hashes **no está verificado**: se comprueba en la prueba de concepto. Si falla hay dos alternativas: (a) un proveedor de hash propio en Java, empaquetado en el mismo JAR que el tema, o (b) contraseñas temporales que el administrador comunica fuera de banda, con `UPDATE_PASSWORD` obligatorio. La elección entre (a) y (b) es del usuario.
-- **D-14 Transición corta y ventana de reversión (valores PROPUESTOS, pendientes de confirmar).** Sustituye a los 30 días iniciales, por la decisión 15 del usuario.
+- **D-14 Transición corta y ventana de reversión (confirmadas por la decisión 18).** Sustituyen a los 30 días iniciales, por la decisión 15 del usuario.
   - La fase `dual`, en la que se puede entrar sin MFA por la vía antigua, dura **como máximo 24 horas**. Basta para migrar, verificar y probar con las cuentas de prueba y del administrador; si algo falla, se vuelve a `local` y se repite otro día.
   - La **ventana de reversión** tras el corte es de **7 días**. En ella se conservan los hashes locales y el modo `local`, pero volver atrás supone entrar sin MFA y es una decisión explícita del usuario, no un paso rutinario.
   - Pasados los 7 días se propone retirar el modo local (incremento 7), que sigue exigiendo la aprobación expresa del usuario.
@@ -210,11 +225,37 @@ MFA (decisiones 11 y 12 del usuario; requisitos RF-23 a RF-28 de [specs.md](spec
   - passkeys con el autenticador virtual de Chromium (CDP `WebAuthn.addVirtualAuthenticator`);
   - en la API, `FakeOidcProvider` emite `acr` configurable.
 
+Registro cerrado (decisión 18; incremento 5B; requisito RF-29 de [specs.md](specs.md)):
+
+- **D-46 Las cuentas nuevas las crea la API en Keycloak con la contraseña que el invitado escribe en el formulario de la app** (alternativa A; aprobada por la decisión 19). Comparación completa en plan.md, «5B»:
+  - **A. La API crea el usuario con contraseña.** `/register` de la app pide el código de invitación, el correo, el nombre visible, la contraseña (con el `PasswordField` del sprint 007) y su repetición.
+    - La API valida el formato, **consume la invitación antes de mirar el correo** (bloqueo consultivo y excepción del primer usuario, como hoy), crea el perfil local y el usuario de Keycloak por la Admin API (`manage-users` basta) con esa contraseña, y los vincula.
+    - Después, el invitado entra por Keycloak con esa contraseña y da de alta TOTP (MFA obligatoria en la primera entrada).
+    - Riesgo: la contraseña pasa en claro por la API. No es nuevo: el modo `local` ya lo hace. Mitigación: no se guarda, no se registra en logs ni en excepciones, y viaja a Keycloak por la red interna de Docker, como hoy viaja a PostgreSQL.
+    - Sin cambios de CSP. La accesibilidad y el indicador son los de la app, ya probados.
+    - Pruebas con `FakeIdpAdmin` y `KeycloakRealTests`.
+  - **B. La API crea el usuario sin contraseña y Keycloak la pide con una acción requerida.** **No es viable sin SMTP**: el invitado no tiene con qué entrar por primera vez. Keycloak solo entrega los enlaces de acción por correo, y mostrar en pantalla una contraseña temporal la expondría.
+  - **C. Un autenticador propio en Keycloak que exija el código.**
+    - Exige código Java (SPI) en el JAR del tema y sus pruebas.
+    - Keycloak tendría que llamar a la API para validar y consumir la invitación, con una carrera entre crear el usuario y consumirla.
+    - Hay que controlar que el formulario de Keycloak no revele «el correo ya existe» antes de validar el código.
+    - Es más trabajo y más riesgo que A, sin ventaja de seguridad clara.
+  
+  Con A y el registro del realm cerrado, quien no tenga invitación no puede saber si un correo existe (la API responde 403 antes de mirarlo) ni pre-registrar el de un invitado. **Riesgo residual, aceptado por el usuario (decisión 20):** quien tenga un código válido puede comprobar un correo (409 genérico) o registrar uno que no es suyo (`emailVerified=true` sin SMTP), igual que con el registro del modo `local` de hoy. Nada se fía del correo y el 409 local protege a los usuarios existentes. Atar la invitación a un correo queda fuera de este plan.
+
+Preguntas sobre el registro cerrado y la prueba del escritorio (P-01 a P-05), **cerradas** por la decisión 19 con la opción propuesta en cada una:
+
+- **P-01 Aprobar la alternativa A** (la API crea la cuenta con la contraseña del formulario de la app), sabiendo que la contraseña pasa por la API.
+- **P-02 Doble paso al registrarse:** tras crear la cuenta en la app, el invitado vuelve a escribir la contraseña en Keycloak y da de alta TOTP. Se propone rellenar el correo con `login_hint` para ahorrar un campo.
+- **P-03 Cuándo se gasta la invitación:** se propone gastarla al crear la cuenta, aunque el invitado no llegue a completar la primera entrada. La cuenta queda creada y puede terminar más tarde.
+- **P-04 Retirar `idp-migrate --registration on|off`**, que ya no tiene uso (el registro está cerrado siempre) y sale con error por el 403. Se propone quitar la opción y su paso de la guía.
+- **P-05 Con qué se hace la prueba del escritorio** (RF-30): un portable de verdad exige HTTPS y no puede apuntar a `localhost`. Se propone empezar con la compilación de depuración (`npm run dev` en `desktop/`) contra el stack local. Si el usuario quiere el exe portable, hace falta un entorno HTTPS de pruebas y una clave de firma desechable.
+
 ## Decisiones abiertas tras la prueba de concepto
 
-Pendientes del usuario. Salen de `poc.md` («Decisiones del usuario») y de la revisión del `supervisor`. El usuario pidió «dale, avanza», pero **no** ha dado el visto bueno de la puerta (T-04) ni ha confirmado ninguna de estas decisiones.
+Salen de `poc.md` («Decisiones del usuario») y de la revisión del `supervisor`. Estado actual: A-01 a A-04 y A-07 a A-11 están cerradas; A-05 y A-06 se aplicaron con la opción recomendada y falta que el usuario las confirme.
 
-- **A-01 Registro abierto en Keycloak frente a invitación obligatoria.** Con el registro del realm abierto (D-05), Keycloak responde «El email ya existe» a cualquiera, lo que permite enumerar correos. Además, cualquiera puede **pre-registrar** el correo de un invitado antes que él: la cuenta de Keycloak queda creada a su nombre, aunque sin perfil en la app por falta de invitación (`invite_required`), y bloquea el correo. Es un retroceso frente a la API actual, que sin invitación responde 403 antes de mirar el correo (`AuthEndpoints.cs:71-72`). Posibles salidas, sin elegir:
+- **A-01 Registro abierto en Keycloak frente a invitación obligatoria.** **Cerrada** por la decisión 18: registro cerrado, con las cuentas creadas por la API (D-46, RF-29). El análisis original era este: con el registro del realm abierto (D-05), Keycloak responde «El email ya existe» a cualquiera, lo que permite enumerar correos. Además, cualquiera puede **pre-registrar** el correo de un invitado antes que él: la cuenta de Keycloak queda creada a su nombre, aunque sin perfil en la app por falta de invitación (`invite_required`), y bloquea el correo. Es un retroceso frente a la API actual, que sin invitación responde 403 antes de mirar el correo (`AuthEndpoints.cs:71-72`). Posibles salidas, sin elegir:
   - cerrar el registro de Keycloak y crear las cuentas desde la API (por la Admin API, con la invitación ya validada) o con un autenticador propio que exija la invitación;
   - mantenerlo abierto y aceptar el riesgo, limpiando los huérfanos (D-11);
   - otra opción que proponga el usuario.
@@ -223,10 +264,10 @@ Pendientes del usuario. Salen de `poc.md` («Decisiones del usuario») y de la r
   - exige `'unsafe-inline'` en `script-src`;
   - en el escritorio, las páginas de `/idp` alcanzarían los comandos del puente nativo (`poc.md`, P8);
   - el escritorio no está verificado.
-- **A-04 Cerrar el registro durante la transición:** dar `manage-realm` a `cotorra-admin` o cerrarlo a mano desde la consola. Sin ese permiso, la Admin API responde 403 (P9).
+- **A-04 Cerrar el registro durante la transición:** **cerrada** por la decisión 18. El registro está cerrado siempre (`registrationAllowed: false` en el realm), así que no hace falta abrirlo ni cerrarlo en la transición, ni dar `manage-realm` a `cotorra-admin`. Un realm ya importado con el registro abierto se cierra a mano desde la consola, por el túnel SSH (la Admin API responde 403, P9), o se vuelve a importar.
 - **A-05 Mensaje de cuenta bloqueada:** Keycloak responde «La cuenta está temporalmente desactivada…» aunque la contraseña sea errónea, lo que delata la cuenta. Se puede igualar desde el tema al de credenciales erróneas (recomendado) o dejar el de Keycloak.
 - **A-06 PAR:** mantenerlo y ajustar el criterio de RF-07 (recomendado) o desactivarlo.
-- **A-07 Cuándo verificar el escritorio:** **cerrada** por la decisión 17: antes de producción, incluidas las passkeys (T-55). Falta decidir cómo: con un portable de prueba contra el entorno local o a mano.
+- **A-07 Cuándo verificar el escritorio:** **cerrada** por las decisiones 17 y 18. La hace el usuario a mano, con un portable de prueba, antes del corte, incluidas las passkeys (T-55), con los pasos de RF-30 y T-71.
 - **A-08 a A-11: cerradas por el usuario** (decisiones 13 a 16):
   - MFA obligatoria para todos;
   - cierre de todas las sesiones en el corte (tarea T-64);
@@ -258,6 +299,7 @@ Hallazgos anotados sin decisión pendiente:
 - Inicio de sesión social, SSO con otras aplicaciones y recuperación de contraseña o de MFA por correo (SMTP).
 - Segundo factor por SMS o por correo.
 - Inicio de sesión **sin contraseña** solo con passkey: el usuario lo deja para más adelante (decisión 16).
+- Atar cada invitación a un correo concreto (riesgo residual de D-46).
 - Tematizar la consola de cuenta o la de administración de Keycloak.
 - Usar los tokens de Keycloak como sesión de la app o sus roles para autorizar.
 - Keycloak en alta disponibilidad, varias instancias de la API y un registro de imágenes.
