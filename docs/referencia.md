@@ -220,6 +220,7 @@ ya no está en Keycloak o está deshabilitado y, con `Oidc__DeleteOrphans=true` 
 | `idp-migrate --report-local-gaps [--since <ISO 8601>]` | Cuentas que la base local no puede atender si se vuelve a `local` (sin hash local o con la contraseña cambiada en Keycloak después de `--since`) |
 | `idp-admin mfa-reset <userId>` | Borra los segundos factores de un usuario, revoca sus sesiones y cierra su SSO |
 | `idp-admin revoke-all-sessions --yes` | Rota el sello de seguridad y revoca los refresh de **todos** los usuarios (sin `--yes`, no cambia nada y sale con 64) |
+| `idp-admin local-password-reset <userId>` | Fija una contraseña local nueva (red de seguridad de la vuelta atrás; no toca Keycloak). La contraseña se lee de la entrada estándar, nunca por argumento; cumple la política (10 a 128), quita el bloqueo, revoca sesiones y no quita `IdpDisabledAt` |
 
 Códigos de salida: 0 correcto; 1 queda trabajo manual; 2 fallo (Keycloak o base de datos) o configuración incompleta; 64 uso incorrecto. El procedimiento del corte, la vuelta atrás y `mfa-reset` están en
 [../infra/PRODUCCION.md](../infra/PRODUCCION.md).

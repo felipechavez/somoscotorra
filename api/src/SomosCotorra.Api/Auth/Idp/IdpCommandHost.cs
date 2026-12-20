@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SomosCotorra.Api.Auth;
 using SomosCotorra.Api.Common;
 using SomosCotorra.Api.Data;
 
@@ -37,7 +39,8 @@ public static class IdpCommandHost
     /// configuración y sustituir servicios. Nunca imprime mensajes de excepción: pueden llevar datos de conexión o personales.
     /// </summary>
     public static async Task<int> RunAsync(
-        string[] args, TextWriter output, Action<HostApplicationBuilder>? configure = null, CancellationToken ct = default)
+        string[] args, TextWriter output, Action<HostApplicationBuilder>? configure = null, CancellationToken ct = default,
+        TextReader? input = null, bool? interactive = null)
     {
         try
         {
@@ -45,7 +48,7 @@ public static class IdpCommandHost
             var rest = args[1..];
             return args[0] == IdpMigrationCommand.Name
                 ? await IdpMigrationCommand.RunAsync(rest, host.Services, output, ct)
-                : await IdpAdminCommand.RunAsync(rest, host.Services, output, ct);
+                : await IdpAdminCommand.RunAsync(rest, host.Services, output, ct, input, interactive);
         }
         catch (OperationCanceledException)
         {
@@ -67,6 +70,9 @@ public static class IdpCommandHost
         // donde van los correos, pero las rutas llevan IDs de Keycloak: no hace falta verlas).
         builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
         builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
+        // Los errores de EF (conexión caída…) llevan el servidor y el nombre de la base y la excepción: el subcomando ya sale con 2
+        // y «Error inesperado (<tipo>)», sin esos datos.
+        builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
 
         var services = builder.Services;
         var config = builder.Configuration;
@@ -74,6 +80,8 @@ public static class IdpCommandHost
         services.AddOptions<IdpAdminOptions>().Bind(config.GetSection(IdpAdminOptions.Section));
         services.AddDbContext<SomosCotorraDbContext>(options =>
             options.UseNpgsql(config.GetConnectionString("Default") ?? throw new InvalidOperationException("Falta ConnectionStrings:Default.")));
+        // Identity (hasher, validadores y UserManager) con las mismas opciones que la API: lo usa local-password-reset.
+        services.AddIdentityCore<User>(IdentitySetup.Configure).AddEntityFrameworkStores<SomosCotorraDbContext>();
         services.AddHttpClient(KeycloakAdminClient.HttpClientName).ConfigureHttpClient((sp, client) =>
             client.Timeout = TimeSpan.FromSeconds(Math.Max(1, sp.GetRequiredService<IOptions<IdpAdminOptions>>().Value.RequestTimeoutSeconds)));
         services.TryAddSingleton(TimeProvider.System);

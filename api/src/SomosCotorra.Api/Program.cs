@@ -162,18 +162,7 @@ services.AddDbContext<SomosCotorraDbContext>((sp, options) =>
     options.AddInterceptors(sp.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>());
 });
 
-services.AddIdentityCore<User>(o =>
-{
-    o.User.RequireUniqueEmail = true;
-    o.Password.RequiredLength = 10;
-    o.Password.RequireDigit = true;
-    o.Password.RequireLowercase = true;
-    o.Password.RequireUppercase = true;
-    o.Password.RequireNonAlphanumeric = true;
-    o.Lockout.AllowedForNewUsers = true;
-    o.Lockout.MaxFailedAccessAttempts = 5;
-    o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-}).AddEntityFrameworkStores<SomosCotorraDbContext>();
+services.AddIdentityCore<User>(IdentitySetup.Configure).AddEntityFrameworkStores<SomosCotorraDbContext>();
 services.AddScoped<TokenService>();
 
 // Admin API de Keycloak (cierre de sesiones; más usos en los incrementos siguientes). Nunca se llama en modo local.

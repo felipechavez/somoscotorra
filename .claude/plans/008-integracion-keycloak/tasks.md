@@ -591,6 +591,11 @@ Correcciones tras la revisión de T-70 (CAMBIOS REQUERIDOS):
   - Archivos: `desktop/README.md` («Lista de comprobación manual»: puntos nuevos de Keycloak, MFA y passkeys).
   - Dependencias: T-68 (registro cerrado en local) y la respuesta a P-05.
   - Hecho cuando: el README tiene los pasos de RF-30, el aviso de que un portable de verdad exige HTTPS (`origin.rs:78-84`) y la opción elegida en P-05; el usuario sabe dónde anotar el resultado (T-55). Ningún agente ejecuta la app.
+- [x] **T-72** Herramienta `idp-admin local-password-reset <id>` (decisión 21: no volver atrás + herramienta).
+  - Requisitos: RF-20, RF-27, RNF-05.
+  - Archivos: `api/src/SomosCotorra.Api/Auth/Idp/IdpAdminCommand.cs` y `IdpCommandHost.cs` (Identity en el host de comandos), `Auth/IdentitySetup.cs` (opciones de Identity compartidas con `Program.cs`), `api/tests/.../IdpLocalPasswordResetTests.cs`, `infra/PRODUCCION.md`, `docs/referencia.md`.
+  - Dependencias: T-60, T-64.
+  - Hecho cuando: la contraseña se lee de la entrada estándar (nunca por argumento), cumple la política de Identity y 128; aplica el hash local, quita el bloqueo, revoca refresh, rota el stamp y no quita `IdpDisabledAt`; la guía explica el procedimiento y la regla de no volver atrás. Nota: con `IdpDisabledAt` sale con 0 y un aviso fijo.
 - [x] **T-43** Ensayo de transición y reversión en local.
   - Requisitos: RF-20, RNF-05, RNF-06, RNF-10.
   - Archivos: ninguno (ensayo); el resultado se anota en este `tasks.md`.

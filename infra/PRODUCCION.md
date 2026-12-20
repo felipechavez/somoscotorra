@@ -541,7 +541,7 @@ usuarios ficticios), salvo lo que se indica como no verificado.
 | 0 | Todo en orden |
 | 1 | Se ejecutó, pero queda trabajo manual: huecos, conflictos, usuarios que «requieren alternativa», usuario sin vínculo en `mfa-reset`, o no se pudieron cerrar sus sesiones de Keycloak |
 | 2 | Fallo: Keycloak o la base de datos no responden, o falta configuración (`IdpAdmin__*`) |
-| 64 | Uso incorrecto o petición rechazada (sin `--yes`, `--sync` en modo `oidc`) |
+| 64 | Uso incorrecto o petición rechazada (sin `--yes`, `--sync` en modo `oidc`, contraseña que no cumple la política en `local-password-reset`) |
 
 La salida solo lleva totales e IDs (nunca correos ni contraseñas).
 
@@ -658,11 +658,32 @@ curl -s https://APP_DOMAIN/api/auth/options                                     
 Pasa `--since` con la hora anotada tras el último `--sync`: sin ella, la referencia es la creación del usuario de Keycloak y el `--sync` del corte hace
 que **todas** las cuentas aparezcan como «contraseña cambiada» (ensayo: 8 de 8 sin `--since`, 1 de 8 con él). Salida 1 con IDs = cuentas que la base local no puede
 atender: las **registradas después del corte** (`sin-hash-local`) y las que **cambiaron su contraseña en Keycloak** (`contrasena-cambiada-en-keycloak`).
-Hoy **no existe una herramienta para fijarles una contraseña local** (no hay restablecimiento por correo), así que esas cuentas no podrán entrar en `local`
-(ensayo: la cuenta creada tras el corte dio 401). Valóralo antes de revertir: si son pocas, puedes ofrecerles registrarse de nuevo; si son
-muchas, quizá convenga corregir el problema en `oidc` en lugar de volver.
+**La regla es no volver atrás** (decisión 21): ante un problema tras el corte, corrígelo en `oidc`. Revierte solo en una emergencia. Esas cuentas no podrán
+entrar en `local` con el login antiguo (ensayo: la cuenta creada tras el corte dio 401) hasta que les fijes una contraseña local con
+`idp-admin local-password-reset` (ver más abajo): valora si compensa antes de revertir.
 Ensayo: tras revertir, los siete usuarios migrados entraron con su contraseña original. Pasados los 7 días, la reversión deja de ser una opción
 soportada (el plan 008, incremento 7, retira el modo `local`).
+
+#### Restablecer la contraseña local de una cuenta (`local-password-reset`)
+
+Solo para quien **no pueda entrar tras una vuelta atrás** (registrado después del corte o con la contraseña cambiada en Keycloak). Solo tiene efecto en los modos
+`local` y `dual` (en `oidc` no hay login local y el hash queda sin uso); no toca Keycloak y no necesita `IdpAdmin__*`. Ojo: en esos modos la
+cuenta entra solo con contraseña, sin el MFA de Keycloak. Verifica su identidad fuera de banda (como en `mfa-reset`) y localiza su ID con la consulta de
+`AspNetUsers` de la sección anterior. La contraseña **nunca** va por argumento ni por variable de entorno: se lee de la entrada estándar (una línea
+con la entrada redirigida; con terminal, sin eco y pidiéndola dos veces). Para que no quede en el historial de la terminal:
+
+```
+IFS= read -rs -p 'Contraseña nueva: ' PW; echo
+printf '%s\n' "$PW" | $DC run --rm -T api idp-admin local-password-reset <ID>
+unset PW
+```
+
+(`printf` es una orden interna de bash: la contraseña no aparece en la lista de procesos. `IFS=` evita que `read` recorte los espacios del principio y del final.) La contraseña debe cumplir la política de siempre (10 a 128
+caracteres, con mayúscula, minúscula, número y símbolo); si no, sale con 64 y no cambia nada. Al aplicarla se quita el bloqueo por intentos y se cierran
+todas las sesiones de esa cuenta (las conexiones abiertas caen con el reinicio de la API o en la siguiente reconciliación de stamps). Códigos de salida: 0 bien,
+1 usuario inexistente o borrado, 2 fallo (p. ej. la base no responde), 64 uso incorrecto o contraseña rechazada. Si la cuenta fue dada de baja en Keycloak
+(`IdpDisabledAt`), el comando **no** la rehabilita y lo avisa: es una baja decidida. Comunica la contraseña a la persona **por otro medio** y pídele que la cambie al
+entrar, desde Ajustes > Cuenta. La salida solo lleva el ID interno y mensajes fijos. Ni este comando ni `idp-migrate` muestran los errores de la base de datos (llevarían el servidor, la base o correos): si sale con 2, revisa `$DC logs postgres`.
 
 ### Si la transición sale mal en otro punto
 

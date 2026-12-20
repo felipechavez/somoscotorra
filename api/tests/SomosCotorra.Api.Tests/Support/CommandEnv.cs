@@ -48,6 +48,11 @@ public sealed class CommandEnv : IAsyncDisposable
         ["IdpAdmin:ClientId"] = "cotorra-admin",
     };
 
+    /// <summary>Entrada estándar simulada de los subcomandos (<c>null</c> = ninguna) y si la terminal es interactiva.</summary>
+    public string? Stdin { get; set; }
+
+    public bool Interactive { get; set; }
+
     public static async Task<CommandEnv> CreateAsync()
     {
         var env = new CommandEnv();
@@ -78,7 +83,7 @@ public sealed class CommandEnv : IAsyncDisposable
                 b.Services.RemoveAll<IIdpAdminClient>();
                 b.Services.AddSingleton<IIdpAdminClient>(Idp);
             }
-        });
+        }, input: new StringReader(Stdin ?? ""), interactive: Interactive);
         return (code, output.ToString());
     }
 
