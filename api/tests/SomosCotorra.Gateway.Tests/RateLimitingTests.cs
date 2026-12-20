@@ -230,4 +230,115 @@ public class RateLimitingTests
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
     }
+
+    private const string LoginAction = "/idp/realms/cotorra/login-actions/authenticate";
+
+    private static async Task<HttpStatusCode> PostAsync(HttpClient http, string path = LoginAction, string? forwardedFor = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path);
+        if (forwardedFor is not null) request.Headers.Add("X-Forwarded-For", forwardedFor);
+        using var response = await http.SendAsync(request);
+        return response.StatusCode;
+    }
+
+    private static GatewayFactory WithIdp(FakeBackend backend)
+    {
+        var factory = new GatewayFactory(backend);
+        factory.Settings[IdpDestinationOptions.AddressKey] = backend.Address;
+        return factory;
+    }
+
+    [Test]
+    public async Task El_envio_21_de_un_formulario_de_keycloak_en_60_segundos_da_429()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        var http = factory.CreateClient();
+
+        for (var i = 0; i < 20; i++)
+            await Assert.That(await PostAsync(http)).IsEqualTo(HttpStatusCode.OK);
+        var rejected = await http.PostAsync("/idp/realms/cotorra/login-actions/registration", null);
+
+        await Assert.That(rejected.StatusCode).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(rejected.Content.Headers.ContentType!.MediaType).IsEqualTo("application/problem+json");
+        await Assert.That(backend.Count).IsEqualTo(20);
+    }
+
+    [Test]
+    public async Task El_limite_de_formularios_no_afecta_a_las_paginas_ni_al_resto()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["RateLimiting:IdpLoginPermitLimit"] = "1";
+        var http = factory.CreateClient();
+        await PostAsync(http);
+        await Assert.That(await PostAsync(http)).IsEqualTo(HttpStatusCode.TooManyRequests);
+
+        for (var i = 0; i < 3; i++)
+        {
+            await Assert.That(await GetAsync(http, LoginAction)).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(await GetAsync(http, "/idp/realms/cotorra/.well-known/openid-configuration")).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(await PostAsync(http, "/api/x")).IsEqualTo(HttpStatusCode.OK);
+        }
+    }
+
+    [Test]
+    [Arguments("/idp/realms/cotorra/protocol/openid-connect/token")]
+    [Arguments("/idp/realms/cotorra/protocol/openid-connect/token;x=1")]
+    [Arguments("/IDP/Realms/Cotorra/protocol/openid-connect/token")]
+    [Arguments("/idp/realms/cotorra/protocol/openid-connect/auth/device")]
+    [Arguments("/idp/realms/cotorra/protocol/openid-connect/token/introspect")]
+    [Arguments("/idp/realms/cotorra/clients-registrations/openid-connect")]
+    public async Task Los_demas_envios_al_realm_comparten_el_limite_de_los_formularios(string path)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["RateLimiting:IdpLoginPermitLimit"] = "2";
+        var http = factory.CreateClient();
+
+        await Assert.That(await PostAsync(http)).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await PostAsync(http, path)).IsEqualTo(HttpStatusCode.OK);
+
+        await Assert.That(await PostAsync(http, path)).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(backend.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task El_limite_de_formularios_cuenta_por_ip_reenviada()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["RateLimiting:IdpLoginPermitLimit"] = "1";
+        factory.Settings["ForwardedHeaders:Enabled"] = "true";
+        factory.Settings["ForwardedHeaders:KnownProxies:0"] = "127.0.0.1";
+        var http = factory.CreateClient();
+
+        await PostAsync(http, forwardedFor: "203.0.113.1");
+
+        await Assert.That(await PostAsync(http, forwardedFor: "203.0.113.1")).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(await PostAsync(http, forwardedFor: "203.0.113.2")).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task Con_el_limite_desactivado_los_formularios_no_tienen_limite()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["RateLimiting:Enabled"] = "false";
+        factory.Settings["RateLimiting:IdpLoginPermitLimit"] = "0";
+        var http = factory.CreateClient();
+
+        for (var i = 0; i < 25; i++)
+            await Assert.That(await PostAsync(http)).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    [Arguments("RateLimiting:IdpLoginPermitLimit", "0")]
+    [Arguments("RateLimiting:IdpLoginWindowSeconds", "-1")]
+    public async Task Un_limite_de_formularios_no_positivo_impide_arrancar(string key, string value)
+    {
+        var message = await StartupErrorAsync(s => s[key] = value);
+
+        await Assert.That(message).Contains("IdpLogin");
+    }
 }

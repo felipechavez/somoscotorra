@@ -11,6 +11,14 @@ public sealed class JwtOptions
     public int AccessTokenMinutes { get; set; } = 15;
 }
 
+/// <summary>Cómo se autentican los usuarios: solo contraseña propia, ambos o solo Keycloak (plan 008).</summary>
+public enum AuthMode
+{
+    Local,
+    Dual,
+    Oidc,
+}
+
 public sealed class AuthOptions
 {
     public const string Section = "Auth";
@@ -19,6 +27,57 @@ public sealed class AuthOptions
 
     /// <summary>Atributo Secure de la cookie de refresh. Solo se desactiva en desarrollo por HTTP.</summary>
     public bool CookieSecure { get; set; } = true;
+
+    /// <summary>Modo de autenticación (<c>local</c> por defecto, <c>dual</c> u <c>oidc</c>). Se lee al arrancar.</summary>
+    public AuthMode Mode { get; set; } = AuthMode.Local;
+
+    /// <summary>Minutos de validez de una reautenticación reciente (RF-12).</summary>
+    public int ReauthMinutes { get; set; } = 5;
+}
+
+/// <summary>Cliente OIDC de la API frente a Keycloak. Solo se valida cuando <c>Auth:Mode</c> no es <c>local</c>.</summary>
+public sealed class OidcOptions
+{
+    public const string Section = "Oidc";
+
+    /// <summary>Emisor público (el <c>iss</c> esperado), p. ej. https://cotorra.example/idp/realms/cotorra.</summary>
+    public string Authority { get; set; } = string.Empty;
+
+    /// <summary>URL interna del documento de descubrimiento (la API no sale a Internet para pedirlo).</summary>
+    public string MetadataAddress { get; set; } = string.Empty;
+
+    public string ClientId { get; set; } = string.Empty;
+    public string ClientSecret { get; set; } = string.Empty;
+
+    /// <summary>
+    /// URL pública del callback (origen público más /api/auth/oidc/callback). Se fija en la petición: el gateway no
+    /// reenvía el Host y deducirla de la petición daría una URL interna que Keycloak rechaza.
+    /// </summary>
+    public string RedirectUri { get; set; } = string.Empty;
+
+    // Reconciliación con Keycloak (RF-15). MaxMissingRatio: si faltan en Keycloak más de esta fracción de los vínculos, no se actúa.
+    public int ReconcileMinutes { get; set; } = 5;
+    public int OrphanGraceHours { get; set; } = 24;
+    public bool DeleteOrphans { get; set; }
+    public double MaxMissingRatio { get; set; } = 0.1;
+
+    /// <summary>Ausencias que siempre se toleran por pasada, aunque superen la fracción (con pocas cuentas, 10 % es menos de una).</summary>
+    public int MinMissingAbsolute { get; set; } = 2;
+}
+
+/// <summary>Admin API de Keycloak (cuenta de servicio de la API). Solo se valida cuando <c>Auth:Mode</c> no es <c>local</c>.</summary>
+public sealed class IdpAdminOptions
+{
+    public const string Section = "IdpAdmin";
+
+    /// <summary>URL interna base de Keycloak, p. ej. http://keycloak:8080/idp.</summary>
+    public string BaseUrl { get; set; } = string.Empty;
+    public string Realm { get; set; } = "cotorra";
+    public string ClientId { get; set; } = string.Empty;
+    public string ClientSecret { get; set; } = string.Empty;
+
+    /// <summary>Tope de cada llamada. Pasado el tiempo la petición sigue y el fallo solo deja un aviso.</summary>
+    public int RequestTimeoutSeconds { get; set; } = 3;
 }
 
 public sealed class RateLimitingOptions

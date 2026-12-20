@@ -1,4 +1,4 @@
-import { codigoBase, expect, nuevaCuenta, registrarPorUi, sufijo, test } from "./support";
+import { codigoBase, enviarRegistroDeLaApp, esOidc, expect, nuevaCuenta, primeraEntradaEnKeycloak, registrarPorUi, sufijo, test } from "./support";
 
 test("registro, crear servidor y crear canal de texto", async ({ page }) => {
   await registrarPorUi(page, nuevaCuenta(), codigoBase());
@@ -38,11 +38,18 @@ test("invitación: un segundo usuario entra al servidor y aparece en miembros", 
     const invitado = nuevaCuenta("invitado");
     const otra = await contexto.newPage();
     await otra.goto(`/invite/${codigo}`);
-    await otra.getByLabel("Correo electrónico").fill(invitado.email);
-    await otra.getByLabel("Nombre visible").fill(invitado.displayName);
-    await otra.getByLabel("Contraseña", { exact: true }).fill(invitado.password);
-    await otra.getByLabel("Repite la contraseña", { exact: true }).fill(invitado.password);
-    await otra.getByRole("button", { name: "Crear cuenta" }).click();
+    if (esOidc()) {
+      // Con Keycloak la cuenta se crea en el formulario de la app y la primera entrada pide el alta obligatoria de TOTP.
+      await otra.getByRole("button", { name: "Crear cuenta" }).click();
+      await enviarRegistroDeLaApp(otra, invitado);
+      await primeraEntradaEnKeycloak(otra, invitado);
+    } else {
+      await otra.getByLabel("Correo electrónico").fill(invitado.email);
+      await otra.getByLabel("Nombre visible").fill(invitado.displayName);
+      await otra.getByLabel("Contraseña", { exact: true }).fill(invitado.password);
+      await otra.getByLabel("Repite la contraseña", { exact: true }).fill(invitado.password);
+      await otra.getByRole("button", { name: "Crear cuenta" }).click();
+    }
     await expect(otra.getByRole("heading", { name: servidor, level: 1 })).toBeVisible();
 
     await page.reload();

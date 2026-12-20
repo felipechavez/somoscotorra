@@ -13,6 +13,19 @@ export interface AvatarUrl {
   expiresAt: string;
 }
 
+/** Modo de autenticación de la API (`GET /api/auth/options`): contraseña propia, las dos o solo Keycloak. */
+export type AuthMode = "local" | "dual" | "oidc";
+
+/** Segundo factor tal como lo ve el cliente (`GET /api/me/mfa`). Nunca trae secretos. */
+export interface MfaMethod {
+  id: string;
+  type: "totp" | "passkey" | "recovery-codes";
+  label: string | null;
+  createdAt: string | null;
+  /** Solo en los códigos de recuperación: los que quedan sin usar. */
+  remaining?: number | null;
+}
+
 export interface AuthResponse {
   accessToken: string;
   expiresIn: number;
