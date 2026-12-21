@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0](https://github.com/felipechavez/somoscotorra/compare/0.4.0...0.5.0) (2026-12-21)
+
+
+### Funcionalidades
+
+* **api:** añadir idp-admin local-password-reset para restablecer la contraseña local ([b02b60f](https://github.com/felipechavez/somoscotorra/commit/b02b60fb500adde16f48986844704d1f118ef858))
+* **api:** añadir login OIDC, cuenta y MFA con Keycloak ([3d4c43d](https://github.com/felipechavez/somoscotorra/commit/3d4c43d72b378d6f479622a0f746d4ec1cecaf6f))
+* **api:** añadir migración de cuentas a Keycloak y comandos de administración ([c031d8a](https://github.com/felipechavez/somoscotorra/commit/c031d8a4c1b7e1f84ac36119678721e813bdeaaf))
+* cerrar el registro de Keycloak y crear las cuentas desde la app ([2be80d3](https://github.com/felipechavez/somoscotorra/commit/2be80d32aad11811ed0f18ed536d84691690ca35))
+* **infra:** preparar Keycloak en producción y la guía del corte ([fb7b67a](https://github.com/felipechavez/somoscotorra/commit/fb7b67a9a5a511cf09608ccdbb210fb5d7d8faf6))
+* integrar Keycloak con MFA obligatorio y registro por invitación ([29819bb](https://github.com/felipechavez/somoscotorra/commit/29819bbfbc75058355240de61bd7e3a529ed1373))
+* **web:** añadir acceso con Keycloak y sección de seguridad con MFA ([e7945bd](https://github.com/felipechavez/somoscotorra/commit/e7945bd1767f505f3f536e0655bf029b99c39b27))
+
+
+### Correcciones
+
+* **api:** rechazar credenciales importadas que no salgan de un hash válido ([9a42a2d](https://github.com/felipechavez/somoscotorra/commit/9a42a2d3d3d3d4869a1bb8b0abb772801838da23))
+* no limitar la consulta del modo y avisar tras una reautenticación fallida ([b8b32b3](https://github.com/felipechavez/somoscotorra/commit/b8b32b3de57a4eb9940e0f0d18a61ef75187c95c))
+* se añade graphify al ignore de git ([965bbdb](https://github.com/felipechavez/somoscotorra/commit/965bbdbd5a638b3fa978699f9bfb6a67c2aaeaa0))
+
 ## [0.4.0](https://github.com/felipechavez/somoscotorra/compare/0.3.0...0.4.0) (2026-12-15)
 
 
