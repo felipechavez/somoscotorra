@@ -2,15 +2,15 @@
 
 ## Decisión de arquitectura
 
-| Capa | Recomendación | Por qué |
-|---|---|---|
-| Backend de negocio | ASP.NET Core (.NET) + SignalR | Ya lo dominas; SignalR resuelve chat de texto en tiempo real, presencia y "escribiendo…" |
-| Medios (voz, video, pantalla) | **LiveKit** (SFU open source, self-hosted en Docker) | No reinventar WebRTC: SFU, simulcast, TURN, reconexión y SDKs ya hechos |
-| Base de datos | PostgreSQL (decidido) | Usuarios, servidores, canales, mensajes, permisos |
-| Caché / presencia | Redis | Backplane de SignalR + estado online |
-| Archivos adjuntos | S3 / MinIO | Imágenes y archivos del chat |
-| Cliente v1 | Web (React con Vite + TypeScript, decidido) + SDK JS de LiveKit | Funciona en navegador desde el día 1, getDisplayMedia estable en Chrome/Edge/Firefox |
-| Cliente escritorio v2 | **Tauri** (decidido; Rust) | Usuarios mayoritariamente Windows (WebView2) y app liviana; la ventana carga la web remota en lugar de empaquetarla. Ver sección Rust |
+| Capa                          | Recomendación                                                   | Por qué                                                                                                                               |
+| ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend de negocio            | ASP.NET Core (.NET) + SignalR                                   | Ya lo dominas; SignalR resuelve chat de texto en tiempo real, presencia y "escribiendo…"                                              |
+| Medios (voz, video, pantalla) | **LiveKit** (SFU open source, self-hosted en Docker)            | No reinventar WebRTC: SFU, simulcast, TURN, reconexión y SDKs ya hechos                                                               |
+| Base de datos                 | PostgreSQL (decidido)                                           | Usuarios, servidores, canales, mensajes, permisos                                                                                     |
+| Caché / presencia             | Redis                                                           | Backplane de SignalR + estado online                                                                                                  |
+| Archivos adjuntos             | S3 / MinIO                                                      | Imágenes y archivos del chat                                                                                                          |
+| Cliente v1                    | Web (React con Vite + TypeScript, decidido) + SDK JS de LiveKit | Funciona en navegador desde el día 1, getDisplayMedia estable en Chrome/Edge/Firefox                                                  |
+| Cliente escritorio v2         | **Tauri** (decidido; Rust)                                      | Usuarios mayoritariamente Windows (WebView2) y app liviana; la ventana carga la web remota en lugar de empaquetarla. Ver sección Rust |
 
 Integración .NET ↔ LiveKit: el backend autentica al usuario, valida permisos del canal de voz y emite un token JWT de LiveKit (paquete NuGet `Livekit.Server.Sdk.Dotnet`). El cliente se conecta directo a LiveKit con ese token.
 
