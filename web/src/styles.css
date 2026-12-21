@@ -176,15 +176,18 @@ button.password-toggle {
   width: 2.25rem; min-height: 2rem; padding: 0; background: none; color: var(--muted);
 }
 button.password-toggle:hover { color: var(--text); }
-/* La barra ocupa todo el ancho del campo; el nivel va debajo, con su línea reservada para que nada salte al escribir. */
-.password-strength { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.25rem; --level-color: var(--danger); }
+/* La barra ocupa todo el ancho del campo. El nivel va fuera del flujo, a la derecha de la primera regla: no deja un hueco
+   cuando está vacío ni mueve nada al escribir. */
+.password-strength { position: relative; margin-top: 0.25rem; --level-color: var(--danger); }
 .password-strength[data-level="2"] { --level-color: var(--owner); }
 .password-strength[data-level="3"] { --level-color: var(--accent); }
 .password-strength[data-level="4"] { --level-color: var(--ok); }
 .password-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.25rem; }
 .password-bar span { height: 4px; border-radius: var(--r-pill); background: var(--surface-4); }
 .password-bar span.on { background: var(--level-color); }
-.password-strength p { min-height: 1.45em; margin: 0; text-align: right; font-size: 0.8rem; font-weight: 600; color: var(--level-color); }
+.password-strength p { position: absolute; top: calc(100% + 0.25rem); right: 0; margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--level-color); }
+/* En las pantallas de acceso la separación del campo es mayor. */
+.auth-form .password-strength p { top: calc(100% + 0.5rem); }
 .password-rules { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--muted); }
 .password-rules li { display: flex; align-items: center; gap: 0.4rem; }
 .password-rules li.met { color: var(--ok); }
