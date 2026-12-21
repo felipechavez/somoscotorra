@@ -134,6 +134,10 @@ button, select, input {
   background: var(--surface-1); padding: 0.5rem 0.75rem; min-height: 2.5rem;
 }
 input[readonly] { background: var(--bg-rail); }
+/* El `input` global es un campo de texto: sin este reinicio las casillas miden 2,5rem de alto y se descuadran de su etiqueta,
+   y la pista del deslizador queda metida hacia dentro respecto a los campos. */
+input[type="checkbox"], input[type="radio"] { flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
+input[type="range"] { padding: 0; margin: 0; border: 0; background: transparent; }
 button {
   cursor: pointer; background: var(--accent); color: var(--accent-contrast);
   border-color: transparent; font-weight: 600;
@@ -171,14 +175,15 @@ button.password-toggle {
   width: 2.25rem; min-height: 2rem; padding: 0; background: none; color: var(--muted);
 }
 button.password-toggle:hover { color: var(--text); }
-.password-strength { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.25rem; --level-color: var(--danger); }
+/* La barra ocupa todo el ancho del campo; el nivel va debajo, con su línea reservada para que nada salte al escribir. */
+.password-strength { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.25rem; --level-color: var(--danger); }
 .password-strength[data-level="2"] { --level-color: var(--owner); }
 .password-strength[data-level="3"] { --level-color: var(--accent); }
 .password-strength[data-level="4"] { --level-color: var(--ok); }
-.password-bar { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.25rem; }
+.password-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.25rem; }
 .password-bar span { height: 4px; border-radius: var(--r-pill); background: var(--surface-4); }
 .password-bar span.on { background: var(--level-color); }
-.password-strength p { min-width: 3.5rem; margin: 0; text-align: right; font-size: 0.8rem; font-weight: 600; color: var(--level-color); }
+.password-strength p { min-height: 1.45em; margin: 0; text-align: right; font-size: 0.8rem; font-weight: 600; color: var(--level-color); }
 .password-rules { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--muted); }
 .password-rules li { display: flex; align-items: center; gap: 0.4rem; }
 .password-rules li.met { color: var(--ok); }
@@ -189,6 +194,8 @@ button.password-toggle:hover { color: var(--text); }
 }
 .inline-form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; }
 .inline-form .field { margin-bottom: 0; }
+/* En pantallas estrechas los campos se apilan: todos al ancho completo, no cada uno al suyo. */
+@media (max-width: 40rem) { .inline-form .field { flex: 1 1 100%; } }
 /* Selector propio (components/Select.tsx). La lista es `fixed` y la coloca useAnchoredPosition. */
 button.select-trigger {
   display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 10rem; max-width: 100%;
@@ -424,8 +431,13 @@ button.select-trigger svg { flex: none; color: var(--muted); }
 .profile-role.role-owner { color: var(--owner); }
 .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-main); }
 .content-header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--border-subtle); }
-.content-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
-.content-hash { font-family: var(--font-mono); font-size: 20px; font-weight: 400; color: var(--accent); }
+/* Una línea, con elipsis solo si no cabe ni ocupando la fila entera. Sin `letter-spacing` negativo y con 3 px de holgura: con
+   `overflow-wrap: anywhere`, bastaba que el navegador calculara el ancho un píxel corto para partir la última letra. */
+.content-title {
+  min-width: 0; margin: 0; padding-inline-end: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 22px; font-weight: 800; line-height: 1.2;
+}
+.content-hash { margin-inline-end: 6px; font-family: var(--font-mono); font-size: 20px; font-weight: 400; color: var(--accent); }
 .view-switch { display: flex; gap: 4px; padding: 4px; border-radius: var(--r-md); background: var(--bg-segmented); }
 .view-switch button { min-height: 0; padding: 7px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 14px; }
 .view-switch button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
@@ -482,6 +494,10 @@ button.select-trigger svg { flex: none; color: var(--muted); }
 
 /* 7. Ajustes */
 .settings { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+/* Sin el relleno lateral del enlace, «Volver…» comparte borde con el título. */
+.settings > header a.link { padding-inline: 0; }
+/* En Configuración de usuario, además, con el texto del menú lateral (su mismo relleno). */
+.settings.user-settings > header { padding-inline-start: 0.75rem; }
 .settings section { background: var(--bg-sidebar); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 1rem 1.25rem; margin-top: 1rem; }
 .danger-zone { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 /* Configuración de usuario: menú lateral de secciones y avatar editable. */
@@ -498,7 +514,8 @@ button.select-trigger svg { flex: none; color: var(--muted); }
 .avatar.big { font-size: 2.5rem; }
 .avatar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .avatar-actions .hint, .avatar-actions .alert { flex: 1 1 100%; margin: 0; }
-.owned-servers { margin: 0 0 1rem; padding-left: 1.25rem; }
+.owned-servers { margin: 0 0 1rem; padding-left: 0; }
+.owned-servers a.link { padding-inline: 0; }
 .rail-profile { display: grid; place-items: center; border-radius: 50%; text-decoration: none; }
 .rail-profile[aria-current="page"] .avatar { box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 4px var(--accent); }
 @media (max-width: 40rem) {
@@ -711,8 +728,6 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .voice-where { font-family: var(--font-mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .voice-details .voice-title + .voice-where { margin-top: -0.5rem; }
 .voice-details .field { flex: none; margin: 0; }
-.voice-details .noise-toggle label { display: flex; align-items: center; gap: 0.5rem; }
-.voice-details input[type="checkbox"] { flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
 /* Icono de estado: verde conectado, naranja conectando o reconectando, rojo sin conexión. El texto va oculto y en el tooltip. */
 .voice-state-icon { flex: none; display: grid; place-items: center; width: 28px; height: 36px; color: var(--ok); }
 .voice-state-icon:is([data-status="connecting"], [data-status="reconnecting"]) { color: var(--warn); }
@@ -751,11 +766,13 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .dock-btn:hover:not(:disabled, [aria-pressed="true"]), .dock-btn[aria-expanded="true"] { background: var(--surface-4); }
 /* La fila está al pie: contraído apunta hacia arriba (hacia donde crece). */
 .dock-expand[aria-expanded="false"] svg { transform: rotate(180deg); }
-.voice-actions + .dock-expand { flex: none; }
+/* Sin conexión: punto y chevron arriba; los botones en su propia fila, del mismo ancho y a ras del aviso de debajo. */
+.dock-expand:has(+ .voice-actions) { flex: none; margin-inline-start: auto; }
 .dock-btn[aria-pressed="true"] { background: var(--danger); color: var(--on-danger); }
 .dock-share[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
 .dock-leave { color: var(--danger); }
-.voice-actions { flex: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.voice-actions { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+.voice-actions > button { flex: 1 1 0; white-space: nowrap; }
 .dock-solid { min-height: 2rem; padding: 0.25rem 0.75rem; border: 0; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: 0.8rem; }
 .dock-solid:hover:not(:disabled) { background: var(--surface-4); }
 .dock-text { align-self: flex-start; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-family: var(--font-mono); font-size: 11px; font-weight: 400; text-decoration: underline; }
@@ -763,8 +780,11 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 
 /* Supresión de ruido: interruptor, sensibilidad y medidor (panel de voz y Configuración). */
 .noise-slider { display: flex; align-items: center; gap: 0.75rem; }
-.noise-slider input[type="range"] { flex: 1 1 auto; accent-color: var(--accent); }
-.noise-value { min-width: 4.5rem; font-family: var(--font-mono); font-size: 0.85rem; text-align: right; }
+.noise-slider input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+/* El valor va en la línea de la etiqueta: así el deslizador comparte bordes con los campos y el medidor. */
+.noise-sensitivity { position: relative; }
+.noise-value { position: absolute; top: 0; right: 0; font-family: var(--font-mono); font-size: 0.85rem; }
+.noise-toggle label { display: flex; align-items: center; gap: 0.5rem; }
 .noise-meter-wrap { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.75rem; }
 .noise-meter { position: relative; height: 0.6rem; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
 .noise-meter-fill { position: absolute; inset: 0 auto 0 0; background: var(--muted); transition: width 60ms linear; }
@@ -825,10 +845,8 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .e2ee-lock { color: var(--muted); }
 .e2ee-warning { color: var(--danger); }
 .field-check label { display: flex; align-items: flex-start; gap: 0.5rem; line-height: 1.4; }
-/* El `input` global fija min-height y padding de campo de texto: sin este reinicio el checkbox ocupa una línea propia y desplaza la etiqueta. */
-.field-check input[type="checkbox"] {
-  flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0.2rem 0 0; accent-color: var(--accent);
-}
+/* Centrada con la primera línea de la etiqueta (interlineado 1,4), aunque esta ocupe varias. */
+.field-check input[type="checkbox"] { margin-top: calc((1.4em - 1rem) / 2); }
 .field-check .hint, .field-check .field-error { padding-left: 1.5rem; }
 .shortcut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .shortcut-keys { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }

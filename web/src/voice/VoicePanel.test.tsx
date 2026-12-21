@@ -133,6 +133,14 @@ describe("Estado compacto y panel expandido", () => {
     expect(icon.getAttribute("title")).toBe(`${text} · Sala ficticia · Servidor ficticio`);
   });
 
+  it("sin conexión, el chevron va antes de la fila de «Volver a entrar» y «Cerrar» (orden visual y de tabulación)", () => {
+    session.status = "disconnected";
+    renderApp(false);
+    const retry = screen.getByRole("button", { name: "Volver a entrar" });
+    expect(expandButton().nextElementSibling).toBe(retry.parentElement);
+    expect(retry.nextElementSibling).toBe(screen.getByRole("button", { name: "Cerrar" }));
+  });
+
   it("con cifrado muestra el candado con su explicación", () => {
     session.e2ee = true;
     renderApp(false);

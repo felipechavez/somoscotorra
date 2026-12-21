@@ -97,6 +97,7 @@ export function VoicePanel() {
             <LockIcon label={e2eeText} />
           </span>
         )}
+        {!active && expandButton}
         {active ? (
           <>
             <button
@@ -141,7 +142,6 @@ export function VoicePanel() {
             <button type="button" className="dock-solid ghost" onClick={leave}>Cerrar</button>
           </div>
         )}
-        {!active && expandButton}
       </div>
 
       {undecryptable.map((name) => (

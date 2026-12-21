@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: 14 de 16 hechas (T-15, verificación manual, y T-16, revisión final, pendientes; las e2e están escritas pero no se han ejecutado). Rutas relativas a `web/`, salvo que se indique otra cosa. Verificación común: `npm run build`, `npm run lint` y `npm test`. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
+Estado: 15 de 16 hechas (T-16, revisión final, pendiente; T-15 confirmada por el usuario el 21-12-2026, con los puntos 5 a 7 de la verificación manual por confirmar; las e2e están escritas pero no se han ejecutado). Rutas relativas a `web/`, salvo que se indique otra cosa. Verificación común: `npm run build`, `npm run lint` y `npm test`. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
 
 ## 1. Núcleo de audio
 
@@ -113,7 +113,7 @@ Estado: 14 de 16 hechas (T-15, verificación manual, y T-16, revisión final, pe
   - Pruebas unitarias: no aplica.
   - Pruebas e2e: no aplica.
   - Hecho cuando: ningún documento dice que no se usa `wasm-unsafe-eval` o que la supresión la da solo el navegador, y la licencia de RNNoise se ha confirmado en su repositorio.
-- [ ] **T-15** Verificación manual y ajuste del umbral (la hace el usuario).
+- [x] **T-15** Verificación manual y ajuste del umbral (la hace el usuario). Confirmada por el usuario el 21-12-2026 («ya hice la verificacion manual de la supresion de ruido. esta funcionando todo correcto»); no detalló los puntos 5 (CPU), 6 (Firefox y Safari) y 7 (app de escritorio) de [plan.md](plan.md), que quedan por confirmar.
   - Requisitos: RF-06, RF-09, RF-11, RF-13, RNF-01.
   - Archivos: `src/voice/noise/settings.ts` y [specs.md](specs.md), solo si cambia el valor por defecto.
   - Dependencias: T-12, T-13.

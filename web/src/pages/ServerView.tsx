@@ -267,7 +267,7 @@ export function ServerView() {
 
       <main className="content">
         <header className="content-header">
-          <h2 className="content-title">
+          <h2 className="content-title" title={showStage ? undefined : current?.name}>
             {showStage ? "Transmisiones" : current ? <><span className="content-hash" aria-hidden="true">#</span>{current.name}</> : "Sin canales de texto"}
           </h2>
           {inCall && (

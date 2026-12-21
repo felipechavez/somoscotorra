@@ -12,6 +12,7 @@ import {
 } from "./e2ee";
 import { CONNECT_FAILED_TEXT, SCREEN_STOPPED_BY_MOD_TEXT, SERVER_MUTED_TEXT, disconnectText, joinErrorText, micErrorText } from "./messages";
 import { canPublishMic, canPublishScreen } from "./permissions";
+import { openMicProbe, type MicProbe } from "./micProbe";
 import {
   SCREEN_CAPTURE, SCREEN_FAILED_TEXT, SCREEN_NO_AUDIO_TEXT, SCREEN_PUBLISH, isScreenShareCancel, wantsSubscription,
   type ScreenStream,
@@ -132,6 +133,8 @@ export class VoiceController {
   /** Elementos <video> de la interfaz donde pintar cada transmisión. */
   private readonly sinks = new Map<string, HTMLVideoElement>();
   private pendingWatch: string | null = null;
+  /** Captura abierta solo para tener el permiso mientras se entra (ver micProbe). Nunca se publica. */
+  private probe: MicProbe | null = null;
   private screenBusy = false;
   private readonly listeners = new Set<() => void>();
   private queue: Promise<void> = Promise.resolve();
@@ -242,6 +245,16 @@ export class VoiceController {
     if (e2ee && !this.e2eeSupported()) return this.fail(E2EE_UNSUPPORTED_TEXT, false);
     if (e2ee && secret === null) return this.fail(E2EE_PASSWORD_REQUIRED_TEXT);
 
+    // El permiso de micrófono va ANTES de conectar (también silenciado o ensordecido): sin él, Firefox solo reúne
+    // candidatos IPv6 de enlace local y la conexión no se establece. Y antes del token, para que no caduque esperando.
+    const { probe, unavailable } = await openMicProbe(loadDevice("audioinput"));
+    if (generation !== this.generation) {
+      // Salió o eligió otro canal con el aviso de permiso abierto.
+      probe?.stop();
+      return;
+    }
+    this.probe = probe;
+
     let grant;
     try {
       grant = await this.api.token(target.serverId, target.channelId);
@@ -329,11 +342,19 @@ export class VoiceController {
     this.syncStreams(room);
     // Un token con silencio de servidor llega sin permiso de micrófono: ni se intenta publicar.
     this.syncPermissions(room);
-    if (this.session?.micBlocked) return this.finishJoin(room, generation);
+    if (this.session?.micBlocked) {
+      this.dropProbe();
+      return this.finishJoin(room, generation);
+    }
     if (muted || deafened) this.pushSignal();
     // Con push-to-talk el micrófono no se abre al entrar: se abre al pulsar el atajo (nada sale sin pulsarlo).
     else if (this.pttActive) this.enqueue(() => this.syncMicrophone());
+    // Ya se sabe que no hay permiso o micrófono: no se vuelve a pedir.
+    else if (unavailable) this.enterListenOnly(micErrorText(unavailable));
     else await this.enableMicrophone(room, generation);
+    // Se suelta después de abrir el micrófono de la llamada (así no se vuelve a preguntar) y antes de `finishJoin`,
+    // que permite a la supresión de ruido reabrirlo.
+    if (generation === this.generation) this.dropProbe();
     await this.finishJoin(room, generation);
   }
 
@@ -536,6 +557,7 @@ export class VoiceController {
 
   /** Invalida lo que haya en vuelo (entradas, avisos de estado) y devuelve la nueva generación. */
   private reset(): number {
+    this.dropProbe();
     this.desired = null;
     this.deaf = false;
     this.pttHeld = false;
@@ -545,7 +567,13 @@ export class VoiceController {
     return ++this.generation;
   }
 
+  private dropProbe(): void {
+    this.probe?.stop();
+    this.probe = null;
+  }
+
   private fail(error: string, canRetry = true): void {
+    this.dropProbe();
     this.patch({ status: "disconnected", error, notice: null, canRetry, speaking: [], audioBlocked: false, encryption: NO_ENCRYPTION, transmitting: false, noiseFilter: "off", ...NO_SCREEN });
   }
 
@@ -1116,19 +1144,19 @@ export class VoiceController {
   }
 
   private async enableMicrophone(room: Room, generation: number): Promise<void> {
-    if (!this.mayPublish(room)) {
-      this.patch({ listenOnly: true, muted: true, notice: E2EE_NOT_ENCRYPTED_TEXT });
-      this.pushSignal();
-      return;
-    }
+    if (!this.mayPublish(room)) return this.enterListenOnly(E2EE_NOT_ENCRYPTED_TEXT);
     try {
       await room.localParticipant.setMicrophoneEnabled(true);
     } catch (error) {
       if (generation !== this.generation) return;
-      // Decisión: sin micrófono se entra igualmente, solo escuchando, y se avisa a los demás de que estás silenciado.
-      this.patch({ listenOnly: true, muted: true, notice: micErrorText(error) });
-      this.pushSignal();
+      this.enterListenOnly(micErrorText(error));
     }
+  }
+
+  /** Decisión: sin micrófono se entra igualmente, solo escuchando, y se avisa a los demás de que estás silenciado. */
+  private enterListenOnly(notice: string): void {
+    this.patch({ listenOnly: true, muted: true, notice });
+    this.pushSignal();
   }
 
   /** Cambia el silencio y el ensordecido: primero la pista local (manda), después la señal visible para los demás. */

@@ -147,6 +147,8 @@ Archivos nuevos en `src/voice/noise/`:
 6. Firefox y, si hay equipo, Safari.
 7. App de escritorio: push-to-talk sin foco, minimizada y en la bandeja.
 
+**Estado (21-12-2026):** el usuario confirmó la verificación manual con la frase «ya hice la verificacion manual de la supresion de ruido. esta funcionando todo correcto». No detalló cuáles de los siete puntos cubrió: los puntos 5 (CPU), 6 (Firefox y Safari) y 7 (app de escritorio) quedan por confirmar.
+
 ## Orden de entrega
 
 Cuatro incrementos en orden, cada uno revisado por `supervisor` con un máximo de dos vueltas; tras dos rechazos se consulta al usuario. El incremento 3 no se publica sin el 4: sin la CSP nueva, producción usaría siempre la supresión nativa y mostraría el aviso.
