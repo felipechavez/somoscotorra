@@ -6,7 +6,7 @@ Estado: los incrementos R, 0, 1, 2, 3, 4, 5, 5B y 6 están hechos y revisados (T
 
 **Pendiente del usuario antes del corte:**
 - T-11: que la CI se ejecute en GitHub y salga en verde.
-- T-55: la prueba manual del escritorio (pasos en `desktop/README.md`, T-71).
+- ~~T-55~~ hecha el 21-12-2026: **pasa** (las passkeys en el escritorio quedan sin probar, lo que no bloquea el corte). Detalle en T-55.
 - Comprobaciones en el VPS que no se pueden reproducir en local: NTP, el túnel SSH a la consola, la construcción en frío de la imagen de Keycloak (tiempo y memoria) y el TLS real con el dominio de producción.
 - **Decisión abierta:** qué hacer en una reversión con las cuentas creadas o con la contraseña cambiada en Keycloak después del corte. En el ensayo (T-43, paso 11), una cuenta creada tras el corte no puede entrar en `local` y no hay herramienta de restablecimiento local; `idp-migrate --report-local-gaps --since <hora tras --sync>` las lista.
 
@@ -108,11 +108,19 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
     - el QR con `img-src 'self' data:`;
     - una passkey en Chromium con el autenticador virtual y RP ID `localhost`.
     Lo que falle se consulta al usuario sin bloquear TOTP.
-- [ ] **T-55** Prueba manual de passkeys en la app de escritorio (la hace el usuario).
+- [x] **T-55** Prueba manual de passkeys en la app de escritorio (la hace el usuario).
   - Requisitos: RF-01 (P17), RF-28.
   - Archivos: este `tasks.md` (anotar el resultado).
   - Dependencias: T-56 y T-57 (realm y tema con WebAuthn en local) y T-71 (pasos). Los agentes no interactúan con el equipo del usuario ni con Windows Hello. La hace el usuario antes del corte (decisión 18), con la opción de P-05.
   - Hecho cuando: el resultado (pasa, falla o parcial) queda anotado con las versiones de Windows y de WebView2, junto con si una passkey creada en el navegador sirve en el escritorio. Es puerta **solo** de las passkeys en el escritorio y no bloquea T-04, TOTP ni los incrementos.
+  - **Resultado (21-12-2026, prueba del usuario): pasa; parcial solo en passkeys (sin probar).**
+    - Cómo: `npm run dev` en `desktop/` (compilación de depuración, no el portable; opción de P-05) contra el stack local en `oidc` con `WEBAUTHN_RP_ID=localhost`.
+    - Pasos 1 a 3 y 6 de T-71 (RF-30): pasan, todo **dentro de la ventana**, sin abrir el navegador del sistema ni ventanas nuevas: cuenta nueva con invitación desde el formulario de registro; alta obligatoria de la app de autenticación (QR) y códigos de recuperación; vuelta a la app con la sesión abierta; cierre de sesión y entrada con «Entrar», contraseña y código de 6 dígitos; cambio de contraseña con confirmación de identidad («Contraseña cambiada. Se han cerrado tus otras sesiones.») y entrada con la contraseña nueva.
+    - Paso 4: en Seguridad, el botón «Añadir passkey» no aparece y se ve el aviso «Las passkeys todavía no se pueden añadir desde la app de escritorio: hazlo desde el navegador». Paso 5 no probado: sigue **sin verificar** si una passkey creada en el navegador sirve en el escritorio. Las passkeys en el escritorio siguen ocultas, sin cambios.
+    - Equipo: Windows 11 Pro 26H2 (compilación 26300.10251); WebView2 Runtime 159.0.4402.72.
+    - Incidencia de la prueba: la portable instalada estaba abierta y `npm run dev` le cedió el control (una sola instancia), así que el registro iba a producción (en `local`), que rechazó las invitaciones locales con «El registro está cerrado». Cerrándola (también desde la bandeja), la ventana de desarrollo funcionó. El README ya pide cerrarla antes.
+    - Hallazgos menores, fuera del corte (pendientes para un trabajo aparte): en la página de códigos de recuperación del tema, «Descargar» no descarga nada en la ventana de escritorio, y el usuario decidió quitar «Descargar» e «Imprimir» y dejar solo «Copiar»; en el formulario de registro, la etiqueta «Código de invitación (opcional)» confunde con el registro cerrado.
+    - Consecuencia: la puerta del escritorio para el corte queda superada.
 
 ## R. Rediseño del acceso en la app
 
