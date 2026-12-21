@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { act } from "@testing-library/react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountSection } from "../account/AccountSection";
@@ -12,6 +13,8 @@ import { ApiError } from "../api/errors";
 import type { Server } from "../api/types";
 import { ServersContext } from "./ServersContext";
 import { UserSettingsPage } from "./UserSettingsPage";
+import { noiseSettings } from "../voice/noise/settings";
+import { startMicTest } from "../voice/noise/micTest";
 
 const flags = { desktop: false };
 const updateUser = vi.fn();
@@ -19,7 +22,16 @@ const logoutAll = vi.fn(async () => undefined);
 const deleteAccount = vi.fn<(password: string, confirmation: string) => Promise<void>>(async () => undefined);
 const setDevice = vi.fn();
 const requestNotifications = vi.fn();
-const voice: { session: unknown } = { session: null };
+const voice = {
+  session: null as unknown,
+  listeners: new Set<() => void>(),
+  /** Cambia la sesión y avisa a los componentes (para simular entrar a una llamada). */
+  set(next: unknown) {
+    voice.session = next;
+    voice.listeners.forEach((l) => l());
+  },
+};
+const noLevel = { type: "level", level: -100, open: false };
 const unread = { notificationPermission: "default" as string };
 const auth = { user: { id: "u1", displayName: "Usuario Ficticio", email: "usuario@example.com", avatarId: null as string | null } };
 
@@ -28,7 +40,15 @@ vi.mock("../desktop/DesktopSection", () => ({ DesktopSection: () => <div data-te
 vi.mock("../auth/AuthContext", () => ({
   useAuth: () => ({ user: auth.user, updateUser, logoutAll, deleteAccount }),
 }));
-vi.mock("../voice/VoiceContext", () => ({ useVoice: () => ({ session: voice.session, setDevice }) }));
+vi.mock("../voice/VoiceContext", () => ({
+  useVoice: () => ({
+    session: useSyncExternalStore((l) => (voice.listeners.add(l), () => voice.listeners.delete(l)), () => voice.session),
+    setDevice,
+    subscribeNoiseLevel: () => () => undefined,
+    getNoiseLevel: () => noLevel,
+  }),
+}));
+vi.mock("../voice/noise/micTest", async (original) => ({ ...(await original<typeof import("../voice/noise/micTest")>()), startMicTest: vi.fn() }));
 vi.mock("../chat/UnreadContext", () => ({ useUnread: () => ({ notificationPermission: unread.notificationPermission, requestNotifications }) }));
 vi.mock("livekit-client", () => ({
   Room: {
@@ -81,6 +101,9 @@ function renderAt(path: string, servers: Server[] = []) {
 beforeEach(() => {
   flags.desktop = false;
   voice.session = null;
+  noiseSettings.setEnabled(true);
+  noiseSettings.setThreshold(-50);
+  vi.mocked(startMicTest).mockReset();
   unread.notificationPermission = "default";
   auth.user = { id: "u1", displayName: "Usuario Ficticio", email: "usuario@example.com", avatarId: null };
   for (const fn of [updateUser, logoutAll, deleteAccount, setDevice, requestNotifications, refresh]) fn.mockClear();
@@ -202,12 +225,18 @@ describe("Mi cuenta", () => {
   });
 });
 
+const mic = () => screen.getByRole("combobox", { name: "Micrófono" }) as HTMLButtonElement;
+
+async function chooseMic(label: string) {
+  await waitFor(() => expect(mic().disabled).toBe(false));
+  fireEvent.click(mic());
+  fireEvent.click(screen.getByRole("option", { name: label }));
+}
+
 describe("Voz y audio", () => {
   it("lista los dispositivos y guarda la elección con la clave del panel de voz", async () => {
     renderAt("/settings/voice");
-    const mic = await screen.findByRole("option", { name: "Micrófono dos" });
-    expect(mic).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Micrófono"), { target: { value: "mic2" } });
+    await chooseMic("Micrófono dos");
     expect(localStorage.getItem("somoscotorra.voice.input")).toBe("mic2");
     expect(setDevice).not.toHaveBeenCalled();
   });
@@ -215,9 +244,8 @@ describe("Voz y audio", () => {
   it("con una llamada activa aplica el cambio con setDevice", async () => {
     voice.session = { status: "connected", inputId: "mic1", outputId: "" };
     renderAt("/settings/voice");
-    await screen.findByRole("option", { name: "Micrófono dos" });
-    expect((screen.getByLabelText("Micrófono") as HTMLSelectElement).value).toBe("mic1");
-    fireEvent.change(screen.getByLabelText("Micrófono"), { target: { value: "mic2" } });
+    await waitFor(() => expect(mic().textContent).toBe("Micrófono ficticio"));
+    await chooseMic("Micrófono dos");
     expect(setDevice).toHaveBeenCalledWith("audioinput", "mic2");
   });
 });
@@ -230,7 +258,7 @@ describe("Voz y audio sin permiso", () => {
     renderAt("/settings/voice");
     fireEvent.click(await screen.findByRole("button", { name: "Permitir acceso al micrófono" }));
     await waitFor(() => expect(spy).toHaveBeenCalledWith("audioinput", true));
-    expect(await screen.findByRole("option", { name: "Micrófono dos" })).toBeTruthy();
+    await chooseMic("Micrófono dos");
     expect(screen.queryByRole("button", { name: "Permitir acceso al micrófono" })).toBeNull();
   });
 
@@ -338,5 +366,151 @@ describe("Zona de peligro", () => {
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/propietario de algún servidor/);
     expect((screen.getByRole("button", { name: "Eliminar mi cuenta" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("Supresión de ruido en Voz y audio", () => {
+  const stop = vi.fn();
+  const fakeTest = () => ({ setThreshold: vi.fn(), stop });
+  beforeEach(() => stop.mockClear());
+
+  it("muestra el interruptor activo por defecto, la sensibilidad con su valor en dB y el medidor", async () => {
+    renderAt("/settings/voice");
+    expect((screen.getByLabelText("Supresión de ruido") as HTMLInputElement).checked).toBe(true);
+    const slider = screen.getByLabelText("Sensibilidad de entrada") as HTMLInputElement;
+    expect(slider.value).toBe("-50");
+    expect(slider.getAttribute("aria-valuetext")).toBe("-50 decibelios");
+    expect(screen.getByRole("meter", { name: "Nivel de entrada" })).toBeTruthy();
+    await waitFor(() => expect(mic().disabled).toBe(false));
+  });
+
+  it("apagar el interruptor guarda la preferencia, deshabilita la sensibilidad y lo explica", () => {
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByLabelText("Supresión de ruido"));
+    expect(localStorage.getItem("somoscotorra.voice.noiseSuppression")).toBe("off");
+    expect((screen.getByLabelText("Sensibilidad de entrada") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getAllByText(/actúa la del navegador/).length).toBeGreaterThan(0);
+    expect((screen.getByRole("button", { name: "Probar micrófono" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("mover la sensibilidad guarda el umbral", () => {
+    renderAt("/settings/voice");
+    fireEvent.change(screen.getByLabelText("Sensibilidad de entrada"), { target: { value: "-35" } });
+    expect(localStorage.getItem("somoscotorra.voice.gateThreshold")).toBe("-35");
+    expect(screen.getByText("-35 dB")).toBeTruthy();
+  });
+
+  it("sin llamada, «Probar micrófono» usa el dispositivo guardado y el umbral, y se detiene a mano", async () => {
+    localStorage.setItem("somoscotorra.voice.input", "mic2");
+    vi.mocked(startMicTest).mockResolvedValue(fakeTest());
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    const detener = await screen.findByRole("button", { name: "Detener prueba" });
+    expect(vi.mocked(startMicTest).mock.calls[0]![0]).toMatchObject({ deviceId: "mic2", threshold: -50 });
+    fireEvent.click(detener);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Probar micrófono" })).toBeTruthy();
+  });
+
+  it("si se deniega el permiso lo explica y no deja la prueba en marcha", async () => {
+    vi.mocked(startMicTest).mockRejectedValue(Object.assign(new Error("x"), { name: "NotAllowedError" }));
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/No se pudo acceder al micrófono/);
+    expect(screen.getByRole("button", { name: "Probar micrófono" })).toBeTruthy();
+  });
+
+  it("si la supresión no funciona en el navegador, lo dice", async () => {
+    vi.mocked(startMicTest).mockRejectedValue(new Error("compile"));
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/No se pudo medir el nivel/);
+  });
+
+  it("la captura de prueba termina al salir de la sección", async () => {
+    vi.mocked(startMicTest).mockResolvedValue(fakeTest());
+    const view = renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    await screen.findByRole("button", { name: "Detener prueba" });
+    view.unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("la captura de prueba termina al entrar a una llamada y el medidor usa la de la llamada", async () => {
+    vi.mocked(startMicTest).mockResolvedValue(fakeTest());
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    await screen.findByRole("button", { name: "Detener prueba" });
+    act(() => voice.set({ status: "connected", inputId: "mic1", outputId: "", muted: false, deafened: false, noiseFilter: "active" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /Probar micrófono|Detener prueba/ })).toBeNull();
+    expect(screen.getByTestId("noise-meter-text").textContent).toMatch(/Se transmite|No se transmite/);
+  });
+
+  it("apagar y volver a encender con la prueba en marcha no la resucita: vuelve a «Probar micrófono» y el medidor queda en reposo", async () => {
+    vi.mocked(startMicTest).mockResolvedValue(fakeTest());
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    await screen.findByRole("button", { name: "Detener prueba" });
+    act(() => noiseSettings.setEnabled(false));
+    expect(stop).toHaveBeenCalledTimes(1);
+    act(() => noiseSettings.setEnabled(true));
+    expect(screen.queryByRole("button", { name: "Detener prueba" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Probar micrófono" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    expect(screen.getByTestId("noise-meter-text").textContent).toMatch(/Pulsa «Probar micrófono»/);
+  });
+
+  it("apagar y encender mientras arranca la prueba no deja el botón atascado y la captura tardía se cierra", async () => {
+    let finish!: (test: ReturnType<typeof fakeTest>) => void;
+    vi.mocked(startMicTest).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    expect((screen.getByRole("button", { name: "Probar micrófono" }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => noiseSettings.setEnabled(false));
+    act(() => noiseSettings.setEnabled(true));
+    expect((screen.getByRole("button", { name: "Probar micrófono" }) as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => finish(fakeTest()));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Detener prueba" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Probar micrófono" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("entrar y salir de una llamada sin desmontar la sección no resucita la prueba", async () => {
+    vi.mocked(startMicTest).mockResolvedValue(fakeTest());
+    renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    await screen.findByRole("button", { name: "Detener prueba" });
+    act(() => voice.set({ status: "connected", inputId: "", outputId: "", muted: false, deafened: false, noiseFilter: "active" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    act(() => voice.set(null));
+    expect(screen.queryByRole("button", { name: "Detener prueba" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Probar micrófono" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("si la prueba termina de arrancar tras salir, se cierra sin quedar abierta", async () => {
+    let finish!: (test: ReturnType<typeof fakeTest>) => void;
+    vi.mocked(startMicTest).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = renderAt("/settings/voice");
+    fireEvent.click(screen.getByRole("button", { name: "Probar micrófono" }));
+    view.unmount();
+    await act(async () => finish(fakeTest()));
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("en llamada y silenciado, el medidor indica que no hay señal", () => {
+    voice.session = { status: "connected", inputId: "", outputId: "", muted: true, deafened: false, noiseFilter: "active" };
+    renderAt("/settings/voice");
+    expect(screen.getByTestId("noise-meter-text").textContent).toMatch(/silenciado/);
+  });
+
+  it("el aviso de fallo aparece en Configuración solo con la supresión fallida en una llamada viva", () => {
+    voice.session = { status: "connected", inputId: "", outputId: "", muted: false, deafened: false, noiseFilter: "fallback" };
+    renderAt("/settings/voice");
+    expect(screen.getByTestId("noise-fallback").textContent).toBe("No se pudo activar la supresión de ruido: se usa la del navegador.");
+    cleanup();
+    voice.session = { status: "connected", inputId: "", outputId: "", muted: false, deafened: false, noiseFilter: "pending" };
+    renderAt("/settings/voice");
+    expect(screen.queryByTestId("noise-fallback")).toBeNull();
   });
 });

@@ -17,10 +17,15 @@ test("roles: el propietario promueve a Admin y lo devuelve a Miembro, y la inter
   await expect(propietario.page.getByRole("button", { name: "Borrar servidor" })).toBeVisible();
 
   // Owner -> Admin
-  await expect(selector).toHaveValue("Member");
-  await selector.selectOption("Admin");
+  const elegir = async (rol: string) => {
+    await selector.click();
+    await propietario.page.getByRole("option", { name: rol }).click();
+  };
+  await expect(selector).toHaveText("Miembro");
+  await elegir("Administrador");
+  await expect(selector).toHaveText("Administrador");
   await propietario.page.reload();
-  await expect(selector).toHaveValue("Admin");
+  await expect(selector).toHaveText("Administrador");
 
   await admin.page.goto(rutaAjustes);
   await expect(admin.page.getByText("Tu rol: Administrador")).toBeVisible();
@@ -30,9 +35,10 @@ test("roles: el propietario promueve a Admin y lo devuelve a Miembro, y la inter
   await expect(admin.page.getByRole("button", { name: "Abandonar servidor" })).toBeVisible();
 
   // Admin -> Member
-  await selector.selectOption("Member");
+  await elegir("Miembro");
+  await expect(selector).toHaveText("Miembro");
   await propietario.page.reload();
-  await expect(selector).toHaveValue("Member");
+  await expect(selector).toHaveText("Miembro");
 
   await admin.page.reload();
   await expect(admin.page.getByText("Tu rol: Miembro")).toBeVisible();

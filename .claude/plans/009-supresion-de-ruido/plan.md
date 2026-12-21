@@ -86,7 +86,7 @@ Archivos nuevos en `src/voice/noise/`:
 - Durante la carga se publica el micrófono con la supresión nativa, que solo se apaga cuando el procesador funciona.
 - Las operaciones van en una **cola propia**, aparte de la del micrófono, para no retrasar el silencio. Cada una comprueba sala y generación y aplica el último valor deseado.
 - `onFailure` encola `stopProcessor`. Llamarlo y esperarlo dentro de `restart` bloquearía el cerrojo del SDK.
-- `applyConstraints` recibe siempre las cuatro opciones: el SDK pasa el objeto tal cual a la pista (SDK:25019-25030).
+- **Supresión nativa en caliente (hallazgo de T-01).** En el micrófono falso de Chromium, `track.applyConstraints` no cambió `getSettings()` (no se probó con un micrófono real) y `track.restartTrack` sí. La vía para apagar y encender la supresión nativa es `restartTrack` con las cuatro opciones (`noiseSuppression`, `voiceIsolation`, `echoCancellation`, `autoGainControl`), que vuelve a llamar a `processor.restart` con la pista nueva y conserva la pista procesada. Con procesador, `track.mediaStreamTrack` es la procesada: la original se guarda antes de `setProcessor`.
 - El nivel se publica en una suscripción aparte, fuera de `getSnapshot`.
 
 ## 3. Incremento 3: interfaz (T-09 a T-11)
@@ -114,7 +114,7 @@ Archivos nuevos en `src/voice/noise/`:
 | La puerta corta voces bajas | Umbral bajo, histéresis, retención, medidor y ajuste con voces reales |
 | La ganancia automática sube el ruido en las pausas | La puerta mide después de RNNoise; se comprueba a mano |
 | RNNoise elimina música o voces no habituales | Interruptor accesible durante la llamada |
-| El navegador no cambia la supresión nativa en caliente | T-01 lo mide con `getSettings()`; alternativa: `restartTrack` con las opciones nuevas |
+| El navegador no cambia la supresión nativa en caliente | T-01 midió que `applyConstraints` no lo cambia en el micrófono falso: se usa `restartTrack` con las cuatro opciones |
 | Firefox o Safari no admiten el contexto a 48 kHz con ese micrófono | Vuelta a la supresión nativa |
 | La app de escritorio suspende el audio en segundo plano | Comprobación manual y vigilancia del contexto |
 | `'wasm-unsafe-eval'` amplía la CSP | Solo permite compilar WebAssembly; `unsafe-eval` sigue prohibido |

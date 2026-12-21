@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource-variable/instrument-sans": "5.3.1",
     "@microsoft/signalr": "^11.0.0",
+    "@sapphi-red/web-noise-suppressor": "0.4.2",
     "livekit-client": "2.26.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -1,9 +1,10 @@
+import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Alert } from "../components/Alert";
-import { HangUpIcon, HeadphonesIcon, MicIcon, ScreenIcon } from "../components/icons";
+import { ChevronDownIcon, HangUpIcon, HeadphonesIcon, MicIcon, ScreenIcon } from "../components/icons";
 import type { VoiceStatus } from "./controller";
-import { supportsOutputSelection } from "./devices";
+import { AudioSettings } from "./AudioSettings";
 import { SCREEN_UNSUPPORTED_TEXT, supportsScreenShare } from "./screen";
 import { useAuth } from "../auth/AuthContext";
 import { useDesktopSettings } from "../desktop/settingsStore";
@@ -14,6 +15,7 @@ import { LockIcon } from "./icons";
 import { participantsOf } from "./state";
 import { useVoice } from "./VoiceContext";
 import { useVoiceDockTarget } from "./VoiceDock";
+import { NoiseFallbackNotice } from "./noise/NoiseControls";
 
 const STATUS_TEXT: Record<VoiceStatus, string> = {
   connecting: "Conectando…",
@@ -23,7 +25,9 @@ const STATUS_TEXT: Record<VoiceStatus, string> = {
 };
 
 /**
- * Tarjeta de la llamada: canal y servidor, estado de la conexión, silencio, ensordecido, pantalla, salida y dispositivos.
+ * Barra de la llamada: punto con pulso con el estado de la conexión (canal y servidor en su tooltip), silencio, ensordecido, pantalla,
+ * expandir y salida, y debajo solo los avisos que apliquen. Expandida, encima de la fila muestra el estado en texto, el canal,
+ * el servidor y los ajustes de audio. La elección dura lo que la sesión de voz.
  * Con una ranura de barra lateral registrada (ver VoiceDock) se pinta ahí mediante un portal; si no, en `.app-main`.
  */
 export function VoicePanel() {
@@ -33,13 +37,17 @@ export function VoicePanel() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const dock = useVoiceDockTarget();
-  if (!session) return null;
+  const detailsId = useId();
+  const [expanded, setExpanded] = useState(false);
+  if (!session) {
+    if (expanded) setExpanded(false);
+    return null;
+  }
 
   const active = session.status !== "disconnected";
   // El aviso de LiveKit manda; el estado de voz del servidor lo confirma para quien aún no lo ha recibido.
   const serverMuted = participantsOf(states, session.channelId).some((p) => p.userId === user?.id && p.serverMuted);
   const micBlocked = session.micBlocked || serverMuted;
-  const outputSelectable = supportsOutputSelection();
   const canShare = supportsScreenShare();
   const streamCount = session.streams.length;
   const muteLabel = session.listenOnly ? "Activar micrófono" : "Silenciar";
@@ -50,19 +58,92 @@ export function VoicePanel() {
   const undecryptable = active ? namesWith("failed") : [];
   // La propia conexión nunca queda en «plain» (no se publica sin cifrar), pero se excluye por si acaso.
   const unencrypted = active ? namesWith("plain", true) : [];
+  const where = `${session.channelName} · ${session.serverName}`;
+  const e2eeText = active ? "Cifrado de extremo a extremo con la contraseña del canal." : "Cifrado de extremo a extremo";
+
+  const expandButton = (
+    <button
+      type="button"
+      className="dock-btn dock-expand ghost"
+      aria-label="Detalles y ajustes de voz"
+      title={expanded ? "Contraer" : "Expandir"}
+      aria-expanded={expanded}
+      aria-controls={detailsId}
+      onClick={() => setExpanded(!expanded)}
+    >
+      <ChevronDownIcon />
+    </button>
+  );
 
   const panel = (
-    <section className={`voice-panel${active ? "" : " is-disconnected"}`} aria-label="Conexión de voz">
-      <div className="voice-head">
-        <span className="voice-dot" aria-hidden="true" />
-        <p className="voice-status" role="status" data-status={session.status}>{STATUS_TEXT[session.status]}</p>
-        <p className="voice-where" title={`${session.channelName} · ${session.serverName}`}>
+    <section className="voice-panel" aria-label="Conexión de voz">
+      {/* Contraído solo queda, oculto a la vista, el canal y el servidor para los lectores de pantalla. */}
+      <div id={detailsId} className={expanded ? "voice-details" : "visually-hidden"}>
+        {/* El estado ya lo anuncia la región viva del icono: aquí es solo visual. */}
+        {expanded && <p className="voice-title" aria-hidden="true" data-status={session.status}>{STATUS_TEXT[session.status]}</p>}
+        <p className="voice-where">
           <span className="visually-hidden">Canal de voz </span>
-          <strong>{session.channelName}</strong> · {session.serverName}
-          {session.e2ee && <> <LockIcon label="Cifrado de extremo a extremo" /></>}
+          {where}
         </p>
+        {expanded && active && session.status !== "connecting" && <AudioSettings session={session} setDevice={setDevice} />}
       </div>
-      {session.e2ee && active && <p className="hint" data-testid="e2ee-status">Cifrado de extremo a extremo con la contraseña del canal.</p>}
+      <div className="voice-controls">
+        <span className="voice-state-icon" data-status={session.status} title={`${STATUS_TEXT[session.status]} · ${where}`}>
+          <span className="voice-pulse" aria-hidden="true" />
+          <span className="voice-status visually-hidden" role="status" data-status={session.status}>{STATUS_TEXT[session.status]}</span>
+        </span>
+        {session.e2ee && (
+          <span className="voice-e2ee" title={e2eeText} data-testid={active ? "e2ee-status" : undefined}>
+            <LockIcon label={e2eeText} />
+          </span>
+        )}
+        {active ? (
+          <>
+            <button
+              type="button"
+              className="dock-btn ghost"
+              aria-label={muteLabel}
+              aria-pressed={session.listenOnly ? undefined : session.muted || session.deafened}
+              disabled={session.status === "connecting" || micBlocked}
+              title={micBlocked ? SERVER_MUTED_TEXT : muteLabel}
+              onClick={toggleMute}
+            >
+              <MicIcon />
+              <span className="visually-hidden">{muteLabel}</span>
+            </button>
+            <button type="button" className="dock-btn ghost" aria-label="Ensordecer" title="Ensordecer" aria-pressed={session.deafened} disabled={session.status === "connecting"} onClick={toggleDeafen}>
+              <HeadphonesIcon />
+              <span className="visually-hidden">Ensordecer</span>
+            </button>
+            {canShare && (
+              <button
+                type="button"
+                className="dock-btn dock-share ghost"
+                aria-label={shareLabel}
+                aria-pressed={session.screenSharing}
+                disabled={session.status !== "connected" || session.screenPending || (!session.screenAllowed && !session.screenSharing)}
+                title={!session.screenAllowed ? "Un moderador ha detenido tu pantalla: podrás volver a compartir al entrar de nuevo a la sala." : shareLabel}
+                onClick={toggleScreenShare}
+              >
+                <ScreenIcon />
+                <span className="visually-hidden">{shareLabel}</span>
+              </button>
+            )}
+            {expandButton}
+            <button type="button" className="dock-btn dock-leave ghost" aria-label="Desconectar" title="Desconectar" onClick={leave}>
+              <HangUpIcon />
+              <span className="visually-hidden">Desconectar</span>
+            </button>
+          </>
+        ) : (
+          <div className="voice-actions">
+            {session.canRetry && <button type="button" className="dock-solid ghost" onClick={retry}>Volver a entrar</button>}
+            <button type="button" className="dock-solid ghost" onClick={leave}>Cerrar</button>
+          </div>
+        )}
+        {!active && expandButton}
+      </div>
+
       {undecryptable.map((name) => (
         <p key={name} className="voice-notice" role="alert" data-testid="decrypt-warning">{decryptFailureText(name)}</p>
       ))}
@@ -78,6 +159,7 @@ export function VoicePanel() {
       {micBlocked && active && <p className="voice-notice" role="status" data-testid="server-muted-notice">{SERVER_MUTED_TEXT}</p>}
       {session.notice && session.notice !== SERVER_MUTED_TEXT && <p className="voice-notice" role="status">{session.notice}</p>}
       {session.screenNotice && <p className="voice-notice" role="status" data-testid="screen-notice">{session.screenNotice}</p>}
+      {active && <NoiseFallbackNotice noiseFilter={session.noiseFilter} status={session.status} />}
       {active && session.pushToTalk && !micBlocked && (
         <p className="voice-ptt" role="status" data-testid="ptt-indicator" data-transmitting={session.transmitting}>
           {session.transmitting
@@ -93,50 +175,6 @@ export function VoicePanel() {
         </p>
       )}
 
-      {active ? (
-        <div className="voice-controls">
-          <button
-            type="button"
-            className="dock-btn ghost"
-            aria-label={muteLabel}
-            aria-pressed={session.listenOnly ? undefined : session.muted || session.deafened}
-            disabled={session.status === "connecting" || micBlocked}
-            title={micBlocked ? SERVER_MUTED_TEXT : muteLabel}
-            onClick={toggleMute}
-          >
-            <MicIcon />
-            <span className="visually-hidden">{muteLabel}</span>
-          </button>
-          <button type="button" className="dock-btn ghost" aria-label="Ensordecer" title="Ensordecer" aria-pressed={session.deafened} disabled={session.status === "connecting"} onClick={toggleDeafen}>
-            <HeadphonesIcon />
-            <span className="visually-hidden">Ensordecer</span>
-          </button>
-          {canShare && (
-            <button
-              type="button"
-              className="dock-btn dock-share ghost"
-              aria-label={shareLabel}
-              aria-pressed={session.screenSharing}
-              disabled={session.status !== "connected" || session.screenPending || (!session.screenAllowed && !session.screenSharing)}
-              title={!session.screenAllowed ? "Un moderador ha detenido tu pantalla: podrás volver a compartir al entrar de nuevo a la sala." : shareLabel}
-              onClick={toggleScreenShare}
-            >
-              <ScreenIcon />
-            <span className="visually-hidden">{shareLabel}</span>
-            </button>
-          )}
-          <button type="button" className="dock-btn dock-leave ghost" aria-label="Desconectar" title="Desconectar" onClick={leave}>
-            <HangUpIcon />
-            <span className="visually-hidden">Desconectar</span>
-          </button>
-        </div>
-      ) : (
-        <div className="voice-actions">
-          {session.canRetry && <button type="button" className="dock-solid ghost" onClick={retry}>Volver a entrar</button>}
-          <button type="button" className="dock-solid ghost" onClick={leave}>Cerrar</button>
-        </div>
-      )}
-
       {active && streamCount > 0 && (
         <button
           type="button"
@@ -150,30 +188,6 @@ export function VoicePanel() {
         >
           Ver transmisiones ({streamCount})
         </button>
-      )}
-
-      {active && session.status !== "connecting" && (
-        <details className="voice-devices">
-          <summary>Dispositivos de audio</summary>
-          <div className="field">
-            <label htmlFor="voice-input">Micrófono</label>
-            <select id="voice-input" value={session.inputId} disabled={session.inputs.length === 0} onChange={(e) => setDevice("audioinput", e.target.value)}>
-              {session.inputs.length === 0 && <option value="">Predeterminado</option>}
-              {session.inputs.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
-            </select>
-          </div>
-          {outputSelectable ? (
-            <div className="field">
-              <label htmlFor="voice-output">Altavoz</label>
-              <select id="voice-output" value={session.outputId} disabled={session.outputs.length === 0} onChange={(e) => setDevice("audiooutput", e.target.value)}>
-                {session.outputs.length === 0 && <option value="">Predeterminado</option>}
-                {session.outputs.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
-              </select>
-            </div>
-          ) : (
-            <p className="hint">Tu navegador no permite elegir el altavoz desde la página: se usa el predeterminado del sistema.</p>
-          )}
-        </details>
       )}
     </section>
   );

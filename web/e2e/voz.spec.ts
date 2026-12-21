@@ -243,18 +243,30 @@ test("los elementos de la llamada se pueden usar con el teclado y el estado se a
   await expect(silenciar).toHaveAttribute("aria-pressed", "true");
 
   // Elegir un micrófono lo aplica y recuerda solo su deviceId en localStorage.
-  await panel(a!.page).getByText("Dispositivos de audio").click();
-  const selector = panel(a!.page).getByLabel("Micrófono");
-  await expect(selector.locator("option")).not.toHaveCount(0);
-  const valores = await selector.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
-  const elegido = valores[valores.length - 1]!;
-  await selector.selectOption(elegido);
-  await expect.poll(() => a!.page.evaluate(() => localStorage.getItem("somoscotorra.voice.input"))).toBe(elegido);
+  await panel(a!.page).getByRole("button", { name: "Detalles y ajustes de voz" }).press("Enter");
+  const selector = panel(a!.page).getByRole("combobox", { name: "Micrófono" });
+  await selector.press("End");
+  await expect(a!.page.getByRole("option")).not.toHaveCount(0);
+  const elegido = (await a!.page.getByRole("option").last().textContent())!;
+  await selector.press("Enter");
+  await expect(selector).toHaveText(elegido);
+  // Se recuerda el deviceId, no la etiqueta.
+  const guardado = () => a!.page.evaluate(async () => {
+    const id = localStorage.getItem("somoscotorra.voice.input");
+    return (await navigator.mediaDevices.enumerateDevices()).find((d) => d.deviceId === id && d.kind === "audioinput")?.label;
+  });
+  await expect.poll(guardado).toBe(elegido);
 });
 
 test("el indicador de quién habla marca al que emite audio (micrófono falso)", async ({ nuevaSesion, request }) => {
   const { canales: [canal], miembros: [a, b] } = await escenario(nuevaSesion, request, 2);
   const nombre = canal!.name;
+  // Este test prueba el indicador, no el filtro: la supresión de ruido (RNNoise) puede eliminar el pitido del micrófono falso
+  // por no parecerse a una voz, así que se apaga antes de entrar (la preferencia se lee al cargar la página).
+  for (const m of [a!, b!]) {
+    await m.page.addInitScript(() => localStorage.setItem("somoscotorra.voice.noiseSuppression", "off"));
+    await m.page.reload();
+  }
   await entrar(a!, nombre);
   await entrar(b!, nombre);
   // El micrófono falso emite un pitido periódico: basta con que en algún momento se vea marcado en la vista de B.
@@ -307,8 +319,14 @@ for (const [ancho, alto] of [[360, 740], [800, 600], [1280, 720]] as const) {
     await expect(compositor).toBeVisible();
 
     await entrar(a!, canal!.name);
-    await panel(page).getByText("Dispositivos de audio").click();
-    await expect(panel(page).getByLabel("Micrófono")).toBeVisible();
+    // Expandido, la lista del selector cabe en la pantalla.
+    await panel(page).getByRole("button", { name: "Detalles y ajustes de voz" }).click();
+    const microfono = panel(page).getByRole("combobox", { name: "Micrófono" });
+    await microfono.click();
+    const lista = (await page.getByRole("listbox").boundingBox())!;
+    expect(contenida(lista, { x: 0, y: 0, width: ancho, height: alto })).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(microfono).toBeVisible();
 
     const caja = async (l: ReturnType<Page["locator"]>) => (await l.boundingBox())!;
     await expect.poll(async () => (await caja(panel(page))).height).toBeGreaterThan(0);

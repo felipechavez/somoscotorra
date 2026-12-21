@@ -48,7 +48,7 @@ Regla: si los usuarios son mayoritariamente Windows → Tauri. Si necesitas macO
 - Endpoint `POST /voice/{channelId}/token` → token LiveKit con permisos
 - Unirse/salir de canal de voz, lista de participantes (webhooks de LiveKit → SignalR)
 - Mute, deafen, indicador de quien habla, selección de micrófono/salida
-- Supresión de ruido y cancelación de eco (las da el navegador / SDK)
+- Cancelación de eco (la da el navegador / SDK) y supresión de ruido propia en el cliente web (RNNoise con puerta de ruido, activa por defecto; con vuelta a la del navegador si falla)
 
 ### Fase 4 – Compartir pantalla — hecha
 - Publicar pista de pantalla (getDisplayMedia) dentro de la sala de voz
