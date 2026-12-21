@@ -874,7 +874,7 @@ Solo en `APP_DOMAIN` (la web; los otros dominios no sirven HTML). Los dominios s
 Caddyfile:
 
 ```
-default-src 'self'; script-src 'self'; style-src 'self';
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
 connect-src 'self' wss://APP_DOMAIN wss://LIVEKIT_DOMAIN https://LIVEKIT_DOMAIN https://S3_DOMAIN;
 img-src 'self' https://S3_DOMAIN; worker-src 'self' blob:;
 frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
@@ -882,9 +882,16 @@ frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
 
 (en la cabecera real va en una sola línea). Por qué cada excepción:
 
-- **Sin `unsafe-inline` ni `unsafe-eval`**: el build emite un único `<script type="module">` y una hoja de estilos
+- **Sin `unsafe-inline` ni `unsafe-eval` (solo `wasm-unsafe-eval`, ver más abajo)**: el build emite un único `<script type="module">` y una hoja de estilos
   externos, y la interfaz no usa atributos `style`. Los estilos que `livekit-client` asigna por la API CSSOM
   (`elemento.style.x = ...`) no están sujetos a `style-src`.
+- `script-src 'self' 'wasm-unsafe-eval'`: la supresión de ruido del micrófono (RNNoise, `web/src/voice/noise/`) compila
+  WebAssembly en la página (`WebAssembly.compile`, una prueba previa que detecta un bloqueo de la CSP) y dentro de un
+  AudioWorklet. `wasm-unsafe-eval` solo permite compilar y crear instancias de WebAssembly; **no** habilita `eval` ni
+  `new Function`, que siguen prohibidos (`unsafe-eval` no se añade). Los dos worklets (RNNoise y la puerta de ruido) y el
+  `.wasm` son archivos del build en `/assets/`, del mismo origen: no se cargan desde `data:` ni `blob:`, y
+  `audioWorklet.addModule` se rige por `script-src`. Sin este valor la llamada sigue con la supresión del navegador y el
+  panel muestra «No se pudo activar la supresión de ruido: se usa la del navegador.».
 - `connect-src`: API y SignalR (mismo origen; `wss://APP_DOMAIN` por los navegadores que no cubren `wss` con `'self'`),
   la señalización de LiveKit (`wss`, y `https` porque `livekit-client` consulta `/rtc/v1/validate` por HTTPS al fallar o
   reintentar la conexión) y MinIO (PUT de las subidas prefirmadas). Los medios viajan por WebRTC (UDP/TCP/TURN), que la
@@ -893,7 +900,7 @@ frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
 - Audio y vídeo de la sala se pintan con `MediaStream` (`srcObject`), que no pasa por `media-src`.
 - `worker-src 'self'`: el worker del cifrado de extremo a extremo (`livekit-client/e2ee-worker`) lo emite Vite como un
   archivo propio (`/assets/livekit-client.e2ee.worker-*.js`) y se sirve desde el mismo origen. Se comprobó en `dist/` que
-  no usa WebAssembly, `eval` ni `new Function`, así que no hace falta `wasm-unsafe-eval` ni `unsafe-eval`. `blob:` no lo
+  no usa WebAssembly, `eval` ni `new Function`, así que el worker en sí no necesita `wasm-unsafe-eval` ni `unsafe-eval`. `blob:` no lo
   necesita el cifrado; se conserva por si `livekit-client` crea algún otro worker desde `blob:`.
 - Si añades una CDN, fuentes externas o analítica, añade solo ese origen a la directiva que corresponda; no abras `default-src`.
 
@@ -925,6 +932,13 @@ escuchando `securitypolicyviolation`: registro, servidor y canales, mensaje por 
 imagen adjunta, entrada a un canal de voz de dos usuarios (micrófono falso) y pantalla compartida vista por el otro
 usuario. Cero violaciones; un control negativo (script en línea y `fetch` a un origen ajeno) sí se bloquea. Tras cambiar
 el cliente web, repite esa comprobación: una violación aparece en la consola del navegador (`Refused to ...`).
+
+Comprobación de la supresión de ruido: con la pila de producción local, registra `securitypolicyviolation` antes de entrar
+(`document.addEventListener("securitypolicyviolation", (e) => console.log(e.violatedDirective, e.blockedURI))`), entra a un
+canal de voz con la supresión activa (la del panel o la de Configuración > Voz y audio) y comprueba que no aparece ninguna
+violación y que el panel no muestra el aviso de fallo. Control negativo: con la CSP anterior (`script-src 'self'`) debe verse una
+violación de `script-src`, la llamada seguir conectada con la supresión del navegador y aparecer el aviso. Vite no envía CSP, así
+que las pruebas e2e normales no lo cubren.
 
 ### Cliente de escritorio (`desktop/`)
 

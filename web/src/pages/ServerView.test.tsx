@@ -84,3 +84,12 @@ describe("ServerView: UserUpdated", () => {
     expect(screen.queryByText("Extraño")).toBeNull();
   });
 });
+
+describe("ServerView: cabecera", () => {
+  it("el título lleva el nombre completo del canal como texto y como tooltip (puede recortarse con elipsis)", async () => {
+    renderView();
+    await screen.findByText("chat");
+    const title = screen.getByRole("heading", { level: 2, name: "general" });
+    expect(title.getAttribute("title")).toBe("general");
+  });
+});

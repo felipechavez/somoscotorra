@@ -1,7 +1,10 @@
 import { LogLevel, Room, RoomEvent, Track, setLogLevel } from "livekit-client";
-import type { LocalTrackPublication, Participant, RemoteParticipant, RemoteTrack, RemoteTrackPublication } from "livekit-client";
+import type { AudioCaptureOptions, LocalAudioTrack, LocalTrackPublication, Participant, RemoteParticipant, RemoteTrack, RemoteTrackPublication } from "livekit-client";
 import { voiceApi } from "../api/client";
 import { ApiError } from "../api/errors";
+import { noiseSettings as defaultNoiseSettings, type NoiseSettingsStore } from "./noise/settings";
+import { NoiseSuppressionProcessor, type NoiseProcessorOptions } from "./noise/processor";
+import type { GateLevelMessage } from "./noise/gate";
 import { loadDevice, saveDevice, supportsOutputSelection, type DeviceKind } from "./devices";
 import {
   E2EE_MODE_CHANGED_TEXT, E2EE_NOT_ENCRYPTED_TEXT, E2EE_PASSWORD_REQUIRED_TEXT, E2EE_SETUP_FAILED_TEXT, E2EE_UNSUPPORTED_TEXT,
@@ -9,6 +12,7 @@ import {
 } from "./e2ee";
 import { CONNECT_FAILED_TEXT, SCREEN_STOPPED_BY_MOD_TEXT, SERVER_MUTED_TEXT, disconnectText, joinErrorText, micErrorText } from "./messages";
 import { canPublishMic, canPublishScreen } from "./permissions";
+import { openMicProbe, type MicProbe } from "./micProbe";
 import {
   SCREEN_CAPTURE, SCREEN_FAILED_TEXT, SCREEN_NO_AUDIO_TEXT, SCREEN_PUBLISH, isScreenShareCancel, wantsSubscription,
   type ScreenStream,
@@ -27,6 +31,15 @@ export interface DeviceOption {
   deviceId: string;
   label: string;
 }
+
+/**
+ * Estado de la supresión de ruido propia: `off` (apagada), `pending` (sin micrófono publicado o cargando), `active` (RNNoise y
+ * puerta en la pista) o `fallback` (falló: se usa la supresión del navegador).
+ */
+export type NoiseFilterState = "off" | "pending" | "active" | "fallback";
+
+/** Nivel que mide la puerta (dB) y si deja pasar el audio. Se publica aparte del estado de la sesión. */
+export type NoiseLevel = GateLevelMessage;
 
 export type VoiceStatus = "connecting" | "connected" | "reconnecting" | "disconnected";
 
@@ -72,7 +85,13 @@ export interface VoiceSession extends VoiceTarget {
   pushToTalk: boolean;
   /** Estás transmitiendo por push-to-talk ahora mismo (atajo pulsado y micrófono abierto). */
   transmitting: boolean;
+  /** Supresión de ruido propia (RNNoise y puerta). Su aviso lo pinta la interfaz a partir de este campo, no de `notice`. */
+  noiseFilter: NoiseFilterState;
 }
+
+/** Espera máxima a que se apliquen los dispositivos guardados antes de tocar la captura. */
+const DEVICES_WAIT_MS = 3000;
+const NO_LEVEL: NoiseLevel = { type: "level", level: -100, open: false };
 
 const NO_ENCRYPTION = {} as const;
 const NO_SCREEN = {
@@ -88,6 +107,11 @@ interface VoiceApi {
 
 const SIGNAL_MAX_ATTEMPTS = 8;
 const SIGNAL_FAILED_TEXT = "No se pudo avisar de tu estado de silencio a los demás. Tu micrófono sí está como lo ves aquí.";
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => (resolve = res));
+  return { promise, resolve };
+}
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // El token viaja en la URL de señalización: la librería no debe escribir nada en la consola.
@@ -109,6 +133,8 @@ export class VoiceController {
   /** Elementos <video> de la interfaz donde pintar cada transmisión. */
   private readonly sinks = new Map<string, HTMLVideoElement>();
   private pendingWatch: string | null = null;
+  /** Captura abierta solo para tener el permiso mientras se entra (ver micProbe). Nunca se publica. */
+  private probe: MicProbe | null = null;
   private screenBusy = false;
   private readonly listeners = new Set<() => void>();
   private queue: Promise<void> = Promise.resolve();
@@ -127,6 +153,20 @@ export class VoiceController {
   /** Modo push-to-talk activo (lo fijan los ajustes de escritorio) y atajo pulsado ahora mismo. */
   private pttActive = false;
   private pttHeld = false;
+  /** Cola propia de la supresión de ruido: aparte de la del micrófono, para no retrasar el silencio. */
+  private noiseQueue: Promise<void> = Promise.resolve();
+  /** Procesador en intento de conexión o conectado, y la pista del micrófono a la que está unido. */
+  private noise: { processor: NoiseSuppressionProcessor; track: LocalAudioTrack; connected: boolean } | null = null;
+  /** La supresión falló en esta sesión: no se reintenta hasta apagar y encender o volver a entrar. */
+  private noiseFailed = false;
+  /** Si la captura de cada pista de micrófono se abrió con la supresión nativa apagada (no hay forma de leerlo de la pista). */
+  private readonly nativeOff = new WeakMap<LocalAudioTrack, boolean>();
+  /** Se resuelve cuando ya se aplicaron los dispositivos guardados: el procesador no debe reabrir el micrófono antes. */
+  private devicesApplied = deferred();
+  private lastNoiseEnabled: boolean;
+  private level: NoiseLevel = NO_LEVEL;
+  private readonly levelListeners = new Set<() => void>();
+  private unsubscribeNoise: (() => void) | null = null;
 
   constructor(
     private readonly api: VoiceApi = voiceApi,
@@ -134,7 +174,11 @@ export class VoiceController {
       new Room({ adaptiveStream: true, dynacast: true, ...(kit ? { e2ee: kit } : {}) }),
     private readonly createE2ee: (channelId: string, password: string) => Promise<E2eeKit> = createE2eeKit,
     private readonly e2eeSupported: () => boolean = supportsE2ee,
-  ) {}
+    private readonly createNoise: (options: NoiseProcessorOptions) => NoiseSuppressionProcessor = (options) => new NoiseSuppressionProcessor(options),
+    private readonly noiseSettings: NoiseSettingsStore = defaultNoiseSettings,
+  ) {
+    this.lastNoiseEnabled = noiseSettings.getSnapshot().enabled;
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -143,6 +187,14 @@ export class VoiceController {
 
   getSnapshot = (): VoiceSession | null => this.session;
 
+  /** Nivel de la puerta de ruido, unas 20 veces por segundo. Suscripción aparte: no pasa por `getSnapshot`. */
+  subscribeLevel = (listener: () => void): (() => void) => {
+    this.levelListeners.add(listener);
+    return () => this.levelListeners.delete(listener);
+  };
+
+  getLevel = (): NoiseLevel => this.level;
+
   /** Al cerrar la pestaña se avisa a LiveKit, para que el resto vea la salida enseguida. */
   private readonly onPageHide = () => {
     void this.room?.disconnect().catch(() => undefined);
@@ -150,11 +202,15 @@ export class VoiceController {
 
   attach(): void {
     window.addEventListener("pagehide", this.onPageHide);
+    this.unsubscribeNoise?.();
+    this.unsubscribeNoise = this.noiseSettings.subscribe(this.onNoiseSettings);
   }
 
   /** Desmontaje (cierre de sesión): se sale de la sala y se limpia todo. */
   detach(): void {
     window.removeEventListener("pagehide", this.onPageHide);
+    this.unsubscribeNoise?.();
+    this.unsubscribeNoise = null;
     this.leave();
     this.container?.remove();
     this.container = null;
@@ -180,6 +236,7 @@ export class VoiceController {
       ...target, e2ee, encryption: NO_ENCRYPTION, status: "connecting", muted, deafened, listenOnly: false, audioBlocked: false,
       notice: null, error: null, canRetry: true, speaking: [], inputs: [], outputs: [], inputId: "", outputId: "",
       micBlocked: false, pushToTalk: this.pttActive, transmitting: false, ...NO_SCREEN,
+      noiseFilter: this.noiseSettings.getSnapshot().enabled ? "pending" : "off",
     });
     await closing;
     if (generation !== this.generation) return;
@@ -187,6 +244,16 @@ export class VoiceController {
     const secret = e2ee && this.password?.channelId === target.channelId ? this.password.value : null;
     if (e2ee && !this.e2eeSupported()) return this.fail(E2EE_UNSUPPORTED_TEXT, false);
     if (e2ee && secret === null) return this.fail(E2EE_PASSWORD_REQUIRED_TEXT);
+
+    // El permiso de micrófono va ANTES de conectar (también silenciado o ensordecido): sin él, Firefox solo reúne
+    // candidatos IPv6 de enlace local y la conexión no se establece. Y antes del token, para que no caduque esperando.
+    const { probe, unavailable } = await openMicProbe(loadDevice("audioinput"));
+    if (generation !== this.generation) {
+      // Salió o eligió otro canal con el aviso de permiso abierto.
+      probe?.stop();
+      return;
+    }
+    this.probe = probe;
 
     let grant;
     try {
@@ -275,16 +342,28 @@ export class VoiceController {
     this.syncStreams(room);
     // Un token con silencio de servidor llega sin permiso de micrófono: ni se intenta publicar.
     this.syncPermissions(room);
-    if (this.session?.micBlocked) return this.finishJoin(room, generation);
+    if (this.session?.micBlocked) {
+      this.dropProbe();
+      return this.finishJoin(room, generation);
+    }
     if (muted || deafened) this.pushSignal();
     // Con push-to-talk el micrófono no se abre al entrar: se abre al pulsar el atajo (nada sale sin pulsarlo).
     else if (this.pttActive) this.enqueue(() => this.syncMicrophone());
+    // Ya se sabe que no hay permiso o micrófono: no se vuelve a pedir.
+    else if (unavailable) this.enterListenOnly(micErrorText(unavailable));
     else await this.enableMicrophone(room, generation);
+    // Se suelta después de abrir el micrófono de la llamada (así no se vuelve a preguntar) y antes de `finishJoin`,
+    // que permite a la supresión de ruido reabrirlo.
+    if (generation === this.generation) this.dropProbe();
     await this.finishJoin(room, generation);
   }
 
   private async finishJoin(room: Room, generation: number): Promise<void> {
-    await this.applySavedDevices(room, generation);
+    try {
+      await this.applySavedDevices(room, generation);
+    } finally {
+      if (generation === this.generation) this.devicesApplied.resolve();
+    }
     await this.refreshDevices(room, generation);
   }
 
@@ -303,7 +382,7 @@ export class VoiceController {
     this.reset();
     this.password = null;
     void this.closeRoom();
-    this.patch({ status: "disconnected", error: reason, notice: null, canRetry: false, speaking: [], audioBlocked: false, encryption: NO_ENCRYPTION, transmitting: false, ...NO_SCREEN });
+    this.patch({ status: "disconnected", error: reason, notice: null, canRetry: false, speaking: [], audioBlocked: false, encryption: NO_ENCRYPTION, transmitting: false, noiseFilter: "off", ...NO_SCREEN });
   }
 
   /** ¿Hay una contraseña en memoria para este canal? (Para no volver a pedirla al reintentar en la misma pestaña.) */
@@ -323,7 +402,7 @@ export class VoiceController {
     void this.closeRoom();
     this.patch({
       status: "disconnected", e2ee, error: E2EE_MODE_CHANGED_TEXT, notice: null, canRetry: true, speaking: [], audioBlocked: false,
-      encryption: NO_ENCRYPTION, ...NO_SCREEN,
+      encryption: NO_ENCRYPTION, noiseFilter: "off", ...NO_SCREEN,
     });
   }
 
@@ -478,14 +557,24 @@ export class VoiceController {
 
   /** Invalida lo que haya en vuelo (entradas, avisos de estado) y devuelve la nueva generación. */
   private reset(): number {
+    this.dropProbe();
     this.desired = null;
     this.deaf = false;
     this.pttHeld = false;
+    this.dropNoiseState();
+    this.devicesApplied.resolve();
+    this.devicesApplied = deferred();
     return ++this.generation;
   }
 
+  private dropProbe(): void {
+    this.probe?.stop();
+    this.probe = null;
+  }
+
   private fail(error: string, canRetry = true): void {
-    this.patch({ status: "disconnected", error, notice: null, canRetry, speaking: [], audioBlocked: false, encryption: NO_ENCRYPTION, transmitting: false, ...NO_SCREEN });
+    this.dropProbe();
+    this.patch({ status: "disconnected", error, notice: null, canRetry, speaking: [], audioBlocked: false, encryption: NO_ENCRYPTION, transmitting: false, noiseFilter: "off", ...NO_SCREEN });
   }
 
   private enqueue(task: () => Promise<void>): void {
@@ -607,6 +696,11 @@ export class VoiceController {
         this.syncStreams(room);
         this.syncEncryption(room);
         this.enforceEncrypted(room, publication);
+        if (publication.source === Track.Source.Microphone) this.enqueueNoise(room);
+      })
+      .on(RoomEvent.TrackUnmuted, (publication: { source: Track.Source }, participant: Participant) => {
+        // Al reactivar el micrófono se aplica lo que quedó aplazado por estar silenciado (la supresión nativa).
+        if (live() && participant === room.localParticipant && publication.source === Track.Source.Microphone) this.enqueueNoise(room);
       })
       .on(RoomEvent.ParticipantEncryptionStatusChanged, () => {
         if (live()) this.syncEncryption(room);
@@ -645,6 +739,199 @@ export class VoiceController {
       .on(RoomEvent.MediaDevicesError, (error: Error) => {
         if (live()) this.patch({ notice: micErrorText(error) });
       });
+  }
+
+  // ---- supresión de ruido ----
+
+  private readonly onNoiseSettings = (): void => {
+    const room = this.room;
+    const { enabled, threshold } = this.noiseSettings.getSnapshot();
+    // El umbral se aplica en marcha, sin esperar a la cola ni recrear el procesador.
+    this.noise?.processor.setThreshold(threshold);
+    if (enabled !== this.lastNoiseEnabled) {
+      this.lastNoiseEnabled = enabled;
+      // Apagar y encender es el reintento explícito tras un fallo.
+      this.noiseFailed = false;
+    }
+    if (room) this.enqueueNoise(room);
+  };
+
+  private enqueueNoise(room: Room): void {
+    const generation = this.generation;
+    this.noiseQueue = this.noiseQueue.then(() => this.syncNoise(room, generation)).catch(() => undefined);
+  }
+
+  private micTrack(room: Room): LocalAudioTrack | null {
+    const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
+    return track ? (track as LocalAudioTrack) : null;
+  }
+
+  /** Lleva la pista del micrófono al estado que piden las preferencias (último valor deseado, sin importar cuántos cambios hubo). */
+  private async syncNoise(room: Room, generation: number): Promise<void> {
+    const alive = () => generation === this.generation && this.room === room && !!this.session;
+    // No se reabre el micrófono antes de que se aplique el dispositivo guardado (acotado por si algo no llega a resolverlo).
+    await Promise.race([this.devicesApplied.promise, wait(DEVICES_WAIT_MS)]);
+    if (!alive()) return;
+    await this.syncNoiseState(room, generation);
+    const track = this.micTrack(room);
+    if (alive() && track) await this.reconcileNative(track, room, generation);
+  }
+
+  private async syncNoiseState(room: Room, generation: number): Promise<void> {
+    const alive = () => generation === this.generation && this.room === room && !!this.session;
+    const enabled = this.noiseSettings.getSnapshot().enabled;
+    const track = this.micTrack(room);
+    // Una pista nueva (reconexión completa, republicación) ya perdió el procesador: el SDK lo destruyó con la anterior.
+    if (this.noise && (this.noise.track !== track || (this.noise.connected && track?.getProcessor() !== this.noise.processor))) this.discardNoise();
+
+    if (!enabled) {
+      if (this.noise && track) await this.releaseNoise(track, room, generation);
+      if (alive()) this.setNoiseFilter("off");
+      return;
+    }
+    if (this.noiseFailed) {
+      if (this.noise && track) await this.releaseNoise(track, room, generation);
+      if (alive()) this.setNoiseFilter("fallback");
+      return;
+    }
+    if (!track) {
+      this.setNoiseFilter("pending");
+      return;
+    }
+    if (this.noise) {
+      if (this.noise.connected) this.setNoiseFilter("active");
+      return;
+    }
+    this.setNoiseFilter("pending");
+    await this.attachNoise(room, track, generation);
+  }
+
+  private async attachNoise(room: Room, track: LocalAudioTrack, generation: number): Promise<void> {
+    const alive = () => generation === this.generation && this.room === room && !!this.session;
+    const processor: NoiseSuppressionProcessor = this.createNoise({
+      threshold: this.noiseSettings.getSnapshot().threshold,
+      onFailure: () => this.onNoiseFailure(processor, room, generation),
+      onLevel: (message) => {
+        if (this.noise?.processor === processor) this.setLevel(message);
+      },
+    });
+    this.noise = { processor, track, connected: false };
+    try {
+      await track.setProcessor(processor);
+    } catch {
+      void processor.destroy().catch(() => undefined);
+      if (this.noise?.processor === processor) this.noise = null;
+      if (alive()) {
+        this.noiseFailed = true;
+        this.setNoiseFilter("fallback");
+      }
+      return;
+    }
+    if (!alive() || this.noise?.processor !== processor) {
+      void processor.destroy().catch(() => undefined);
+      return;
+    }
+    this.noise.connected = true;
+    // La supresión nativa solo se apaga cuando el procesador ya funciona (y no si ya falló mientras se esperaba).
+    if (!this.noiseFailed && !(await this.reconcileNative(track, room, generation))) this.noiseFailed = true;
+    if (!alive() || this.noise?.processor !== processor) return;
+    if (this.noiseFailed) {
+      await this.releaseNoise(track, room, generation);
+      if (alive()) this.setNoiseFilter("fallback");
+      return;
+    }
+    this.setNoiseFilter("active");
+  }
+
+  /** El procesador dejó de ser fiable (en el arranque o durante la llamada). Nunca se espera aquí: el SDK está dentro de `restart`. */
+  private onNoiseFailure(processor: NoiseSuppressionProcessor, room: Room, generation: number): void {
+    if (this.noise?.processor !== processor || generation !== this.generation || this.room !== room) return;
+    this.noiseFailed = true;
+    this.setNoiseFilter("fallback");
+    this.enqueueNoise(room);
+  }
+
+  /** Quita el procesador y devuelve la supresión nativa (las cuatro opciones a la vez). */
+  private async releaseNoise(track: LocalAudioTrack, room: Room, generation: number): Promise<void> {
+    this.discardNoise();
+    try {
+      await track.stopProcessor();
+    } catch {
+      // La pista ya terminó.
+    }
+    if (generation !== this.generation || this.room !== room) return;
+    await this.reconcileNative(track, room, generation);
+  }
+
+  /**
+   * Lleva la captura al estado nativo que toca: apagada con RNNoise funcionando, encendida en cualquier otro caso. Cada
+   * reapertura pasa un objeto nuevo con las cuatro opciones y el dispositivo actual de la pista (el SDK, si no lo recibe,
+   * vuelve al predeterminado y muta el objeto). Con el micrófono silenciado no se reabre: la pista nueva podría emitir unos
+   * milisegundos antes de aplicarse el silencio; se aplaza hasta reactivarlo (evento `TrackUnmuted`). Devuelve false si falla.
+   */
+  private async reconcileNative(track: LocalAudioTrack, room: Room, generation: number): Promise<boolean> {
+    const enabled = this.noiseSettings.getSnapshot().enabled;
+    const off = enabled && !this.noiseFailed && !!this.noise && this.noise.connected && this.noise.track === track;
+    if ((this.nativeOff.get(track) ?? false) === off) return true;
+    if (track.isMuted) return true;
+    if (generation !== this.generation || this.room !== room) return true;
+    try {
+      await track.restartTrack(this.nativeConstraints(track, room, off, true));
+      this.nativeOff.set(track, off);
+      return true;
+    } catch {
+      // Si el micrófono elegido ya no existe, el SDK ya detuvo la pista: se reabre con el predeterminado en vez de quedar mudo.
+    }
+    try {
+      await track.restartTrack(this.nativeConstraints(track, room, off, false));
+      this.nativeOff.set(track, off);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private nativeConstraints(track: LocalAudioTrack, room: Room, off: boolean, keepDevice: boolean): AudioCaptureOptions {
+    const current = (track.constraints ?? {}) as Record<string, unknown>;
+    const options: Record<string, unknown> = {
+      ...current,
+      noiseSuppression: !off,
+      voiceIsolation: !off,
+      echoCancellation: true,
+      autoGainControl: true,
+    };
+    // El micrófono actual: el de la pista y, si no consta, el activo de la sala. Sin ninguno, no se fuerza otro.
+    delete options.deviceId;
+    if (!keepDevice) return options as AudioCaptureOptions;
+    const known = current.deviceId ?? room.getActiveDevice("audioinput");
+    if (typeof known === "string") options.deviceId = { exact: known };
+    else if (known && typeof known === "object") options.deviceId = { ...(known as object) };
+    return options as AudioCaptureOptions;
+  }
+
+  /** Olvida el procesador actual (destruyéndolo, idempotente) y el nivel que daba. */
+  private discardNoise(): void {
+    const current = this.noise;
+    this.noise = null;
+    if (current) void current.processor.destroy().catch(() => undefined);
+    this.setLevel(NO_LEVEL);
+  }
+
+  /** Invalida la supresión de la sala que se deja (salida, cambio de canal, caída). */
+  private dropNoiseState(): void {
+    this.discardNoise();
+    this.noiseFailed = false;
+  }
+
+  /** Solo notifica si el valor cambia: evita renders de más (push-to-talk, reactivar el micrófono, mover la sensibilidad). */
+  private setNoiseFilter(noiseFilter: NoiseFilterState): void {
+    if (this.session && this.session.noiseFilter !== noiseFilter) this.patch({ noiseFilter });
+  }
+
+  private setLevel(level: NoiseLevel): void {
+    if (this.level === level) return;
+    this.level = level;
+    for (const listener of [...this.levelListeners]) listener();
   }
 
   /** En un canal e2ee solo se publica con el cifrado local activo; en uno normal siempre. */
@@ -857,19 +1144,19 @@ export class VoiceController {
   }
 
   private async enableMicrophone(room: Room, generation: number): Promise<void> {
-    if (!this.mayPublish(room)) {
-      this.patch({ listenOnly: true, muted: true, notice: E2EE_NOT_ENCRYPTED_TEXT });
-      this.pushSignal();
-      return;
-    }
+    if (!this.mayPublish(room)) return this.enterListenOnly(E2EE_NOT_ENCRYPTED_TEXT);
     try {
       await room.localParticipant.setMicrophoneEnabled(true);
     } catch (error) {
       if (generation !== this.generation) return;
-      // Decisión: sin micrófono se entra igualmente, solo escuchando, y se avisa a los demás de que estás silenciado.
-      this.patch({ listenOnly: true, muted: true, notice: micErrorText(error) });
-      this.pushSignal();
+      this.enterListenOnly(micErrorText(error));
     }
+  }
+
+  /** Decisión: sin micrófono se entra igualmente, solo escuchando, y se avisa a los demás de que estás silenciado. */
+  private enterListenOnly(notice: string): void {
+    this.patch({ listenOnly: true, muted: true, notice });
+    this.pushSignal();
   }
 
   /** Cambia el silencio y el ensordecido: primero la pista local (manda), después la señal visible para los demás. */

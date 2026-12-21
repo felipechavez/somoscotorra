@@ -317,6 +317,7 @@ los puntos 7 a 9, un servidor de prueba (o la web de producción) con una versi�
 9. **`latest.json` con otra firma.** Publica un `latest.json` con la firma de otra clave, o con la de otra versión: no aparece
    ningún aviso, no queda nada pendiente y el exe no se toca (la comprobación falla en silencio; el motivo va a stderr).
 10. **Icono nuevo** en el archivo `.exe` (Explorador de archivos), en la ventana (barra de tareas) y en la bandeja.
+11. **Push-to-talk con supresión de ruido.** Con la supresión activa (Configuración > Voz y audio), entra a una sala con otra persona y comprueba que te oye solo con el atajo pulsado y con voz limpia (sin teclado ni ventilador) en tres casos: la ventana **sin foco**, **minimizada** y **oculta en la bandeja**. Comprueba que el panel no muestra «No se pudo activar la supresión de ruido» y que el audio no se corta tras minimizar un rato (la web puede suspender el audio en segundo plano).
 
 Comprobaciones que no dependen del portable y se conservan:
 

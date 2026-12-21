@@ -2,9 +2,7 @@ import { useState } from "react";
 import { CancelAction } from "./CancelAction";
 import type { Props } from "./types";
 
-const FILE_NAME = "cotorra-codigos-de-recuperacion.txt";
-
-/** Copiar, descargar e imprimir se hacen aquí, sin scripts en línea ni recursos externos. */
+/** Solo «Copiar»: descargar no funciona en la ventana de escritorio. Sin scripts en línea ni recursos externos. */
 export default function LoginRecoveryAuthnCodeConfig({ kcContext, i18n, Template, classes }: Props<"login-recovery-authn-code-config.ftl">) {
   const { url, isAppInitiatedAction, recoveryAuthnCodesConfigBean: codes } = kcContext;
   const [saved, setSaved] = useState(false);
@@ -13,18 +11,9 @@ export default function LoginRecoveryAuthnCodeConfig({ kcContext, i18n, Template
   const text = `Códigos de recuperación de Cotorra. Cada uno sirve una sola vez.\n\n${list.map((code, i) => `${i + 1}: ${code}`).join("\n")}\n`;
 
   function copy() {
-    const failed = () => setCopied("No se han podido copiar. Descárgalos o cópialos a mano.");
+    const failed = () => setCopied("No se han podido copiar. Cópialos a mano.");
     if (!navigator.clipboard) return failed();
     navigator.clipboard.writeText(text).then(() => setCopied("Códigos copiados."), failed);
-  }
-
-  function download() {
-    const href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = href;
-    link.download = FILE_NAME;
-    link.click();
-    URL.revokeObjectURL(href);
   }
 
   return (
@@ -33,11 +22,7 @@ export default function LoginRecoveryAuthnCodeConfig({ kcContext, i18n, Template
       <ol id="kc-recovery-codes-list" className="kc-codes">
         {list.map((code) => <li key={code}>{code}</li>)}
       </ol>
-      <div className="kc-actions">
-        <button type="button" className="secondary" onClick={copy}>Copiar</button>
-        <button type="button" className="secondary" onClick={download}>Descargar</button>
-        <button type="button" className="secondary" onClick={() => window.print()}>Imprimir</button>
-      </div>
+      <button type="button" className="secondary" onClick={copy}>Copiar</button>
       <p className="hint" role="status">{copied}</p>
       <form id="kc-recovery-codes-settings-form" action={url.loginAction} method="post">
         <label className="kc-check">
