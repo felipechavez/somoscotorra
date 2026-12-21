@@ -257,7 +257,7 @@ export async function registrarPorUi(page: Page, cuenta: Cuenta, inviteCode: str
   await page.getByLabel("Nombre visible").fill(cuenta.displayName);
   await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
   await page.getByLabel("Repite la contraseña", { exact: true }).fill(cuenta.password);
-  await page.getByLabel("Código de invitación (opcional)").fill(inviteCode);
+  await page.getByLabel("Código de invitación").fill(inviteCode);
   // Se espera la respuesta del registro: con un 429 (límite de /api/auth) no habrá navegación y el fallo debe decir por qué.
   const [respuesta] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/auth/register") && r.request().method() === "POST"),

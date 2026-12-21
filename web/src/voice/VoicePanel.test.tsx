@@ -1,6 +1,7 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { noiseSettings } from "./noise/settings";
 import { VoicePanel } from "./VoicePanel";
 import { VoiceDockProvider, useVoiceDockSlot } from "./VoiceDock";
 
@@ -9,8 +10,9 @@ const session = {
   status: "connected", muted: false, deafened: false, listenOnly: false, audioBlocked: false, notice: null, error: null,
   canRetry: true, speaking: [], inputs: [], outputs: [], inputId: "", outputId: "", streams: [], watching: null,
   screenSharing: false, screenPending: false, screenNotice: null, micBlocked: false, screenAllowed: true,
-  encryption: {}, pushToTalk: false, transmitting: false,
+  encryption: {}, pushToTalk: false, transmitting: false, noiseFilter: "active",
 };
+const defaults = { ...session };
 const noop = vi.fn();
 
 vi.mock("./VoiceContext", () => ({
@@ -21,7 +23,12 @@ vi.mock("./VoiceContext", () => ({
 }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", displayName: "Usuario Ficticio" } }) }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  Object.assign(session, defaults);
+  noiseSettings.setEnabled(true);
+  localStorage.clear();
+});
 
 function Slot() {
   return <div data-testid="slot" ref={useVoiceDockSlot()} />;
@@ -36,6 +43,14 @@ function renderApp(withSlot: boolean) {
       </VoiceDockProvider>
     </MemoryRouter>,
   );
+}
+
+const expandButton = () => screen.getByRole("button", { name: "Detalles y ajustes de voz" });
+
+/** Expande el panel y devuelve la zona que controla el botón. */
+function expand(): HTMLElement {
+  fireEvent.click(expandButton());
+  return document.getElementById(expandButton().getAttribute("aria-controls")!)!;
 }
 
 describe("VoicePanel y su ranura en la barra lateral", () => {
@@ -60,5 +75,119 @@ describe("VoicePanel y su ranura en la barra lateral", () => {
       expect(button.getAttribute("title")).toBe(name);
       expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     }
+  });
+
+  it("el interruptor de supresión de ruido está en el panel expandido y cambia la preferencia", () => {
+    renderApp(false);
+    const toggle = within(expand()).getByLabelText("Supresión de ruido") as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(noiseSettings.getSnapshot().enabled).toBe(false);
+    expect(toggle.checked).toBe(false);
+  });
+
+  it("el aviso de fallo se ve con el panel contraído y solo con la supresión fallida en una llamada viva", () => {
+    session.noiseFilter = "fallback";
+    renderApp(false);
+    const notice = screen.getByTestId("noise-fallback");
+    expect(notice.textContent).toBe("No se pudo activar la supresión de ruido: se usa la del navegador.");
+    expect(screen.queryByLabelText("Supresión de ruido")).toBeNull();
+  });
+
+  it.each(["pending", "off", "active"])("con noiseFilter %s no hay aviso de fallo", (state) => {
+    session.noiseFilter = state;
+    renderApp(false);
+    expect(screen.queryByTestId("noise-fallback")).toBeNull();
+  });
+
+  it("con la sesión desconectada no hay aviso de fallo", () => {
+    session.noiseFilter = "fallback";
+    session.status = "disconnected";
+    renderApp(false);
+    expect(screen.queryByTestId("noise-fallback")).toBeNull();
+  });
+
+  it("ningún control nuevo del panel lleva «Micrófono» en su nombre: el selector sigue siendo único", () => {
+    renderApp(false);
+    expand();
+    const panel = screen.getByRole("region", { name: "Conexión de voz" });
+    expect(within(panel).getAllByLabelText(/Micrófono/)).toHaveLength(1);
+    expect(within(panel).getByRole("combobox", { name: "Micrófono" })).toBeTruthy();
+  });
+});
+
+describe("Estado compacto y panel expandido", () => {
+  it.each([
+    ["connected", "Conectado"],
+    ["connecting", "Conectando…"],
+    ["reconnecting", "Reconectando…"],
+    ["disconnected", "Desconectado"],
+  ])("el pulso con estado %s lleva el texto «%s», y canal y servidor en el tooltip", (status, text) => {
+    session.status = status;
+    renderApp(false);
+    const announced = screen.getByRole("status");
+    expect(announced.textContent).toBe(text);
+    const icon = announced.parentElement!;
+    expect(icon.getAttribute("data-status")).toBe(status);
+    expect(icon.querySelector(".voice-pulse")?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.getAttribute("title")).toBe(`${text} · Sala ficticia · Servidor ficticio`);
+  });
+
+  it("sin conexión, el chevron va antes de la fila de «Volver a entrar» y «Cerrar» (orden visual y de tabulación)", () => {
+    session.status = "disconnected";
+    renderApp(false);
+    const retry = screen.getByRole("button", { name: "Volver a entrar" });
+    expect(expandButton().nextElementSibling).toBe(retry.parentElement);
+    expect(retry.nextElementSibling).toBe(screen.getByRole("button", { name: "Cerrar" }));
+  });
+
+  it("con cifrado muestra el candado con su explicación", () => {
+    session.e2ee = true;
+    renderApp(false);
+    expect(screen.getByTestId("e2ee-status").getAttribute("title")).toBe("Cifrado de extremo a extremo con la contraseña del canal.");
+    expect(screen.getByRole("img", { name: "Cifrado de extremo a extremo con la contraseña del canal." })).toBeTruthy();
+  });
+
+  it("contraído no muestra título ni ajustes; expandir los muestra sobre la fila y contraer los quita", () => {
+    renderApp(false);
+    expect(expandButton().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getAllByText("Conectado")).toHaveLength(1);
+
+    const details = expand();
+    expect(expandButton().getAttribute("aria-expanded")).toBe("true");
+    expect(details.className).toBe("voice-details");
+    expect(within(details).getByText("Conectado").getAttribute("aria-hidden")).toBe("true");
+    expect(details.textContent).toContain("Sala ficticia · Servidor ficticio");
+    expect(within(details).getByRole("combobox", { name: "Micrófono" })).toBeTruthy();
+    // jsdom no tiene `setSinkId`: en lugar del selector de altavoz sale la explicación.
+    expect(details.textContent).toContain("no permite elegir el altavoz");
+    expect(details.compareDocumentPosition(screen.getByRole("button", { name: "Silenciar" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(expandButton());
+    expect(expandButton().getAttribute("aria-expanded")).toBe("false");
+    expect(details.className).toBe("visually-hidden");
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("elegir un dispositivo llama a setDevice", () => {
+    session.inputs = [{ deviceId: "a", label: "Uno" }, { deviceId: "b", label: "Dos" }] as never;
+    session.inputId = "a";
+    renderApp(false);
+    expand();
+    fireEvent.click(screen.getByRole("combobox", { name: "Micrófono" }));
+    fireEvent.click(screen.getByRole("option", { name: "Dos" }));
+    expect(noop).toHaveBeenCalledWith("audioinput", "b");
+  });
+
+  it.each([
+    ["connecting", "Conectando…"],
+    ["disconnected", "Desconectado"],
+  ])("expandido y con estado %s muestra el título pero no los ajustes", (status, text) => {
+    session.status = status;
+    renderApp(false);
+    const details = expand();
+    expect(within(details).getByText(text)).toBeTruthy();
+    expect(within(details).queryByRole("combobox")).toBeNull();
   });
 });

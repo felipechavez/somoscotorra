@@ -198,9 +198,11 @@ test("solo Admin+ ve la casilla de cifrado; un miembro no puede crear ni editar 
   await dueno.page.getByRole("button", { name: "Crear canal de voz" }).click();
   const casilla = dialogo(dueno.page).getByRole("checkbox", { name: "Cifrado de extremo a extremo (los participantes necesitan una contraseña compartida)" });
   await expect(casilla).toBeVisible();
-  await dialogo(dueno.page).getByLabel("Tipo").selectOption("Text");
+  await dialogo(dueno.page).getByRole("combobox", { name: "Tipo" }).click();
+  await dialogo(dueno.page).getByRole("option", { name: "Texto" }).click();
   await expect(casilla).toHaveCount(0);
-  await dialogo(dueno.page).getByLabel("Tipo").selectOption("Voice");
+  await dialogo(dueno.page).getByRole("combobox", { name: "Tipo" }).click();
+  await dialogo(dueno.page).getByRole("option", { name: "Voz" }).click();
   await dialogo(dueno.page).getByLabel("Nombre del canal").fill(nombre);
   await casilla.check();
   await dialogo(dueno.page).getByRole("button", { name: "Crear", exact: true }).click();

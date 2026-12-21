@@ -2,13 +2,21 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: los incrementos R, 0, 1, 2, 3, 4, 5, 5B y 6 están hechos y revisados (T-12, T-21, T-28, T-32, T-38 y T-70 aprobadas). La revisión final T-45 dio `CAMBIOS REQUERIDOS` solo por una consulta SQL errónea en `infra/PRODUCCION.md` (tabla `"Users"` en lugar de `"AspNetUsers"`), ya corregida junto con cuatro notas menores de la guía; el resto quedó aprobado. Queda sin implementar el incremento 7 (retirada del modo local, condicionada).
+Estado: los incrementos R, 0, 1, 2, 3, 4, 5, 5B y 6 están hechos y revisados (T-12, T-21, T-28, T-32, T-38 y T-70 aprobadas). La revisión final T-45 dio `CAMBIOS REQUERIDOS` solo por una consulta SQL errónea en `infra/PRODUCCION.md` (tabla `"Users"` en lugar de `"AspNetUsers"`), ya corregida junto con cuatro notas menores de la guía; el resto quedó aprobado. Queda sin implementar el incremento 7 (retirada del modo local, condicionada). **El corte a Keycloak se hizo en producción el 21-12-2026: producción está en modo `oidc`** (detalle en «Corte en producción», justo debajo).
 
-**Pendiente del usuario antes del corte:**
-- T-11: que la CI se ejecute en GitHub y salga en verde.
-- T-55: la prueba manual del escritorio (pasos en `desktop/README.md`, T-71).
-- Comprobaciones en el VPS que no se pueden reproducir en local: NTP, el túnel SSH a la consola, la construcción en frío de la imagen de Keycloak (tiempo y memoria) y el TLS real con el dominio de producción.
-- **Decisión abierta:** qué hacer en una reversión con las cuentas creadas o con la contraseña cambiada en Keycloak después del corte. En el ensayo (T-43, paso 11), una cuenta creada tras el corte no puede entrar en `local` y no hay herramienta de restablecimiento local; `idp-migrate --report-local-gaps --since <hora tras --sync>` las lista.
+**Antes del corte (todo hecho):**
+- ~~T-11~~ hecha: la CI de `main` salió en verde (confirmado por el usuario el 21-12-2026).
+- ~~T-55~~ hecha el 21-12-2026: **pasa** (las passkeys en el escritorio quedan sin probar, lo que no bloquea el corte). Detalle en T-55.
+- Comprobaciones en el VPS, hechas el 21-12-2026 al activar el perfil `idp` (paso 2 de la transición, todavía en `local`): NTP sincronizado (`timedatectl`); construcción de la imagen de Keycloak en el VPS y `keycloak` sano; TLS real con el dominio de producción (el `issuer` del realm responde por HTTPS con el dominio público); `/idp/admin/` y `/idp/realms/master` dan 404 desde fuera y Keycloak solo escucha en `127.0.0.1:8090`; túnel SSH y consola funcionando, con el ajuste del realm `master`, un administrador propio con MFA y el administrador temporal borrado. Sin anotar: el tiempo y la memoria de la construcción en frío.
+- ~~Decisión abierta~~ resuelta por la **decisión 21** (no volver atrás y añadir una herramienta): en una reversión, las cuentas creadas o con la contraseña cambiada en Keycloak después del corte (que lista `idp-migrate --report-local-gaps --since <hora tras --sync>`) recuperan el acceso en `local` con `idp-admin local-password-reset <id>` (T-72, hecha).
+
+**Corte en producción (21-12-2026, horas en UTC; lo hizo el usuario siguiendo `infra/PRODUCCION.md`, «Transición a Keycloak y vuelta atrás»):**
+- Paso 2 (activar Keycloak, aún en `local`): perfil `idp` con los cuatro secretos nuevos en `infra/.env`; Keycloak sano y comprobaciones de la sección «Keycloak» correctas (ver la viñeta de las comprobaciones en el VPS).
+- Antes de empezar: reinicio del VPS (pendiente del sistema) con todos los servicios sanos; copia `20261221T041824Z` (04:18), también copiada fuera del VPS; NTP sincronizado.
+- Paso 3 (`dual`): `idp-migrate --dry-run` con 8 usuarios activos, 8 por crear, 0 conflictos y 0 que requieren alternativa (salida 0); `idp-migrate`: 8 creados, 0 fallos (salida 0); `--verify`: 0 huecos (salida 0). El usuario entró por `/api/auth/oidc/start` con su contraseña de siempre y dio de alta la app de autenticación; `--verify` pasó a «con segundo factor: 1; sin segundo factor: 7», lo que confirma que `--sync` (ejecutado antes) no borra el segundo factor.
+- Paso 4 (corte): copia previa al corte `20261221T042434Z` (04:24); `idp-migrate --sync`: 8 ya vinculados y 8 sincronizados, 0 fallos (salida 0); **hora tras `--sync`: `2026-12-21T04:24:51Z`** (la que pide una reversión); `--verify`: 0 huecos (salida 0); `AUTH_MODE=oidc`; `idp-admin revoke-all-sessions --yes`: 8 usuarios con el sello rotado y 888 refresh revocados (salida 0); API reiniciada y sana; `/api/auth/options` devuelve `{"mode":"oidc"}`; refresh activos tras el reinicio: 0.
+- Comprobación final del usuario: entrada por la web y por la **app de escritorio portable instalada** (la de producción, no la compilación de depuración de T-55), con Keycloak dentro de la ventana: correcta.
+- Pendiente: `idp-migrate --verify` con 0 huecos antes de `2026-12-22T04:24Z` (24 h; con `Oidc__DeleteOrphans=true` la reconciliación borra de Keycloak a quien quede sin vínculo); vigilancia de logs del paso 5; ventana de reversión a `local` hasta el 28-12-2026 (paso 6 de la guía, con `local-password-reset` para las cuentas cambiadas tras el `--sync`); después, el incremento 7 (T-46: aprobación del usuario para retirar el modo local).
 
 **Prueba de concepto:** `poc.md` está escrito y lo ha revisado el `supervisor`. Sus hallazgos ya están en el plan (RF-03, RF-04, RF-05, RF-07, RF-16, RNF-03, T-05, T-06, T-09, T-16, T-39 y las decisiones abiertas A-01 a A-07 de [intent.md](intent.md)).
 - Verificado: P4, la importación de los hashes de Identity v3.
@@ -108,11 +116,19 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
     - el QR con `img-src 'self' data:`;
     - una passkey en Chromium con el autenticador virtual y RP ID `localhost`.
     Lo que falle se consulta al usuario sin bloquear TOTP.
-- [ ] **T-55** Prueba manual de passkeys en la app de escritorio (la hace el usuario).
+- [x] **T-55** Prueba manual de passkeys en la app de escritorio (la hace el usuario).
   - Requisitos: RF-01 (P17), RF-28.
   - Archivos: este `tasks.md` (anotar el resultado).
   - Dependencias: T-56 y T-57 (realm y tema con WebAuthn en local) y T-71 (pasos). Los agentes no interactúan con el equipo del usuario ni con Windows Hello. La hace el usuario antes del corte (decisión 18), con la opción de P-05.
   - Hecho cuando: el resultado (pasa, falla o parcial) queda anotado con las versiones de Windows y de WebView2, junto con si una passkey creada en el navegador sirve en el escritorio. Es puerta **solo** de las passkeys en el escritorio y no bloquea T-04, TOTP ni los incrementos.
+  - **Resultado (21-12-2026, prueba del usuario): pasa; parcial solo en passkeys (sin probar).**
+    - Cómo: `npm run dev` en `desktop/` (compilación de depuración, no el portable; opción de P-05) contra el stack local en `oidc` con `WEBAUTHN_RP_ID=localhost`.
+    - Pasos 1 a 3 y 6 de T-71 (RF-30): pasan, todo **dentro de la ventana**, sin abrir el navegador del sistema ni ventanas nuevas: cuenta nueva con invitación desde el formulario de registro; alta obligatoria de la app de autenticación (QR) y códigos de recuperación; vuelta a la app con la sesión abierta; cierre de sesión y entrada con «Entrar», contraseña y código de 6 dígitos; cambio de contraseña con confirmación de identidad («Contraseña cambiada. Se han cerrado tus otras sesiones.») y entrada con la contraseña nueva.
+    - Paso 4: en Seguridad, el botón «Añadir passkey» no aparece y se ve el aviso «Las passkeys todavía no se pueden añadir desde la app de escritorio: hazlo desde el navegador». Paso 5 no probado: sigue **sin verificar** si una passkey creada en el navegador sirve en el escritorio. Las passkeys en el escritorio siguen ocultas, sin cambios.
+    - Equipo: Windows 11 Pro 26H2 (compilación 26300.10251); WebView2 Runtime 159.0.4402.72.
+    - Incidencia de la prueba: la portable instalada estaba abierta y `npm run dev` le cedió el control (una sola instancia), así que el registro iba a producción (en `local`), que rechazó las invitaciones locales con «El registro está cerrado». Cerrándola (también desde la bandeja), la ventana de desarrollo funcionó. El README ya pide cerrarla antes.
+    - Hallazgos menores, fuera del corte (pendientes para un trabajo aparte): en la página de códigos de recuperación del tema, «Descargar» no descarga nada en la ventana de escritorio, y el usuario decidió quitar «Descargar» e «Imprimir» y dejar solo «Copiar»; en el formulario de registro, la etiqueta «Código de invitación (opcional)» confunde con el registro cerrado. Ambos resueltos en la rama de supresión de ruido: solo «Copiar», y la etiqueta es «Código de invitación» con una ayuda que explica la excepción de la primera cuenta.
+    - Consecuencia: la puerta del escritorio para el corte queda superada.
 
 ## R. Rediseño del acceso en la app
 
@@ -225,12 +241,12 @@ Los mensajes de commit siguen Conventional Commits y no llevan atribución a IA;
   - Archivos: `web/idp-theme/src/login/` (páginas de alta y uso de TOTP y passkey, error de WebAuthn, selección de método y códigos de recuperación, más sus pruebas).
   - Dependencias: T-09, T-56.
   - Hecho cuando: se cumplen los CA de RF-24 (sobre `AuthLayout`, sin violaciones de CSP con `img-src data:`, `one-time-code`, códigos copiables sin recursos externos, Vitest con `kcContext` simulado).
-- [ ] **T-11** CI: job `idp-theme` e imagen de Keycloak.
+- [x] **T-11** CI: job `idp-theme` e imagen de Keycloak.
   - Requisitos: RNF-07, RNF-08.
   - Archivos: `.github/workflows/ci.yml`.
   - Dependencias: T-05, T-09.
   - Hecho cuando: el job nuevo (acciones fijadas por SHA, Temurin 21, Node 22) genera el JAR e `imagenes` construye `infra/keycloak.Dockerfile`; el resto de jobs no cambia.
-  - Estado: **pendiente** hasta que la CI se ejecute en GitHub y salga en verde. La revisión del incremento 1 no la pudo comprobar en local.
+  - Estado: **hecha**: la CI de `main` (con el job `idp-theme` y la imagen de Keycloak) salió en verde en GitHub (confirmado por el usuario el 21-12-2026).
 - [x] **T-12** Revisión del supervisor del incremento 1. Resultado: **APROBADO** en la segunda ronda.
   - Se cambió el flujo del realm a un único nivel 2 (contraseña y segundo factor juntos; detalle en RF-23), porque con dos niveles se podía cambiar la contraseña sin segundo factor.
   - Avisos: un realm ya importado con el flujo anterior hay que borrarlo para que se importe el corregido. Un cliente con un flujo propio quedaría fuera de la MFA.

@@ -7,6 +7,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Alert } from "../components/Alert";
 import { ConfirmDialog } from "../components/Dialogs";
 import { Field } from "../components/Field";
+import { Select, type SelectOption } from "../components/Select";
 import { errorText, useLoad } from "../hooks";
 import { moderationErrorText } from "../moderation/errors";
 import { describeEntry } from "../moderation/log";
@@ -21,6 +22,11 @@ const EXPIRY_OPTIONS = [
   { value: "1d", label: "1 día", ms: 86_400_000 },
   { value: "7d", label: "7 días", ms: 7 * 86_400_000 },
   { value: "30d", label: "30 días", ms: 30 * 86_400_000 },
+];
+
+const ROLE_OPTIONS: SelectOption<Exclude<Role, "Owner">>[] = [
+  { value: "Member", label: ROLE_LABEL.Member },
+  { value: "Admin", label: ROLE_LABEL.Admin },
 ];
 
 function formatDate(value: string): string {
@@ -143,10 +149,7 @@ function InvitesSection({ serverId }: { serverId: string }) {
       <h2 id="invites-title">Invitaciones</h2>
       <form onSubmit={create} noValidate className="inline-form">
         <div className="field">
-          <label htmlFor="invite-expiry">Caducidad</label>
-          <select id="invite-expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-            {EXPIRY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <Select label="Caducidad" value={expiry} options={EXPIRY_OPTIONS} onChange={setExpiry} />
           {apiError?.field("expiresAt") && <p className="field-error">{apiError.field("expiresAt")}</p>}
         </div>
         <Field label="Usos máximos (opcional)" type="number" min={1} max={1000} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} error={apiError?.field("maxUses")} />
@@ -210,14 +213,13 @@ function MembersSection({ server, onModerated }: { server: Server; onModerated: 
           <li key={member.userId}>
             <span className="member-name">{member.displayName}{member.userId === user?.id ? " (tú)" : ""}</span>
             {isOwner && member.role !== "Owner" && member.userId !== user?.id ? (
-              <select
-                aria-label={`Rol de ${member.displayName}`}
+              <Select
+                label={`Rol de ${member.displayName}`}
+                hideLabel
                 value={member.role}
-                onChange={(e) => void changeRole(member, e.target.value as Exclude<Role, "Owner">)}
-              >
-                <option value="Member">{ROLE_LABEL.Member}</option>
-                <option value="Admin">{ROLE_LABEL.Admin}</option>
-              </select>
+                options={ROLE_OPTIONS}
+                onChange={(role) => void changeRole(member, role)}
+              />
             ) : (
               <span className={`role role-${member.role.toLowerCase()}`}>{ROLE_LABEL[member.role]}</span>
             )}
