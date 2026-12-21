@@ -75,6 +75,8 @@ En modo plan es obligatorio llamar a `planificador` (un hook bloquea ExitPlanMod
 
 Los cambios triviales no necesitan el flujo completo.
 
+Para empezar un sprint o un requerimiento, usa `/crear-sprint <requerimiento>`: el `planificador` decide el modo (SDD u ODD) y si conviene un worktree. Los flujos están en las skills `sdd` (`/sdd`) y `odd` (`/odd`). Con worktree, el trabajo se hace en una sesión abierta en la carpeta de ese worktree.
+
 ### Flujo según tamaño
 
 | Tamaño | Flujo |
