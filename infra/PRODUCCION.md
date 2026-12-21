@@ -626,6 +626,23 @@ demás.
 - **Antes de que pasen 24 h del corte:** `$DC run --rm -T api idp-migrate --verify` debe seguir en 0 huecos. Con `Oidc__DeleteOrphans=true` (decisión 20), la
   reconciliación **borra de Keycloak** a quien no tenga vínculo con un perfil local pasada la gracia de 24 h (salvaguardas: listado vacío o más
   del 10 % ausente no actúa; sin ningún vínculo local no borra nada). Un hueco sin resolver antes de ese plazo es un usuario menos.
+- **Automatizar `--verify` con cron** (opcional; tras el corte, y como control barato después). Como `root`, crea antes el log (el usuario del
+  despliegue no puede crear archivos en `/var/log`) y añade la línea al cron de ese usuario:
+
+  ```
+  touch /var/log/somoscotorra-idp-verify.log && chown cotorra-deploy: /var/log/somoscotorra-idp-verify.log
+  crontab -u cotorra-deploy -e
+  ```
+
+  ```
+  30 */6 * * * cd /srv/somoscotorra && docker compose -f infra/docker-compose.prod.yml run --rm -T api idp-migrate --verify >> /var/log/somoscotorra-idp-verify.log 2>&1; echo "$(date -u +\%FT\%TZ) salida: $?" >> /var/log/somoscotorra-idp-verify.log
+  ```
+
+  Cada 6 horas (00:30, 06:30, 12:30 y 18:30 UTC); los `\%` hacen falta porque cron trata `%` como fin de línea. `-T` es obligatorio (cron no tiene
+  terminal). Revísalo con `tail -n 25 /var/log/somoscotorra-idp-verify.log` y `grep -E 'salida: [^0]' /var/log/somoscotorra-idp-verify.log`: sin
+  resultados, todo bien; `salida: 1`, huecos que resolver (sus IDs están justo encima); `salida: 2`, Keycloak o la base no respondieron. El log solo
+  lleva IDs. Cron no avisa por sí solo: añade, si quieres, un `|| curl ...` hacia un servicio de monitorización de cron, como en las copias. Pasada
+  la ventana de reversión basta una vez al día (`30 6 * * *`). Sin probar todavía en el VPS: confirma la primera ejecución con el `tail`.
 - Riesgo aceptado (decisión 20): quien tenga una invitación puede crear una cuenta con un correo que no es suyo. La invitación se gasta al crear la
   cuenta; el correo no se verifica.
 - Las cuentas nuevas se crean en la app (`/register` o `/invite/<código>`) y entran por Keycloak (alta de TOTP en la primera entrada).
