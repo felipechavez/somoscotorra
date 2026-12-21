@@ -1,0 +1,34 @@
+/* Estilos propios del tema, sobre `src/styles.css`. Cubren también las páginas por defecto de Keycloakify, que van sin su CSS. */
+.auth-form input[type="submit"] {
+  width: 100%; min-height: 3.25rem; margin-top: 0.5rem; border: 0; border-radius: var(--r-md); cursor: pointer;
+  background: var(--accent); color: var(--accent-contrast); font-weight: 600; font-size: 1rem;
+}
+.auth-form input:is([type="text"], [type="email"], [type="password"]) { width: 100%; }
+.auth-form form button[type="submit"].secondary { background: var(--surface-3); color: var(--text); }
+.auth-form form button[type="submit"].link { width: auto; min-height: 0; margin: 0; font-size: inherit; }
+.auth-form p { margin: 0 0 0.75rem; }
+.auth-form .alert { margin: 0; }
+
+.kc-steps { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; padding-left: 1.25rem; list-style: decimal; }
+.kc-steps code { display: block; font-family: var(--font-mono); overflow-wrap: anywhere; user-select: all; }
+/* El QR necesita fondo claro y su tamaño propio para poder escanearse. */
+.kc-qr { display: block; width: 12rem; max-width: 100%; margin: 0.5rem 0; border-radius: var(--r-sm); background: white; }
+/* Dos columnas solo si caben enteros el código y el número de la lista, que se pinta en el hueco de la izquierda. */
+.kc-codes {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.25rem 2.25rem; margin: 0 0 0.75rem; padding-left: 2rem;
+  list-style: decimal; font-family: var(--font-mono); font-size: 0.875rem;
+}
+.kc-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+.kc-check { display: flex; align-items: flex-start; gap: 0.5rem; margin-block: 0.75rem; }
+.kc-check input { min-height: 0; margin-top: 0.2rem; accent-color: var(--accent); }
+.kc-choices { display: flex; flex-direction: column; gap: 0.5rem; margin: 0 0 1rem; border: 0; padding: 0; }
+.kc-choices input { min-height: 0; margin-right: 0.5rem; accent-color: var(--accent); }
+.kc-options { display: flex; flex-direction: column; gap: 0.5rem; }
+.auth-form .kc-options button[type="submit"] { display: flex; flex-direction: column; align-items: flex-start; padding-block: 0.75rem; text-align: left; }
+.kc-options small { color: var(--muted); font-weight: 400; }
+
+@media print {
+  .auth-preview, .kc-actions, .auth-form form, .auth-footer { display: none; }
+  .auth-layout, .auth-layout :is(h1, p, li) { background: white; color: black; }
+  .auth-layout { display: block; }
+}

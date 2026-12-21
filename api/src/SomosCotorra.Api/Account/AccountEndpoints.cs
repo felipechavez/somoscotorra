@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SomosCotorra.Api.Attachments;
 using SomosCotorra.Api.Auth;
+using SomosCotorra.Api.Auth.Idp;
 using SomosCotorra.Api.Common;
 using SomosCotorra.Api.Data;
 using SomosCotorra.Api.Realtime;
@@ -36,7 +37,8 @@ public static class AccountEndpoints
         me.MapPut("/email", ChangeEmail);
 
         var auth = app.MapGroup("/api/auth").RequireAuthorization().RequireRateLimiting("account");
-        auth.MapPost("/password", ChangePassword);
+        // La contraseña vive en Keycloak en modo oidc (el cambio va por /api/auth/oidc/start?action=update_password).
+        auth.MapPost("/password", ChangePassword).RequireAuthMode(AuthMode.Local, AuthMode.Dual);
         auth.MapPost("/logout-all", LogoutAll);
         auth.MapPost("/delete-account", DeleteAccount);
     }
@@ -67,30 +69,63 @@ public static class AccountEndpoints
     }
 
     private static async Task<IResult> ChangeEmail(
-        ChangeEmailRequest request, ClaimsPrincipal principal, UserManager<User> users)
+        ChangeEmailRequest request, ClaimsPrincipal principal, UserManager<User> users, IOptions<AuthOptions> authOptions,
+        TimeProvider time, IIdpAdminClient idp, ILoggerFactory loggers, CancellationToken ct)
     {
+        // En oidc la contraseña no existe en la API: la identidad se prueba con la reautenticación reciente (RF-12, RF-13).
+        var oidc = authOptions.Value.Mode == AuthMode.Oidc;
+
         // El correo se valida ANTES de tocar el contador de fallos: un correo inválido no cuenta contra la contraseña.
         var errors = new ValidationErrors();
         var email = request.Email?.Trim() ?? string.Empty;
         if (email.Length is 0 or > 256 || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
             errors.Add("email", "El correo no es válido.");
-        if (string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 128)
+        if (!oidc && (string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 128))
             errors.Add("currentPassword", "La contraseña actual es obligatoria.");
         if (errors.Any) return errors.ToResult();
 
+        if (oidc && RecentAuth.Require(principal, authOptions, time) is { } reauth) return reauth;
+
         var user = await users.FindByIdAsync(principal.GetUserId().ToString());
         if (user is null) return ApiResults.Unauthorized("Sesión no válida", "El usuario ya no existe.");
-        if (!await CurrentPassword.VerifyAsync(users, user, request.CurrentPassword!)) return WrongPassword("currentPassword");
+        if (!oidc && !await CurrentPassword.VerifyAsync(users, user, request.CurrentPassword!)) return WrongPassword("currentPassword");
 
         const string duplicate = "No se pudo completar el cambio de correo con esos datos.";
         var other = await users.FindByEmailAsync(email);
         if (other is not null && other.Id != user.Id) return ApiResults.Conflict(duplicate);
+
+        if (oidc)
+        {
+            // Primero Keycloak y después la copia local: si lo segundo falla, la siguiente entrada sincroniza el correo (RF-08, 5).
+            var logger = loggers.CreateLogger("SomosCotorra.Api.Account.AccountEndpoints");
+            var link = (await users.GetLoginsAsync(user)).FirstOrDefault(l => l.LoginProvider == "keycloak");
+            if (link is null)
+                return ApiResults.Conflict("Tu cuenta no está vinculada con el proveedor de identidad: no se puede cambiar el correo.");
+            try
+            {
+                await idp.UpdateUserAsync(link.ProviderKey, email, null, ct);
+            }
+            catch (IdpAdminException ex) when (ex.Status == StatusCodes.Status409Conflict)
+            {
+                return ApiResults.Conflict(duplicate);
+            }
+            catch (IdpAdminException ex)
+            {
+                logger.LogWarning("No se pudo cambiar el correo en Keycloak del usuario {UserId} ({Kind}).", user.Id, ex.GetType().Name);
+                return Results.Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable, title: "Servicio no disponible",
+                    detail: "No se pudo contactar con el proveedor de identidad. Inténtalo más tarde.");
+            }
+        }
 
         user.Email = email;
         user.UserName = email;
         var updated = await users.UpdateAsync(user);
         if (!updated.Succeeded)
         {
+            if (oidc)
+                loggers.CreateLogger("SomosCotorra.Api.Account.AccountEndpoints")
+                    .LogWarning("El correo del usuario {UserId} cambió en Keycloak pero no en la copia local; se sincroniza en la próxima entrada.", user.Id);
             if (updated.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName")) return ApiResults.Conflict(duplicate);
             return ApiResults.BadRequest("No se pudo guardar el correo.");
         }
@@ -135,7 +170,7 @@ public static class AccountEndpoints
 
     private static async Task<IResult> LogoutAll(
         ClaimsPrincipal principal, UserManager<User> users, TokenService tokens, RealtimeNotifier notifier,
-        HttpContext http, IOptions<AuthOptions> authOptions, CancellationToken ct)
+        HttpContext http, IOptions<AuthOptions> authOptions, IIdpAdminClient idp, ILoggerFactory loggers, CancellationToken ct)
     {
         var userId = principal.GetUserId();
         var user = await users.FindByIdAsync(userId.ToString());
@@ -145,30 +180,49 @@ public static class AccountEndpoints
         await tokens.RevokeAllAsync(userId, null, ct);
         AuthEndpoints.DeleteRefreshCookie(http, authOptions.Value);
         await notifier.DisconnectUserAsync(userId);
+
+        // RF-10: si el usuario tiene vínculo, también se cierran todas sus sesiones en Keycloak (mejor esfuerzo).
+        if (authOptions.Value.Mode != AuthMode.Local)
+        {
+            try
+            {
+                var link = (await users.GetLoginsAsync(user)).FirstOrDefault(l => l.LoginProvider == "keycloak");
+                if (link is not null) await idp.LogoutUserAsync(link.ProviderKey, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                loggers.CreateLogger("SomosCotorra.Api.Account.AccountEndpoints")
+                    .LogWarning("No se pudieron cerrar las sesiones de Keycloak del usuario {UserId} ({Kind}).", userId, ex.GetType().Name);
+            }
+        }
         return Results.NoContent();
     }
 
     private static async Task<IResult> DeleteAccount(
         DeleteAccountRequest request, ClaimsPrincipal principal, SomosCotorraDbContext db, UserManager<User> users, TokenService tokens,
         RealtimeNotifier notifier, VoiceCleanupService voice, TimeProvider time, HttpContext http,
-        IOptions<AuthOptions> authOptions, ILoggerFactory loggers, CancellationToken ct)
+        IOptions<AuthOptions> authOptions, IdpDeletionService idpDeletion, ILoggerFactory loggers, CancellationToken ct)
     {
         var logger = loggers.CreateLogger("SomosCotorra.Api.Account.AccountEndpoints");
+        // En oidc no hay contraseña en la API: la identidad se prueba con la reautenticación reciente (RF-12, RF-14).
+        var oidc = authOptions.Value.Mode == AuthMode.Oidc;
         var errors = new ValidationErrors();
-        if (string.IsNullOrEmpty(request.Password) || request.Password.Length > 128)
+        if (!oidc && (string.IsNullOrEmpty(request.Password) || request.Password.Length > 128))
             errors.Add("password", "La contraseña es obligatoria.");
         // La confirmación se comprueba antes de la contraseña: un error aquí no cuenta como fallo de contraseña.
         if (!string.Equals(request.Confirmation, DeleteConfirmation, StringComparison.Ordinal))
             errors.Add("confirmation", $"Escribe {DeleteConfirmation} para confirmar.");
         if (errors.Any) return errors.ToResult();
+        if (oidc && RecentAuth.Require(principal, authOptions, time) is { } reauth) return reauth;
 
         var userId = principal.GetUserId();
         var user = await users.FindByIdAsync(userId.ToString());
         if (user is null) return ApiResults.Unauthorized("Sesión no válida", "El usuario ya no existe.");
-        if (!await CurrentPassword.VerifyAsync(users, user, request.Password!)) return WrongPassword("password");
+        if (!oidc && !await CurrentPassword.VerifyAsync(users, user, request.Password!)) return WrongPassword("password");
 
         var now = time.GetUtcNow();
         List<Guid> serverIds;
+        IdpUserDeletion? idpDeletionRow = null;
         List<VoiceCleanup> cleanups = [];
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
@@ -201,6 +255,19 @@ public static class AccountEndpoints
             await db.Invites.Where(i => i.CreatedById == userId).ExecuteDeleteAsync(ct);
             await tokens.DeleteAllAsync(userId, ct);
 
+            // RF-14: si hay vínculo con Keycloak, se borra y la baja queda en la outbox dentro de esta misma transacción. El
+            // vínculo ya no existe cuando la cuenta se anonimiza, así que un correo reutilizado se registra con un Guid nuevo.
+            var link = await db.UserLogins.Where(l => l.UserId == userId && l.LoginProvider == "keycloak").FirstOrDefaultAsync(ct);
+            if (link is not null)
+            {
+                idpDeletionRow = new IdpUserDeletion
+                {
+                    Id = Guid.NewGuid(), KeycloakUserId = link.ProviderKey, EnqueuedAt = now, Attempts = 0, NextAttemptAt = now,
+                };
+                db.IdpUserDeletions.Add(idpDeletionRow);
+                db.UserLogins.Remove(link);
+            }
+
             // El avatar vigente se encola ANTES de poner AvatarId a null (la fila ya está bloqueada y recargada).
             if (user.AvatarId is { } avatarId)
                 await ObjectDeletionQueue.EnqueueAsync(db, [AvatarImages.Key(userId, avatarId)], now, ct);
@@ -228,6 +295,9 @@ public static class AccountEndpoints
         await voice.TryNowAsync(cleanups);
         await notifier.DisconnectUserAsync(userId);
         await RemoveLateMembershipsAsync(db, notifier, voice, time, userId, logger, ct);
+
+        // Baja inmediata en Keycloak; si falla, la outbox la reintenta.
+        if (idpDeletionRow is not null) await idpDeletion.TryNowAsync(idpDeletionRow.Id, ct);
 
         AuthEndpoints.DeleteRefreshCookie(http, authOptions.Value);
         logger.LogInformation("Cuenta {UserId} eliminada.", userId);

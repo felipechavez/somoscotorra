@@ -149,4 +149,112 @@ public class RoutingTests
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
         await Assert.That(backend.Last!.Path).IsEqualTo("/hubs/chat/negotiate");
     }
+
+    private static GatewayFactory WithIdp(FakeBackend api, string idp)
+    {
+        var factory = new GatewayFactory(api);
+        factory.Settings[IdpDestinationOptions.AddressKey] = idp;
+        return factory;
+    }
+
+    [Test]
+    [Arguments("GET", "/idp/realms/cotorra/.well-known/openid-configuration")]
+    [Arguments("GET", "/idp/realms/cotorra/protocol/openid-connect/auth?client_id=x")]
+    [Arguments("POST", "/idp/realms/cotorra/protocol/openid-connect/token")]
+    [Arguments("POST", "/idp/realms/cotorra/login-actions/authenticate")]
+    [Arguments("GET", "/idp/resources/abc/login/cotorra/dist/index.js")]
+    public async Task El_realm_cotorra_y_sus_recursos_van_a_keycloak(string method, string path)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var idp = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend, idp.Address);
+
+        var response = await factory.CreateClient().SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(idp.Last!.Path + idp.Last.Query).IsEqualTo(path);
+        await Assert.That(idp.Last.Headers.ContainsKey("X-Forwarded-For")).IsTrue();
+        await Assert.That(idp.Last.Headers.ContainsKey("X-Forwarded-Host")).IsTrue();
+        await Assert.That(idp.Last.Headers.ContainsKey("X-Forwarded-Proto")).IsTrue();
+        await Assert.That(backend.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("/idp")]
+    [Arguments("/idp/")]
+    [Arguments("/idp/admin/master/console/")]
+    [Arguments("/idp/admin/realms/cotorra/users")]
+    [Arguments("/idp/realms/master/protocol/openid-connect/token")]
+    [Arguments("/idp/realms/master/.well-known/openid-configuration")]
+    [Arguments("/idp/realms/otro/account")]
+    [Arguments("/idp/realms/cotorrax/account")]
+    [Arguments("/idp/health/ready")]
+    [Arguments("/idp/metrics")]
+    [Arguments("/idp/realms/cotorra/../master/.well-known/openid-configuration")]
+    [Arguments("/idp/resources/%2e%2e/admin/master/console/")]
+    public async Task El_resto_de_keycloak_da_404_sin_tocar_ningun_backend(string path)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var idp = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend, idp.Address);
+
+        var response = await factory.CreateClient().GetAsync(path);
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(idp.Count).IsEqualTo(0);
+        await Assert.That(backend.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Los_recursos_de_keycloak_no_admiten_envios()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var idp = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend, idp.Address);
+
+        var response = await factory.CreateClient().PostAsync("/idp/resources/abc/x", null);
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.MethodNotAllowed);
+        await Assert.That(idp.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Sin_keycloak_configurado_el_gateway_arranca_e_idp_da_503_sin_ir_a_la_api()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = new GatewayFactory(backend);
+        var http = factory.CreateClient();
+
+        var response = await http.GetAsync("/idp/realms/cotorra/.well-known/openid-configuration");
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(backend.Count).IsEqualTo(0);
+        await Assert.That((await http.GetAsync("/api/x")).StatusCode).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task Con_keycloak_caido_idp_da_502_y_la_api_sigue_respondiendo()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend, $"http://127.0.0.1:{Ports.Free()}/");
+        var http = factory.CreateClient();
+
+        var response = await http.GetAsync("/idp/realms/cotorra/x");
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadGateway);
+        await Assert.That((await http.GetAsync("/api/x")).StatusCode).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    [Arguments("ftp://keycloak:8080/")]
+    [Arguments("keycloak")]
+    public async Task Un_destino_de_keycloak_no_valido_impide_arrancar(string destination)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend, destination);
+
+        var error = await Assert.That(() => factory.CreateClient()).Throws<Exception>();
+
+        await Assert.That(error!.ToString()).Contains(IdpDestinationOptions.AddressKey);
+    }
 }

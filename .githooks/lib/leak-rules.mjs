@@ -63,6 +63,15 @@ const PLACEHOLDERS = [
 
 const isPlaceholder = (value) => PLACEHOLDERS.some((pattern) => pattern.test(value));
 
+// Excepción única: en el realm de Keycloak, «credentials» es la opción de la condición de flujo que enumera TIPOS de
+// factor separados por "##". Solo en ese archivo, con esa clave exacta y con valores de esta lista cerrada.
+const REALM_FILE = "infra/keycloak/realm-cotorra.json";
+const FACTOR = "(?:otp|webauthn|webauthn-passwordless|recovery-authn-codes|password|kerberos|cert|none)";
+const FACTOR_LIST = new RegExp(`^credentials"\\s*:\\s*"${FACTOR}(?:##${FACTOR})+"$`);
+
+const isFactorTypeList = (match, path) =>
+  path === REALM_FILE && match.input[match.index - 1] === '"' && FACTOR_LIST.test(match[0]);
+
 // --- Datos personales ---
 
 const digitsOf = (text) => text.replace(/\D/g, "");
@@ -139,7 +148,7 @@ export function scanLine(line, path = "") {
     const patterns = CONFIG_FILE.test(path) ? [...ASSIGNMENTS, CONFIG_ASSIGNMENT] : ASSIGNMENTS;
     for (const pattern of patterns) {
       for (const match of line.matchAll(pattern)) {
-        if (!isPlaceholder(match.groups.value)) found.add("credencial escrita en el código");
+        if (!isPlaceholder(match.groups.value) && !isFactorTypeList(match, path)) found.add("credencial escrita en el código");
       }
     }
     for (const [name, pattern, isValid] of PII) {

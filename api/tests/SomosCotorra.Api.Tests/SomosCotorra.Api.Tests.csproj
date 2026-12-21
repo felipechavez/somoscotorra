@@ -21,4 +21,11 @@
     <ProjectReference Include="..\..\src\SomosCotorra.Api\SomosCotorra.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Tabla de vectores de la política de contraseñas, compartida con la web. -->
+    <None Include="..\..\..\web\src\components\passwordPolicy.vectors.json" Link="passwordPolicy.vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Realm de Cotorra, base del realm de prueba de KeycloakRealTests (con la contraseña directa habilitada solo allí). -->
+    <None Include="..\..\..\infra\keycloak\realm-cotorra.json" Link="realm-cotorra.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

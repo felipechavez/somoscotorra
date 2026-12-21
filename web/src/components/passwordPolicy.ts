@@ -15,7 +15,11 @@ export const PASSWORD_POLICY_ERROR =
 
 export const PASSWORD_MISMATCH_ERROR = "Las contraseñas no coinciden.";
 
-export const meetsPasswordPolicy = (value: string) => PASSWORD_RULES.every((rule) => rule.test(value));
+/** El máximo que admiten la API y el realm. No sale en la lista de requisitos. */
+const PASSWORD_MAX_LENGTH = 128;
+
+export const meetsPasswordPolicy = (value: string) =>
+  value.length <= PASSWORD_MAX_LENGTH && PASSWORD_RULES.every((rule) => rule.test(value));
 
 const STRENGTH_LABELS = ["", "Débil", "Media", "Buena", "Fuerte"] as const;
 

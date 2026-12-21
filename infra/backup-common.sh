@@ -74,7 +74,18 @@ load_config() {
   local f
   IFS=: read -r -a _files <<< "$COMPOSE_FILES"
   for f in "${_files[@]}"; do COMPOSE+=(-f "$f"); done
+  # Keycloak vive en el perfil "idp" del compose: se incluye siempre para poder direccionar sus servicios (restore.sh lo para
+  # durante el intercambio). Esto NO lo activa: solo `up` con el perfil activo (COMPOSE_PROFILES=idp) lo crea.
+  COMPOSE+=(--profile idp)
   if [[ -n "${COTORRA_PROJECT:-}" ]]; then COMPOSE+=(-p "$COTORRA_PROJECT"); fi
+}
+
+# 0 si existe la base keycloak en PostgreSQL (el perfil "idp" se activó alguna vez). Requiere postgres en marcha.
+keycloak_db_exists() {
+  local dbs
+  dbs="$("${COMPOSE[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -Atc "SELECT datname FROM pg_database"')" \
+    || die "no se pudo consultar la lista de bases de PostgreSQL."
+  grep -qx keycloak <<< "$dbs"
 }
 
 # Prepara el cliente de MinIO: red del contenedor de MinIO y credenciales. Las credenciales se leen del propio

@@ -2,11 +2,15 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import { loadEnv } from "vite";
-import { RUN_FILE, secretoAleatorio } from "./support";
+import { entrarConKeycloak, registrarConKeycloak, type CuentaConFactores } from "./keycloak";
+import { RUN_FILE, secretoAleatorio, tokenDeSesion } from "./support";
 
 // Mismo origen de API que usa vite.config.ts (variables de entorno, .env y .env.local).
 const API = (loadEnv("development", process.cwd(), "VITE_").VITE_API_TARGET || "http://localhost:8080").replace(/\/$/, "");
+// Mismo origen web que playwright.config.ts (E2E_PORT cambia el puerto de Vite).
+const BASE_URL = `http://localhost:${process.env.E2E_PORT ?? "5173"}`;
 const BASE_FILE = join(dirname(fileURLToPath(import.meta.url)), ".auth", "base.json");
 const AYUDA = "Levanta la API: docker compose -f infra/docker-compose.yml up -d --build";
 const AYUDA_LIMITE =
@@ -15,9 +19,15 @@ const AYUDA_LIMITE =
   "(docker compose -f infra/docker-compose.yml up -d --build api). Nunca lo desactives en producción. " +
   "Si solo fue una ráfaga, espera un minuto y repite.";
 
-interface Base {
-  email: string;
-  password: string;
+type Base = Pick<CuentaConFactores, "email" | "password" | "totpSecreto" | "totpUsados">;
+
+type Modo = "local" | "dual" | "oidc";
+
+async function modoDeLaApi(): Promise<Modo> {
+  const respuesta = await fetch(`${API}/api/auth/options`);
+  if (!respuesta.ok) throw new Error(`GET /api/auth/options respondió HTTP ${respuesta.status}.`);
+  const { mode } = await json<{ mode: Modo }>(respuesta);
+  return mode;
 }
 
 async function json<T>(respuesta: Response): Promise<T> {
@@ -88,6 +98,67 @@ async function iniciarSesionBase(): Promise<string> {
   return (await json<{ accessToken: string }>(login)).accessToken;
 }
 
+const AYUDA_OIDC =
+  "En modo oidc el usuario base se registra por Keycloak y solo es posible con la base de datos vacía (el primer usuario no necesita " +
+  "invitación). Reinicia la base local (docker compose -f infra/docker-compose.yml down -v) o define E2E_BASE_EMAIL, E2E_BASE_PASSWORD " +
+  "y E2E_BASE_TOTP_SECRET con un usuario existente.";
+
+/** Keycloak tarda en arrancar tras la API: se espera a que el realm publique su configuración antes de registrar al usuario base. */
+async function esperarKeycloak(): Promise<void> {
+  const url = `${API}/idp/realms/cotorra/.well-known/openid-configuration`;
+  const limite = Date.now() + 120_000;
+  for (;;) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      // Todavía no responde.
+    }
+    if (Date.now() > limite) throw new Error(`Keycloak no responde en ${url} tras 2 minutos. Revisa el compose (docker compose -f infra/docker-compose.yml ps).`);
+    await new Promise((resolver) => setTimeout(resolver, 2000));
+  }
+}
+
+/** Usuario base en modo `oidc`: entra por el tema de Keycloak (o lo registra si es el primero) y devuelve su access token. */
+async function iniciarSesionBaseOidc(): Promise<string> {
+  await esperarKeycloak();
+  const email = process.env.E2E_BASE_EMAIL;
+  const password = process.env.E2E_BASE_PASSWORD;
+  const secreto = process.env.E2E_BASE_TOTP_SECRET;
+  const manual = Boolean(email && password && secreto);
+  const guardado = existsSync(BASE_FILE) ? (JSON.parse(readFileSync(BASE_FILE, "utf8")) as Base) : null;
+  const existente: Base | null = manual ? { email: email!, password: password!, totpSecreto: secreto! } : guardado?.totpSecreto ? guardado : null;
+
+  const navegador = await chromium.launch();
+  try {
+    const context = await navegador.newContext({ baseURL: BASE_URL });
+    const page = await context.newPage();
+    if (existente) {
+      const cuenta: CuentaConFactores = { ...existente, displayName: "E2E base" };
+      try {
+        await entrarConKeycloak(page, cuenta);
+        // Keycloak rechaza un código TOTP repetido: los pasos gastados se recuerdan entre ejecuciones seguidas.
+        if (!manual) writeFileSync(BASE_FILE, JSON.stringify({ email: cuenta.email, password: cuenta.password, totpSecreto: cuenta.totpSecreto, totpUsados: cuenta.totpUsados }));
+        return (await tokenDeSesion(page)).accessToken;
+      } catch (e) {
+        if (manual) throw new Error(`E2E_BASE_EMAIL / E2E_BASE_PASSWORD / E2E_BASE_TOTP_SECRET no valen para esta API: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+        console.log(`[e2e] No se pudo entrar con el usuario base guardado: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+        // base.json quedó obsoleto (p. ej. la base se reinició): se intenta registrar otro usuario base.
+      }
+    }
+    const nueva: CuentaConFactores = { email: `e2e-base-${randomBytes(4).toString("hex")}@example.com`, displayName: "E2E base", password: secretoAleatorio() };
+    try {
+      await registrarConKeycloak(page, nueva);
+    } catch (e) {
+      throw new Error(`No se pudo registrar el usuario base de las E2E por Keycloak. ${AYUDA_OIDC} (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`, { cause: e });
+    }
+    mkdirSync(dirname(BASE_FILE), { recursive: true });
+    writeFileSync(BASE_FILE, JSON.stringify({ email: nueva.email, password: nueva.password, totpSecreto: nueva.totpSecreto, totpUsados: nueva.totpUsados }));
+    return (await tokenDeSesion(page)).accessToken;
+  } finally {
+    await navegador.close();
+  }
+}
+
 export default async function globalSetup(): Promise<void> {
   try {
     const salud = await fetch(`${API}/health`);
@@ -96,8 +167,9 @@ export default async function globalSetup(): Promise<void> {
     throw new Error(`La API no responde en ${API}/health (${e instanceof Error ? e.message : String(e)}). ${AYUDA}`, { cause: e });
   }
 
+  const mode = await modoDeLaApi();
   // Un único login por ejecución: el resto de pruebas crean sus propios usuarios y servidores.
-  const accessToken = await iniciarSesionBase();
+  const accessToken = mode === "oidc" ? await iniciarSesionBaseOidc() : await iniciarSesionBase();
   const cabecera = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
 
   const lista = await json<{ id: string }[]>(await fetch(`${API}/api/servers`, { headers: cabecera }));
@@ -119,5 +191,5 @@ export default async function globalSetup(): Promise<void> {
   const { code } = await json<{ code: string }>(invitacion);
 
   mkdirSync(dirname(RUN_FILE), { recursive: true });
-  writeFileSync(RUN_FILE, JSON.stringify({ serverId, inviteCode: code }));
+  writeFileSync(RUN_FILE, JSON.stringify({ serverId, inviteCode: code, mode }));
 }

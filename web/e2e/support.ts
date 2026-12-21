@@ -2,9 +2,15 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test as base, type APIRequestContext, type APIResponse, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { registrarConKeycloak, type CuentaConFactores } from "./keycloak";
 
 export { expect } from "@playwright/test";
+export {
+  altaDeTotp, añadirAutenticadorVirtual, codigoTotp, decodificarBase32, dejarPasarUnSegundo, entrarConCodigoDeRecuperacion, entrarConKeycloak, escribirCredenciales, escribirTotp,
+  enviarRegistroDeLaApp, entrarConPasskey, esperarApp, esperarKeycloak, guardarCodigosDeRecuperacion, primeraEntradaEnKeycloak,
+  reautenticarConKeycloak, registrarConKeycloak, siguienteCodigoTotp, usarCodigoDeRecuperacion, usarPasskey,
+} from "./keycloak";
 
 const aquí = dirname(fileURLToPath(import.meta.url));
 export const RUN_FILE = join(aquí, ".auth", "run.json");
@@ -14,13 +20,12 @@ export const CAPTURAS_DIR = join(aquí, "..", "e2e-capturas");
 interface Run {
   serverId: string;
   inviteCode: string;
+  /** Modo de autenticación de la API (`GET /api/auth/options`). */
+  mode: "local" | "dual" | "oidc";
 }
 
-export interface Cuenta {
-  email: string;
-  displayName: string;
-  password: string;
-}
+/** En modo `oidc` la cuenta lleva además el secreto TOTP y los códigos de recuperación que entregó Keycloak al registrarla. */
+export type Cuenta = CuentaConFactores;
 
 /** Usuario ya registrado por la API, con su access token (solo para preparar escenarios). */
 export interface Usuario {
@@ -66,6 +71,11 @@ function ejecucion(): Run {
   return JSON.parse(readFileSync(RUN_FILE, "utf8")) as Run;
 }
 
+/** ¿La API de esta ejecución usa Keycloak (`AUTH_MODE=oidc`)? Cambia cómo se crean los usuarios y qué pantallas de acceso hay. */
+export function esOidc(): boolean {
+  return ejecucion().mode === "oidc";
+}
+
 /** Código de la invitación multiuso de la ejecución (registra propietarios; el registro está cerrado sin código). */
 export function codigoBase(): string {
   return ejecucion().inviteCode;
@@ -90,6 +100,15 @@ function autorizacion(token: string): { Authorization: string } {
  * la cookie de refresh queda en ese contexto.
  */
 export async function crearUsuario(request: APIRequestContext, inviteCode?: string, prefijo = "e2e"): Promise<Usuario> {
+  if (esOidc()) {
+    // Sin registro por contraseña: se crea por el tema de Keycloak, en un contexto de navegador propio y desechable.
+    const context = await navegadorDelWorker().newContext();
+    try {
+      return (await crearUsuarioEnContexto(context, inviteCode, prefijo)).usuario;
+    } finally {
+      await context.close();
+    }
+  }
   const cuenta = nuevaCuenta(prefijo);
   const respuesta = await request.post("/api/auth/register", {
     data: { email: cuenta.email, displayName: cuenta.displayName, password: cuenta.password, inviteCode: inviteCode ?? codigoBase() },
@@ -104,6 +123,41 @@ export async function crearUsuario(request: APIRequestContext, inviteCode?: stri
     );
   }
   return usuario;
+}
+
+/** Access token de la sesión del navegador, con el mismo lock que usa la app para que no choque con su refresh. */
+export async function tokenDeSesion(page: Page): Promise<{ accessToken: string; user: { id: string } }> {
+  return page.evaluate(async () => {
+    const refrescar = async () => {
+      const respuesta = await fetch("/api/auth/refresh", { method: "POST", credentials: "include" });
+      if (!respuesta.ok) throw new Error(`refresh: HTTP ${respuesta.status}`);
+      return (await respuesta.json()) as { accessToken: string; user: { id: string } };
+    };
+    return navigator.locks ? navigator.locks.request("somoscotorra-refresh", refrescar) : refrescar();
+  });
+}
+
+/**
+ * Crea un usuario por el tema de Keycloak en el contexto dado (la sesión queda abierta en la página devuelta, que ya tiene
+ * la app cargada). Con `inviteCode` se une al servidor de esa invitación; sin él usa la invitación base y abandona el servidor base.
+ */
+export async function crearUsuarioEnContexto(
+  context: BrowserContext,
+  inviteCode?: string,
+  prefijo = "e2e",
+): Promise<{ usuario: Usuario; page: Page }> {
+  const cuenta = nuevaCuenta(prefijo);
+  const page = await context.newPage();
+  await registrarConKeycloak(page, cuenta, inviteCode ?? codigoBase());
+  const auth = await tokenDeSesion(page);
+  const usuario: Usuario = { cuenta, id: auth.user.id, token: auth.accessToken };
+  if (!inviteCode) {
+    await comprobar(
+      await context.request.delete(`/api/servers/${ejecucion().serverId}/members/me`, { headers: autorizacion(usuario.token) }),
+      "No se pudo salir del servidor base",
+    );
+  }
+  return { usuario, page };
 }
 
 export async function crearServidor(request: APIRequestContext, usuario: Usuario, nombre: string): Promise<ServidorCreado> {
@@ -194,6 +248,10 @@ export async function servidoresDe(request: APIRequestContext, usuario: Usuario)
 
 /** Registro por la interfaz. Con `inviteCode` vacío y sesión anónima, el servidor lo rechazará. */
 export async function registrarPorUi(page: Page, cuenta: Cuenta, inviteCode: string): Promise<void> {
+  if (esOidc()) {
+    await registrarConKeycloak(page, cuenta, inviteCode);
+    return;
+  }
   await page.goto("/register");
   await page.getByLabel("Correo electrónico").fill(cuenta.email);
   await page.getByLabel("Nombre visible").fill(cuenta.displayName);
@@ -217,17 +275,49 @@ export async function abrirMiembros(page: Page): Promise<void> {
   await page.getByRole("complementary", { name: "Miembros" }).waitFor();
 }
 
+let navegador: Browser | null = null;
+
+function navegadorDelWorker(): Browser {
+  if (!navegador) throw new Error("No hay navegador del worker: importa `test` de support.ts.");
+  return navegador;
+}
+
 /**
- * Fixtures: `nuevaSesion()` crea un usuario por la API en un contexto de navegador propio (la cookie de refresh queda en
- * ese contexto) y abre la aplicación con la sesión restaurada. Así cada prueba hace un registro y ningún login.
- * Los contextos se cierran solos al terminar la prueba.
+ * Fixtures: `nuevaSesion()` crea un usuario en un contexto de navegador propio (la cookie de refresh queda en ese contexto)
+ * y abre la aplicación con la sesión restaurada. En `local` se registra por la API; en `oidc`, por el tema de Keycloak.
+ * Así cada prueba hace un registro y ningún login. Los contextos se cierran solos al terminar la prueba.
  */
-export const test = base.extend<{ nuevaSesion: (opciones?: { inviteCode?: string; prefijo?: string }) => Promise<Sesion> }>({
+export const test = base.extend<
+  { nuevaSesion: (opciones?: { inviteCode?: string; prefijo?: string }) => Promise<Sesion>; _tiempoOidc: void },
+  { _navegadorDelWorker: void }
+>({
+  _navegadorDelWorker: [
+    async ({ browser }, entregar) => {
+      navegador = browser;
+      await entregar();
+      navegador = null;
+    },
+    { scope: "worker", auto: true },
+  ],
+  // Registrarse por Keycloak (registro, alta de TOTP y códigos) tarda segundos: el tope de cada prueba se triplica en `oidc`.
+  _tiempoOidc: [
+    // Playwright exige desestructurar el primer argumento aunque no use ninguna fixture.
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, entregar, testInfo) => {
+      if (esOidc()) testInfo.setTimeout(testInfo.timeout * 3);
+      await entregar();
+    },
+    { auto: true },
+  ],
   nuevaSesion: async ({ browser }, entregar) => {
     const contextos: BrowserContext[] = [];
     await entregar(async ({ inviteCode, prefijo } = {}) => {
       const context = await browser.newContext();
       contextos.push(context);
+      if (esOidc()) {
+        const { usuario, page } = await crearUsuarioEnContexto(context, inviteCode, prefijo);
+        return { ...usuario, context, page };
+      }
       const usuario = await crearUsuario(context.request, inviteCode, prefijo);
       const page = await context.newPage();
       await page.goto("/");

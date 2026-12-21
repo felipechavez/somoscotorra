@@ -51,6 +51,29 @@ public class PasswordPolicyTests(ApiFactory factory)
         return email;
     }
 
+    public sealed record Vector(string Case, string Value, bool Valid);
+
+    /// <summary>Tabla compartida con la web y con el realm de Keycloak (`passwordPolicy.vectors.json`).</summary>
+    public static IEnumerable<Func<Vector>> Vectors() =>
+        JsonSerializer.Deserialize<Vector[]>(
+                File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "passwordPolicy.vectors.json")),
+                JsonSerializerOptions.Web)!
+            .Select(vector => (Func<Vector>)(() => vector));
+
+    [Test]
+    [MethodDataSource(nameof(Vectors))]
+    public async Task La_tabla_compartida_con_la_web_da_el_mismo_resultado_al_registrarse(Vector vector)
+    {
+        var w = await World.CreateAsync(factory);
+        var invite = await w.CreateInviteAsync();
+
+        var response = await RegisterAsync(NewEmail(), vector.Value, invite.Code);
+
+        await Assert.That(response.StatusCode)
+            .IsEqualTo(vector.Valid ? HttpStatusCode.Created : HttpStatusCode.BadRequest)
+            .Because(vector.Case);
+    }
+
     [Test]
     [Arguments("Abcdef-1x")] // 9 caracteres
     [Arguments("abcdefg-1x")] // sin mayúscula

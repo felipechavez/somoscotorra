@@ -25,8 +25,9 @@ public static class SessionValidator
 
         var db = context.HttpContext.RequestServices.GetRequiredService<SomosCotorraDbContext>();
         var current = await db.Users.AsNoTracking().Where(u => u.Id == userId)
-            .Select(u => new { u.SecurityStamp, u.DeletedAt }).FirstOrDefaultAsync(context.HttpContext.RequestAborted);
-        if (current is null || current.DeletedAt is not null || !StampMatches(current.SecurityStamp, presented))
+            .Select(u => new { u.SecurityStamp, u.DeletedAt, u.IdpDisabledAt }).FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+        // Una cuenta deshabilitada o borrada en Keycloak (RF-15) pierde el acceso en el acto, también en el hub.
+        if (current is null || current.DeletedAt is not null || current.IdpDisabledAt is not null || !StampMatches(current.SecurityStamp, presented))
             context.Fail("Sesión no válida.");
     }
 
