@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0](https://github.com/felipechavez/somoscotorra/compare/0.5.0...0.6.0) (2026-12-21)
+
+
+### Funcionalidades
+
+* **web:** supresión de ruido y mejoras de la interfaz de voz ([640c614](https://github.com/felipechavez/somoscotorra/commit/640c614f1a3111c01ada738cd79afa4c45154b42))
+* **web:** supresión de ruido y panel de voz compacto ([ae737da](https://github.com/felipechavez/somoscotorra/commit/ae737da25c11ab72bb6d1eff77dcdf167c097cf3))
+
+
+### Correcciones
+
+* **web:** ajustar radios del tema de Keycloak y nivel de la barra de contraseña ([d21a0dc](https://github.com/felipechavez/somoscotorra/commit/d21a0dce33ae58ee6fd8e49cf828183c09dd78ff))
+* **web:** dejar solo Copiar en los códigos de recuperación y aclarar el código de invitación ([e1a785c](https://github.com/felipechavez/somoscotorra/commit/e1a785c9c426419804398fcc6cc4c7dc01c16d0f))
+
 ## [0.5.0](https://github.com/felipechavez/somoscotorra/compare/0.4.0...0.5.0) (2026-12-21)
 
 
