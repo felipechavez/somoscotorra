@@ -7,8 +7,8 @@ Estado: los incrementos R, 0, 1, 2, 3, 4, 5, 5B y 6 están hechos y revisados (T
 **Pendiente del usuario antes del corte:**
 - T-11: que la CI se ejecute en GitHub y salga en verde.
 - ~~T-55~~ hecha el 21-12-2026: **pasa** (las passkeys en el escritorio quedan sin probar, lo que no bloquea el corte). Detalle en T-55.
-- Comprobaciones en el VPS que no se pueden reproducir en local: NTP, el túnel SSH a la consola, la construcción en frío de la imagen de Keycloak (tiempo y memoria) y el TLS real con el dominio de producción.
-- **Decisión abierta:** qué hacer en una reversión con las cuentas creadas o con la contraseña cambiada en Keycloak después del corte. En el ensayo (T-43, paso 11), una cuenta creada tras el corte no puede entrar en `local` y no hay herramienta de restablecimiento local; `idp-migrate --report-local-gaps --since <hora tras --sync>` las lista.
+- Comprobaciones en el VPS, hechas el 21-12-2026 al activar el perfil `idp` (paso 2 de la transición, todavía en `local`): NTP sincronizado (`timedatectl`); construcción de la imagen de Keycloak en el VPS y `keycloak` sano; TLS real con el dominio de producción (el `issuer` del realm responde por HTTPS con el dominio público); `/idp/admin/` y `/idp/realms/master` dan 404 desde fuera y Keycloak solo escucha en `127.0.0.1:8090`; túnel SSH y consola funcionando, con el ajuste del realm `master`, un administrador propio con MFA y el administrador temporal borrado. Sin anotar: el tiempo y la memoria de la construcción en frío.
+- ~~Decisión abierta~~ resuelta por la **decisión 21** (no volver atrás y añadir una herramienta): en una reversión, las cuentas creadas o con la contraseña cambiada en Keycloak después del corte (que lista `idp-migrate --report-local-gaps --since <hora tras --sync>`) recuperan el acceso en `local` con `idp-admin local-password-reset <id>` (T-72, hecha).
 
 **Prueba de concepto:** `poc.md` está escrito y lo ha revisado el `supervisor`. Sus hallazgos ya están en el plan (RF-03, RF-04, RF-05, RF-07, RF-16, RNF-03, T-05, T-06, T-09, T-16, T-39 y las decisiones abiertas A-01 a A-07 de [intent.md](intent.md)).
 - Verificado: P4, la importación de los hashes de Identity v3.
