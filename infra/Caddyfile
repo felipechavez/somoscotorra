@@ -76,9 +76,36 @@ http:// {
 	# - worker-src 'self': el worker del cifrado E2E de LiveKit es un archivo del build (/assets/...), del mismo origen; no
 	#   usa wasm ni eval. blob: se conserva por si livekit-client crea otros workers desde blob:.
 	# Todo en una sola línea: un salto de línea dentro del valor rompería la cabecera.
-	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' wss://{$APP_DOMAIN} wss://{$LIVEKIT_DOMAIN} https://{$LIVEKIT_DOMAIN} https://{$S3_DOMAIN}; img-src 'self' https://{$S3_DOMAIN}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+	# Solo fuera de /idp: las páginas de Keycloak llevan su propia CSP (más abajo) y nunca las dos a la vez, porque el navegador
+	# aplicaría la intersección de ambas.
+	@app not path /idp /idp/*
+	header @app Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' wss://{$APP_DOMAIN} wss://{$LIVEKIT_DOMAIN} https://{$LIVEKIT_DOMAIN} https://{$S3_DOMAIN}; img-src 'self' https://{$S3_DOMAIN}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 	# Solo micrófono, pantalla compartida y cámara para el propio origen; el resto de funciones sensibles, desactivadas.
 	header Permissions-Policy "microphone=(self), display-capture=(self), camera=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), accelerometer=(), gyroscope=(), magnetometer=(), clipboard-read=()"
+
+	# Keycloak (plan 008, solo con el perfil "idp" del compose; sin él, /idp da 502). Mismo origen que la app (decisión D-01), así que
+	# va ANTES de la alternativa SPA y con una CSP propia, la mínima que necesitan las páginas del tema (RNF-02):
+	# - script-src y style-src con 'unsafe-inline': Keycloak incrusta el kcContext en un <script> en línea que cambia en cada
+	#   petición y el tema usa un <style> fijo. Solo se permite aquí: la CSP de la app (más arriba) no cambia.
+	# - img-src data:: el código QR del alta de TOTP es una imagen data:. Solo aquí.
+	# - Sin recursos externos, sin 'unsafe-eval' y sin frames (frame-ancestors 'none').
+	# Keycloak envía además su propia CSP (frame-src/frame-ancestors/object-src): header_down la quita para que haya una sola.
+	# Bloqueos (404): la consola de administración (/idp/admin), el realm master, la consola de cuenta y el registro de clientes. El
+	# gateway ya solo reenvía /idp/realms/cotorra y /idp/resources (defensa en profundidad); la administración se hace por túnel
+	# SSH al puerto 127.0.0.1:8090 del VPS (infra/PRODUCCION.md). Caddy compara las rutas sin distinguir mayúsculas.
+	@idp path /idp /idp/*
+	handle @idp {
+		@idpblocked path /idp/admin /idp/admin/* /idp/realms/master /idp/realms/master/* /idp/realms/cotorra/account /idp/realms/cotorra/account/* /idp/realms/cotorra/clients-registrations /idp/realms/cotorra/clients-registrations/*
+		handle @idpblocked {
+			respond 404
+		}
+		handle {
+			header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+			reverse_proxy gateway:8080 {
+				header_down -Content-Security-Policy
+			}
+		}
+	}
 
 	# El webhook de LiveKit solo lo llama LiveKit por la red interna de Docker (directo a http://api:8080, sin pasar por el gateway).
 	@webhook path /api/livekit/webhook /api/livekit/webhook/*

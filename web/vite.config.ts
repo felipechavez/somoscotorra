@@ -13,13 +13,15 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/api": { target },
         "/health": { target },
+        // Keycloak: en el mismo origen, a través del gateway (con VITE_API_TARGET apuntando a la API directa no hay /idp).
+        "/idp": { target },
         // SignalR: negociación por HTTP y después WebSocket.
         "/hubs": { target, ws: true },
       },
     },
     test: {
       environment: "jsdom",
-      include: ["src/**/*.test.{ts,tsx}"],
+      include: ["src/**/*.test.{ts,tsx}", "idp-theme/src/**/*.test.{ts,tsx}"],
       restoreMocks: true,
     },
   };

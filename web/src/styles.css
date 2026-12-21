@@ -135,9 +135,10 @@ button, select, input {
 }
 input[readonly] { background: var(--bg-rail); }
 /* El `input` global es un campo de texto: sin este reinicio las casillas miden 2,5rem de alto y se descuadran de su etiqueta,
-   y la pista del deslizador queda metida hacia dentro respecto a los campos. */
-input[type="checkbox"], input[type="radio"] { flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
-input[type="range"] { padding: 0; margin: 0; border: 0; background: transparent; }
+   y la pista del deslizador queda metida hacia dentro respecto a los campos. Con `:where`, pesa lo mismo que `input`: cualquier
+   regla con clase (también las del tema de Keycloak, que carga esta hoja después de la suya) la ajusta sin más. */
+input:where([type="checkbox"], [type="radio"]) { flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
+input:where([type="range"]) { padding: 0; margin: 0; border: 0; background: transparent; }
 button {
   cursor: pointer; background: var(--accent); color: var(--accent-contrast);
   border-color: transparent; font-weight: 600;
@@ -500,6 +501,14 @@ button.select-trigger svg { flex: none; color: var(--muted); }
 .settings.user-settings > header { padding-inline-start: 0.75rem; }
 .settings section { background: var(--bg-sidebar); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 1rem 1.25rem; margin-top: 1rem; }
 .danger-zone { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+/* Seguridad: métodos de verificación en dos pasos y aviso de reautenticación (modo oidc). */
+.mfa-methods { list-style: none; margin: 1rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.mfa-methods li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 0.75rem; background: var(--surface-3); border-radius: var(--r-md); }
+.mfa-methods li { flex-wrap: wrap; }
+.mfa-methods .hint { margin: 0.15rem 0 0; }
+.mfa-actions { flex-wrap: wrap; }
+.reauth-gate { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0.75rem 0; }
+.reauth-gate .hint { margin: 0; }
 /* Configuración de usuario: menú lateral de secciones y avatar editable. */
 .settings.user-settings { max-width: 60rem; }
 .user-settings-body { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 1.5rem; align-items: start; margin-top: 1rem; }
@@ -519,7 +528,7 @@ button.select-trigger svg { flex: none; color: var(--muted); }
 .rail-profile { display: grid; place-items: center; border-radius: 50%; text-decoration: none; }
 .rail-profile[aria-current="page"] .avatar { box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 4px var(--accent); }
 @media (max-width: 40rem) {
-  .user-settings-body { grid-template-columns: 1fr; }
+  .user-settings-body { grid-template-columns: minmax(0, 1fr); }
   .user-settings-nav ul { flex-direction: row; flex-wrap: wrap; }
 }
 .invites li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }

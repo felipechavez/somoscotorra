@@ -46,6 +46,12 @@ public static class InviteEndpoints
         return rows == 1 ? invite.ServerId : null;
     }
 
+    /// <summary>Comprueba sin consumir si la invitación existe, no ha caducado y le quedan usos.</summary>
+    internal static Task<bool> PeekAsync(SomosCotorraDbContext db, string code, DateTimeOffset now, CancellationToken ct) =>
+        db.Invites.AsNoTracking().AnyAsync(i => i.Code == code
+            && (i.ExpiresAt == null || i.ExpiresAt > now)
+            && (i.MaxUses == null || i.Uses < i.MaxUses), ct);
+
     private static async Task<IResult> Create(
         Guid serverId, CreateInviteRequest request, SomosCotorraDbContext db,
         System.Security.Claims.ClaimsPrincipal principal, TimeProvider time, CancellationToken ct)

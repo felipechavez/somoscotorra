@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { SendIcon, SpeakerIcon } from "./icons";
 
 interface AuthLayoutProps {
-  title: string;
-  subtitle: string;
+  /** El tema de Keycloak pasa aquí los encabezados de sus páginas por defecto, que son nodos. */
+  title: ReactNode;
+  subtitle?: string;
   children: ReactNode;
   /** Enlaces bajo el formulario (p. ej. «¿No tienes cuenta?»). */
   footer?: ReactNode;
@@ -23,7 +24,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
         <div className="auth-form">
           <header>
             <h1 className="auth-title">{title}</h1>
-            <p className="auth-subtitle">{subtitle}</p>
+            {subtitle && <p className="auth-subtitle">{subtitle}</p>}
           </header>
           {children}
           {footer}

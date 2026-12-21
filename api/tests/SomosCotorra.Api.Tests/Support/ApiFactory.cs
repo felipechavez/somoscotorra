@@ -34,6 +34,7 @@ public static class Json
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncInitializer
 {
     public const string TestPass = "Correct-Horse-Battery-7";
+    public const string OtherPass = "Correct-Horse-Battery-8";
 
     /// <summary>Configuración aplicada al arrancar. Se puede modificar antes de la primera petición.</summary>
     public Dictionary<string, string?> Settings { get; } = new()
@@ -49,6 +50,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncInitializ
 
     /// <summary>Doble de RoomService. Si es null, la API habla con el LiveKit de Settings (prueba con LiveKit real).</summary>
     public FakeLiveKitRooms? FakeRooms { get; set; } = new();
+
+    /// <summary>Doble de la Admin API de Keycloak (registra las llamadas; puede fallar a demanda).</summary>
+    public FakeIdpAdmin IdpAdmin { get; } = new();
 
     /// <summary>Todo lo que la API ha registrado (mensaje formateado y excepción), para comprobar que no filtra datos.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<string> Logs { get; } = new();
@@ -88,6 +92,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncInitializ
                 services.RemoveAll<ILiveKitRooms>();
                 services.AddSingleton<ILiveKitRooms>(FakeRooms);
             }
+            services.RemoveAll<SomosCotorra.Api.Auth.Idp.IIdpAdminClient>();
+            services.AddSingleton<SomosCotorra.Api.Auth.Idp.IIdpAdminClient>(IdpAdmin);
             ConfigureTestServices?.Invoke(services);
         });
         builder.ConfigureLogging(logging => logging.AddProvider(new CaptureLoggerProvider(Logs)));
@@ -105,14 +111,18 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncInitializ
     public Task WithDbAsync(Func<SomosCotorraDbContext, Task> action) =>
         WithDbAsync<int>(async db => { await action(db); return 0; });
 
-    /// <summary>Crea un usuario directamente en la base de datos e inicia sesión por la API.</summary>
+    /// <summary>
+    /// Crea un usuario con contraseña directamente en la base de datos y abre su sesión sin pasar por <c>/api/auth/login</c>
+    /// (que no existe en modo <c>oidc</c>).
+    /// </summary>
     public async Task<Session> CreateUserAsync(string displayName = "Usuario")
     {
         var email = $"{Guid.NewGuid():N}@example.com";
+        User user;
         using (var scope = Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
-            var user = new User
+            user = new User
             {
                 Id = Guid.NewGuid(), UserName = email, Email = email,
                 DisplayName = displayName, CreatedAt = DateTimeOffset.UtcNow,
@@ -120,7 +130,26 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncInitializ
             var result = await users.CreateAsync(user, TestPass);
             await Assert.That(result.Succeeded).IsTrue();
         }
-        return await LoginAsync(email, TestPass);
+        return await SignInAsync(user);
+    }
+
+    /// <summary>
+    /// Abre una sesión (familia de refresh y access token) con <see cref="TokenService"/>, sin pasar por ningún login. Con
+    /// <paramref name="reauthenticated"/> la familia y el token llevan una reautenticación reciente (claim <c>rat</c>, RF-12).
+    /// </summary>
+    public async Task<Session> SignInAsync(User user, bool reauthenticated = false, string? idpSessionId = null)
+    {
+        using var scope = Services.CreateScope();
+        var tokens = scope.ServiceProvider.GetRequiredService<TokenService>();
+        DateTimeOffset? reauthAt = reauthenticated ? DateTimeOffset.UtcNow : null;
+        var refresh = await tokens.IssueRefreshTokenAsync(user.Id, Guid.NewGuid(), CancellationToken.None, idpSessionId, reauthAt);
+        var (token, _) = tokens.CreateAccessToken(user, reauthAt);
+        var http = CreateAnonymous();
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return new Session
+        {
+            Http = http, UserId = user.Id, Email = user.Email!, AccessToken = token, RefreshCookie = refresh.Value,
+        };
     }
 
     public async Task<Session> LoginAsync(string email, string pass)

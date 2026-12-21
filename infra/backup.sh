@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Copia de seguridad de producción: PostgreSQL (pg_dump, formato custom) y los buckets de MinIO (mc mirror).
+# Copia de seguridad de producción: PostgreSQL (pg_dump, formato custom; la base de la aplicación y, si existe, la de Keycloak)
+# y los buckets de MinIO (mc mirror).
 # Redis y LiveKit no se respaldan: su estado es efímero (presencia, conexiones, salas activas).
 # Uso: infra/backup.sh   (ver variables en infra/backup-common.sh y la guía en infra/PRODUCCION.md)
 # Sale con código distinto de 0 si algo falla, para que cron lo detecte.
@@ -42,6 +43,18 @@ log "PostgreSQL: pg_dump..."
 # Comprueba que el volcado es legible.
 "${COMPOSE[@]}" exec -T postgres pg_restore --list < "$TMP/postgres.dump" > /dev/null \
   || die "el volcado de PostgreSQL no es válido."
+
+# Keycloak (plan 008): su base vive en el mismo PostgreSQL. Solo existe si el perfil "idp" se activó alguna vez; si no, la copia
+# no la incluye (y restore.sh lo tolera, igual que con las copias anteriores a Keycloak).
+if keycloak_db_exists; then
+  log "Keycloak: pg_dump..."
+  "${COMPOSE[@]}" exec -T postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d keycloak -Fc' > "$TMP/keycloak.dump"
+  [[ -s "$TMP/keycloak.dump" ]] || die "el volcado de Keycloak está vacío."
+  "${COMPOSE[@]}" exec -T postgres pg_restore --list < "$TMP/keycloak.dump" > /dev/null \
+    || die "el volcado de Keycloak no es válido."
+else
+  log "Keycloak: no existe la base keycloak (perfil idp sin activar); la copia no la incluye."
+fi
 
 log "MinIO: mirror de $BACKUP_BUCKETS..."
 mc_setup

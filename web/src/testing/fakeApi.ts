@@ -15,6 +15,7 @@ export function createRefreshServer() {
   const state = { refreshCalls: 0, inFlight: 0, revoked: false, rotations: 0, user: { id: "u1", displayName: "Ana", email: "ana@example.com", avatarId: null as string | null } };
 
   const handler = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+    if (String(input) === "/api/auth/options") return json({ mode: "local" });
     if (String(input) !== "/api/auth/refresh") throw new Error(`Petición inesperada: ${String(input)}`);
     state.refreshCalls++;
     state.inFlight++;

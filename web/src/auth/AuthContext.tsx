@@ -1,14 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { accountApi, authApi } from "../api/client";
 import { onSessionLost, restoreSession } from "../api/session";
-import type { User } from "../api/types";
+import type { AuthMode, User } from "../api/types";
 import { clearAvatarCache } from "../profile/avatarCache";
 
 type Status = "loading" | "anonymous" | "authenticated";
 
+/** Modo de autenticación de la API, o el estado de pedirlo: `loading` mientras se consulta y `error` si falló tras reintentar. */
+export type ModeState = AuthMode | "loading" | "error";
+
 interface AuthValue {
   status: Status;
   user: User | null;
+  /** Qué pantallas de acceso usar (RF-17). Se pide al cargar la app. */
+  mode: ModeState;
+  /** Vuelve a pedir el modo tras un error. */
+  retryMode: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, displayName: string, password: string, inviteCode?: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -16,16 +23,43 @@ interface AuthValue {
   updateUser: (changes: UserChanges) => void;
   /** Cierra todas las sesiones (la actual incluida) y limpia la sesión local. Si falla, la sesión se mantiene. */
   logoutAll: () => Promise<void>;
-  /** Borra la cuenta y limpia la sesión local. Si la API lo rechaza (contraseña, servidores propios), la sesión se mantiene. */
-  deleteAccount: (password: string, confirmation: string) => Promise<void>;
+  /** Borra la cuenta y limpia la sesión local. Si la API lo rechaza (contraseña, servidores propios), la sesión se mantiene. En modo `oidc` no hay contraseña. */
+  deleteAccount: (password: string | undefined, confirmation: string) => Promise<void>;
 }
 
 export type UserChanges = Partial<Pick<User, "displayName" | "avatarId" | "email">>;
 
 const AuthContext = createContext<AuthValue | null>(null);
 
+/** Pide el modo; si falla, lo intenta una vez más antes de rendirse. */
+async function fetchMode(): Promise<AuthMode> {
+  try {
+    return await authApi.options();
+  } catch {
+    return authApi.options();
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ status: Status; user: User | null }>({ status: "loading", user: null });
+  const [mode, setMode] = useState<ModeState>("loading");
+  const [modeRun, setModeRun] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetchMode().then(
+      (found) => active && setMode(found),
+      () => active && setMode("error"),
+    );
+    return () => {
+      active = false;
+    };
+  }, [modeRun]);
+
+  const retryMode = useCallback(() => {
+    setMode("loading");
+    setModeRun((run) => run + 1);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -70,14 +104,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState({ status: "anonymous", user: null });
   }, []);
 
-  const deleteAccount = useCallback(async (password: string, confirmation: string) => {
+  const deleteAccount = useCallback(async (password: string | undefined, confirmation: string) => {
     await accountApi.deleteAccount(password, confirmation);
     setState({ status: "anonymous", user: null });
   }, []);
 
   const value = useMemo<AuthValue>(
-    () => ({ ...state, login, register, logout, updateUser, logoutAll, deleteAccount }),
-    [state, login, register, logout, updateUser, logoutAll, deleteAccount],
+    () => ({ ...state, mode, retryMode, login, register, logout, updateUser, logoutAll, deleteAccount }),
+    [state, mode, retryMode, login, register, logout, updateUser, logoutAll, deleteAccount],
   );
   return <AuthContext value={value}>{children}</AuthContext>;
 }
