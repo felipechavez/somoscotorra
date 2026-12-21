@@ -3,3 +3,4 @@
 
 # Los scripts de infra se ejecutan en Linux: con CRLF fallan.
 infra/*.sh text eol=lf
+infra/keycloak/*.sh text eol=lf

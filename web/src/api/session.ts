@@ -96,6 +96,22 @@ export function tokenExpiry(token: string): number | null {
   }
 }
 
+/** Cuánto vale una reautenticación (`Auth:ReauthMinutes` de la API, 5 por defecto). Solo orienta a la interfaz: manda el 403 de la API. */
+export const REAUTH_WINDOW_MS = 5 * 60_000;
+
+/** Instante (ms desde epoch) de la última reautenticación, leído del claim `rat` del JWT, o null si no lo lleva. */
+export function tokenReauthenticatedAt(token: string): number | null {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const rat = (JSON.parse(json) as { rat?: unknown }).rat;
+    return typeof rat === "number" && rat > 0 ? rat * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Token para el tiempo real (`accessTokenFactory` de SignalR). Si falta o está a punto de caducar, renueva con
  * `refreshSession`, es decir, con el mismo single-flight y el mismo lock entre pestañas que el resto de la app:

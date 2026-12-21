@@ -120,6 +120,11 @@ de `icon.ico` y `web/public/images/cotorra-isotipo-128.png` es copia de `128x128
   comprobación usa la URL actual de la ventana. Una página de otro origen (p. ej. un iframe) podría pedirlo mientras la ventana
   está en la web de la app. Se mitiga porque la CSP de producción (`infra/Caddyfile`) no deja incrustar iframes de otros orígenes
   (`default-src 'self'`, sin `frame-src` ajeno) y la navegación fuera del origen se cancela; no hay otra barrera.
+- **Inicio de sesión con Keycloak (`/idp`).** En modo `oidc`, «Entrar» lleva a `https://APP_DOMAIN/idp/...` y la API devuelve a la app por
+  `/api/auth/oidc/callback`: todo es **el mismo origen**, así que la ventana no sale al navegador del sistema (la comparación de origen de `origin.rs` lo
+  deja pasar). La consecuencia es que el puente nativo (los siete comandos de arriba) también alcanza las páginas de `/idp`, que llevan una CSP con
+  `'unsafe-inline'` (riesgo aceptado con el mismo origen; ver [../infra/PRODUCCION.md](../infra/PRODUCCION.md), «CSP propia de `/idp`»). La versión
+  publicada del escritorio entra sin actualizarse. Pruébalo a mano antes del corte (abajo).
 - **Una sola instancia:** una segunda se cierra y enfoca la primera (verificado).
 - **CSP y `ipc.localhost`.** En Windows Tauri llama al IPC con `fetch("http://ipc.localhost/<comando>")`. La CSP de producción
   (`infra/Caddyfile`) no lo permite en `connect-src`: el primer `fetch` se bloquea (una violación en la consola) y Tauri cae
@@ -323,3 +328,46 @@ Comprobaciones que no dependen del portable y se conservan:
   comprueba que el resto se descarta sin romper nada.
 - Con la ventana real y la CSP de producción, `invoke("plugin:updater|check")` y `invoke("install_update")` sin actualización
   pendiente: el primero se rechaza con «not allowed» y el segundo devuelve «No hay ninguna actualización lista para instalar».
+
+## Prueba manual de Keycloak (antes del corte)
+
+La hace **el usuario**, a mano: ningún agente ejecuta la app ni interactúa con Windows Hello. Es una puerta del corte a Keycloak
+([../infra/PRODUCCION.md](../infra/PRODUCCION.md), «Transición a Keycloak y vuelta atrás»): **si la entrada sale de la ventana, no se hace el corte**,
+porque el escritorio dejaría de poder iniciar sesión.
+
+**Aviso: un portable de verdad exige HTTPS.** `npm run build` rechaza una `COTORRA_APP_URL` que no sea `https` (`src-tauri/src/origin.rs`, líneas
+78-84) y exige la clave de firma, así que no puede apuntar a `http://localhost`. Por eso la prueba usa la **compilación de depuración**:
+`npm run dev` abre la ventana contra la web local. Es la misma WebView2, la misma política del webview y la misma comparación de origen, pero **no es
+el exe portable**. Alternativa (más trabajo): un portable de prueba firmado con una clave **desechable** (nunca la de producción) contra un entorno
+con HTTPS (un dominio temporal con su propio stack, o Caddy local con un certificado propio que habría que añadir a los de confianza de Windows).
+
+**Preparación** (stack local en modo `oidc`; detalle en [../infra/DESARROLLO-LOCAL.md](../infra/DESARROLLO-LOCAL.md)):
+
+1. En `infra/.env`: `AUTH_MODE=oidc` y `WEBAUTHN_RP_ID=localhost`. Levanta el stack con `.\infra\levantar-local.ps1` (deja Vite en
+   `http://localhost:5173`).
+2. Cierra cualquier Cotorra de escritorio abierta (solo admite una instancia) y, desde `desktop/`: `npm ci` (la primera vez) y `npm run dev`.
+3. Ten a mano una invitación (el servidor base de tu base local, o una que crees con otra cuenta) y un móvil con una app de autenticación.
+
+**Pasos y qué comprobar** (anota cada uno como pasa, falla o parcial):
+
+1. **Entrar con «Entrar».** Pulsa «Entrar» en `/login`: la pantalla de Keycloak (con el diseño de Cotorra) aparece **dentro de la ventana**; no se abre el
+   navegador del sistema ni ninguna ventana nueva. Comprueba también que, al volver, la app carga con la sesión abierta.
+2. **Cuenta nueva con invitación.** Cierra sesión, abre `/register` (o el enlace de invitación), crea una cuenta, y en la primera entrada de Keycloak:
+   contraseña, **alta obligatoria de la app de autenticación** (el QR y «No puedo escanearlo») y **guarda los códigos de recuperación**.
+3. **Cerrar sesión y entrar con la app de autenticación.** Contraseña y código de 6 dígitos.
+4. **Passkeys.** En **Configuración de usuario > Seguridad**, en el escritorio, el botón «Añadir passkey» **no se muestra** (hay un aviso que dice que se
+   añaden desde el navegador): comprueba que es así. Es una decisión conservadora hasta saber si WebAuthn funciona en esta ventana. Para saberlo,
+   añade una passkey de Windows Hello **desde el navegador** (Edge o Chrome, `http://localhost:5173`, Seguridad > «Añadir passkey») y pasa al paso 5. Opcional,
+   para probar el alta dentro de la ventana: quita **temporalmente y sin commitear** el `!desktop &&` del botón en `web/src/account/SecuritySection.tsx`
+   (Vite recarga solo) y revierte el cambio al terminar.
+5. **¿Una passkey creada en el navegador sirve en el escritorio?** Cierra sesión en la ventana y entra: contraseña y, como segundo factor, la passkey
+   (Windows Hello). Anota si aparece el diálogo de Windows Hello, si la entrada termina, y si interviene la política de permisos del webview
+   (`src-tauri/src/webview_policy.rs`, líneas 32-42: deniega todo menos el micrófono). Si falla, anota el mensaje que muestre Keycloak.
+6. **Cambiar la contraseña y volver a entrar.** En Seguridad, cambia la contraseña (la app pide confirmar identidad otra vez con contraseña y segundo
+   factor); cierra sesión y entra con la nueva.
+7. **Anota el resultado** en el plan, tarea T-55, en `.claude/plans/008-integracion-keycloak/tasks.md`: pasa, falla o parcial, la versión de Windows
+   (`winver`) y la de WebView2 (Configuración > Aplicaciones > «Microsoft Edge WebView2 Runtime»), y si la passkey del navegador sirvió en el escritorio.
+
+**Qué decide el resultado.** Si la entrada (pasos 1 a 3 y 6) sale de la ventana o falla, no se hace el corte. Si solo fallan las passkeys (pasos 4 y 5), **no
+bloquea el corte**: en el escritorio se ofrece solo la app de autenticación y quien tenga passkey la usa desde el navegador. Cambiar la política del webview, si
+hiciera falta, exige publicar una versión nueva del escritorio y queda fuera de este plan salvo que lo pidas.

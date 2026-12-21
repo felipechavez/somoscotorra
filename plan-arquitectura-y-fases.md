@@ -34,7 +34,7 @@ Regla: si los usuarios son mayoritariamente Windows → Tauri. Si necesitas macO
 
 ### Fase 1 – Fundaciones — hecha
 - Monorepo: `api/` (.NET), `web/` (frontend), `infra/` (docker-compose)
-- Auth: ASP.NET Identity + JWT (access + refresh)
+- Auth: ASP.NET Identity + JWT (access + refresh). Desde el plan 008, inicio de sesión con Keycloak (OIDC, mismo origen en `/idp`) con segundo factor obligatorio, en tres modos (`local`, `dual` y `oidc`); la API sigue emitiendo el JWT y la sesión propia (detalle en [docs/referencia.md](docs/referencia.md), «Inicio de sesión con Keycloak»)
 - CRUD servidores, canales, invitaciones, roles básicos
 - docker-compose local: API, Postgres, Redis, MinIO, LiveKit
 
@@ -82,6 +82,7 @@ Regla: si los usuarios son mayoritariamente Windows → Tauri. Si necesitas macO
 Web primero (texto → voz → pantalla) con .NET + LiveKit, después producción (Fase 6) y, por último, el escritorio con Tauri (Fase 5), porque la app carga la web ya desplegada y su auto-update depende del servidor de producción.
 
 ## Próximo sprint
+- Integración de Keycloak (plan 008, en `.claude/plans/008-integracion-keycloak/`): el código está hecho y la transición a producción es un corte manual. Keycloak (OIDC) en el mismo origen (`/idp`), registro cerrado con invitación, MFA obligatoria (app de autenticación, códigos de recuperación y passkeys), migración de las cuentas locales con `idp-migrate`, cierre de todas las sesiones en el corte (`idp-admin`) y vuelta atrás a `local` durante 7 días. Antes del corte quedan: la prueba manual del escritorio (`desktop/README.md`, «Prueba manual de Keycloak»), el corte con la guía de [infra/PRODUCCION.md](infra/PRODUCCION.md) («Transición a Keycloak y vuelta atrás») y, tras la ventana de reversión, la retirada del modo `local` (incremento 7, condicionado a tu aprobación).
 - Requisitos de contraseña (plan en `.claude/plans/007-requisitos-de-contrasena/`): mayúscula, minúscula, número, símbolo y mínimo 10 caracteres, exigidos en la API y en la web; barra de fortaleza, lista de requisitos y botón para mostrar la contraseña en el registro y en el cambio de contraseña; repetir la contraseña en el registro.
 
 ## Sprint anterior

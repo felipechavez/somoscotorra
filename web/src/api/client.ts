@@ -2,7 +2,7 @@ import { ApiError } from "./errors";
 import { request } from "./http";
 import { setAccessToken } from "./session";
 import type {
-  AuthResponse, AvatarUrl, Ban, Channel, ChannelType, DownloadTarget, Invite, Member, Message, MessagePage, ModerationPage, Role, Server, UnreadCount, UploadTarget, User, VoiceChannelSnapshot, VoiceGrant,
+  AuthMode, AuthResponse, AvatarUrl, Ban, Channel, ChannelType, DownloadTarget, Invite, Member, Message, MfaMethod, MessagePage, ModerationPage, Role, Server, UnreadCount, UploadTarget, User, VoiceChannelSnapshot, VoiceGrant,
 } from "./types";
 
 function startSession(auth: AuthResponse): AuthResponse {
@@ -10,7 +10,15 @@ function startSession(auth: AuthResponse): AuthResponse {
   return auth;
 }
 
+const AUTH_MODES: readonly string[] = ["local", "dual", "oidc"];
+
 export const authApi = {
+  /** Modo de autenticación de la API. Un valor desconocido es un error: no se adivina qué pantallas mostrar. */
+  async options(): Promise<AuthMode> {
+    const { mode } = await request<{ mode: string }>("/api/auth/options", { authenticated: false });
+    if (!AUTH_MODES.includes(mode)) throw new Error("Modo de autenticación desconocido.");
+    return mode as AuthMode;
+  },
   async login(email: string, password: string): Promise<AuthResponse> {
     return startSession(
       await request<AuthResponse>("/api/auth/login", {
@@ -28,6 +36,17 @@ export const authApi = {
       }),
     );
   },
+  /**
+   * Alta en modo `oidc` (registro cerrado, RF-29): la API valida la invitación y crea la cuenta en Keycloak con esta contraseña.
+   * No abre sesión: tras el 201 hay que entrar por Keycloak.
+   */
+  async oidcRegister(email: string, displayName: string, password: string, inviteCode?: string): Promise<void> {
+    await request<unknown>("/api/auth/oidc/register", {
+      method: "POST",
+      body: { email, displayName, password, inviteCode: inviteCode || null },
+      authenticated: false,
+    });
+  },
   async logout(): Promise<void> {
     try {
       await request<void>("/api/auth/logout", { method: "POST", authenticated: false, credentials: true });
@@ -43,8 +62,9 @@ export const authApi = {
 export const accountApi = {
   /** Nombre visible. Responde con el usuario completo. */
   updateProfile: (displayName: string) => request<User>("/api/me", { method: "PATCH", body: { displayName } }),
-  changeEmail: (email: string, currentPassword: string) =>
-    request<User>("/api/me/email", { method: "PUT", body: { email, currentPassword } }),
+  /** Sin contraseña (modo `oidc`) la API pide en su lugar una reautenticación reciente. */
+  changeEmail: (email: string, currentPassword?: string) =>
+    request<User>("/api/me/email", { method: "PUT", body: currentPassword === undefined ? { email } : { email, currentPassword } }),
   /** Cambia la contraseña: las demás sesiones caen y esta recibe un access token nuevo (el anterior ya no vale). */
   async changePassword(currentPassword: string, newPassword: string): Promise<AuthResponse> {
     return startSession(
@@ -63,10 +83,17 @@ export const accountApi = {
     await request<void>("/api/auth/logout-all", { method: "POST", credentials: true });
     setAccessToken(null);
   },
-  async deleteAccount(password: string, confirmation: string): Promise<void> {
-    await request<void>("/api/auth/delete-account", { method: "POST", body: { password, confirmation }, credentials: true });
+  /** Sin contraseña (modo `oidc`) la API pide una reautenticación reciente. */
+  async deleteAccount(password: string | undefined, confirmation: string): Promise<void> {
+    await request<void>("/api/auth/delete-account", {
+      method: "POST", body: password === undefined ? { confirmation } : { password, confirmation }, credentials: true,
+    });
     setAccessToken(null);
   },
+  /** Segundos factores del usuario (solo modo `oidc`). */
+  mfa: async () => (await request<{ methods: MfaMethod[] }>("/api/me/mfa")).methods,
+  /** Quita un factor: exige reautenticación reciente (403 con `reauth`) y no deja quitar el último (409). */
+  deleteMfa: (credentialId: string) => request<void>(`/api/me/mfa/${encodeURIComponent(credentialId)}`, { method: "DELETE" }),
 };
 
 export const serversApi = {

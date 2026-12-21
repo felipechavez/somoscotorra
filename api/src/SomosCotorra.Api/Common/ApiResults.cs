@@ -11,6 +11,9 @@ public static class ApiResults
     public static IResult Forbidden(string detail = "No tienes permiso para realizar esta acción.") =>
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Prohibido", detail: detail);
 
+    public static IResult Forbidden(string detail, IDictionary<string, object?> extensions) =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Prohibido", detail: detail, extensions: extensions);
+
     public static IResult Unauthorized(string title, string detail) =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: title, detail: detail);
 

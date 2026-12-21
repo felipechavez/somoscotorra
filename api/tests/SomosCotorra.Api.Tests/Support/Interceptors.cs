@@ -28,6 +28,38 @@ public sealed class PauseInterceptor(Func<string, bool> match) : DbCommandInterc
     }
 }
 
+/// <summary>
+/// Detiene las consultas que cumplan el filtro, justo después de ejecutarlas, hasta que lleguen <c>participants</c> (todas a la
+/// vez). Hace determinista una carrera: todos han leído antes de que ninguno escriba. Si no llegan a tiempo, la consulta falla
+/// y con ella la prueba (nunca se queda colgada).
+/// </summary>
+public sealed class ArrivalBarrierInterceptor(Func<string, bool> match) : DbCommandInterceptor
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+    private volatile TaskCompletionSource? _all;
+    private int _remaining;
+
+    public void Arm(int participants)
+    {
+        Volatile.Write(ref _remaining, participants);
+        _all = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    public void Disarm() => _all = null;
+
+    public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+        DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
+    {
+        var all = _all;
+        if (all is not null && match(command.CommandText))
+        {
+            if (Interlocked.Decrement(ref _remaining) == 0) all.TrySetResult();
+            await all.Task.WaitAsync(Timeout, ct);
+        }
+        return result;
+    }
+}
+
 public sealed class HubFaults
 {
     public volatile bool FailAdds;

@@ -1,8 +1,8 @@
 # Despliegue en producción (un VPS)
 
 Stack de `infra/docker-compose.prod.yml`: Caddy (TLS automático y proxy), gateway (puerta de entrada de la API), API,
-PostgreSQL, Redis, MinIO y LiveKit. Cadena de peticiones de la API: Caddy → gateway → API.
-Es independiente del compose de desarrollo.
+PostgreSQL, Redis, MinIO y LiveKit, y, desde el plan 008, Keycloak (inicio de sesión) en un perfil que está apagado hasta
+el corte (sección «Keycloak»). Cadena de peticiones de la API: Caddy → gateway → API. Es independiente del compose de desarrollo.
 
 ## Requisitos
 
@@ -30,6 +30,9 @@ Abre solo estos puertos del VPS:
 | 7882 | UDP | LiveKit RTC (medios) |
 | 3478 | UDP | TURN/UDP |
 
+La consola de administración de Keycloak (`127.0.0.1:8090`, solo con el perfil `idp`) escucha solo en loopback y **no se abre en el
+firewall**: se alcanza por túnel SSH (sección «Keycloak»).
+
 El RTC usa **un solo puerto UDP** (7882) en lugar de un rango: así Docker no publica miles de puertos. Gateway,
 API, PostgreSQL, Redis y MinIO no se publican; el rango de relevo de TURN (30000-40000) tampoco hace falta, porque el
 par del relevo es el propio LiveKit.
@@ -44,6 +47,10 @@ Rellena los dominios y los secretos (`openssl rand -hex 32` para cada uno). `LIV
 y `LIVEKIT_API_SECRET` y `JWT_SIGNING_KEY` necesitan 32 caracteres o más. `infra/.env` no se versiona. Cookie segura
 y límite de peticiones van fijos a `true` en el compose.
 
+Keycloak (opcional, perfil `idp`): las variables `KEYCLOAK_*`, `OIDC_CLIENT_SECRET`, `IDP_ADMIN_CLIENT_SECRET`, `AUTH_MODE` y
+`COMPOSE_PROFILES` de `infra/env.prod.example` se dejan vacías o comentadas hasta el corte; ver «Keycloak» y «Transición a Keycloak y vuelta
+atrás». Un `infra/.env` anterior a Keycloak sigue valiendo tal cual.
+
 Opcional: `COTORRA_DESKTOP_DIR` (ruta absoluta en el host) es el directorio de las releases de la app de escritorio; ver
 «Cliente de escritorio: releases del auto-update». Por defecto, `infra/desktop-releases/` (ignorado por git; Docker lo crea vacío
 si no existe).
@@ -51,7 +58,8 @@ si no existe).
 La subred de Docker es `172.29.240.0/24`, con dos IP fijas: Caddy en `172.29.240.2` (la única en la que confía el
 gateway para `X-Forwarded-For`) y el gateway en `172.29.240.3` (la única en la que confía la API). Si choca con otra red
 del servidor, cámbiala en el compose: hay que tocar la subred, `ipv4_address` de Caddy y del gateway y los dos
-`ForwardedHeaders__KnownProxies__0` (el del gateway apunta a Caddy y el de la API, al gateway).
+`ForwardedHeaders__KnownProxies__0` (el del gateway apunta a Caddy y el de la API, al gateway) y, si usas Keycloak,
+`KC_PROXY_TRUSTED_ADDRESSES` (la IP del gateway).
 
 IP real del cliente (la usa el límite de peticiones por IP): en el 443, layer4 de Caddy decide por SNI. El tráfico
 del dominio TURN va a LiveKit sin más. El resto se reenvía por loopback al Caddy HTTP (puerto interno 5443)
@@ -95,7 +103,10 @@ La salida de compose no llega a los logs de GitHub (visibles para cualquiera si 
 en `.git/cotorra-deploy-X.Y.Z.log` dentro del clon. En Actions se ven los pasos del script y la salida de la copia previa
 (rutas del servidor y tamaño de la copia).
 
-No toca `infra/.env`, las copias ni los volúmenes. No reinicia los contenedores cuyo único cambio sea un archivo montado
+No toca `infra/.env`, las copias ni los volúmenes. Con Keycloak sin activar (sin `COMPOSE_PROFILES=idp` en `infra/.env`), publicar una release
+con el plan 008 **no crea Keycloak ni cambia el modo de la API** (`local`): solo se recrean la API y el gateway, con variables nuevas que `local` no
+usa. La copia previa la hace el `backup.sh` del clon antes del `checkout` (la versión anterior) y no incluye Keycloak. Una vez activado el perfil,
+`deploy.sh` también construye y levanta Keycloak, y las copias incluyen su base. No reinicia los contenedores cuyo único cambio sea un archivo montado
 (`infra/livekit.prod.yaml`, `infra/prometheus.yml`), igual que el `up` manual: reinícialos tú
 (`docker compose -f infra/docker-compose.prod.yml restart livekit`). El perfil `observabilidad` no se actualiza.
 
@@ -295,6 +306,9 @@ la genera).
   certificado válido. En una llamada desde una red que bloquee UDP, `chrome://webrtc-internals` debe mostrar
   candidatos `relay` (las credenciales TURN las genera LiveKit al conectar).
 - Adjuntos: sube un archivo desde el cliente (comprueba `S3_DOMAIN` y el CORS).
+- Keycloak (solo con el perfil `idp`): `https://APP_DOMAIN/idp/realms/cotorra/.well-known/openid-configuration` responde 200 con el `issuer` público;
+  `/idp/admin/`, `/idp/realms/master` y `/idp/realms/cotorra/account` dan 404; una página de `/idp` lleva **una sola** cabecera `Content-Security-Policy`
+  (la de `/idp`) y una ruta de la app, la de la app; `sudo ss -ltn | grep 8090` solo muestra `127.0.0.1:8090`. Sin el perfil, `/idp` y `/idp/` dan 404 y `/idp/realms/cotorra/...` y `/idp/resources/...` dan 502; ninguna expone nada y todo lo demás no cambia.
 
 ## Logs
 
@@ -394,6 +408,292 @@ secreto y no toca la autenticación: el JWT y las cookies llegan intactos a la A
   el gateway vería la IP del CDN en lugar de la del cliente (la cadena de IP de confianza de esta guía no lo cubre) y
   habría que adaptarla; esa configuración no está probada.
 
+## Keycloak
+
+Keycloak (el inicio de sesión de la app, plan 008) corre en el mismo VPS, en el **mismo origen** que la web: `https://APP_DOMAIN/idp`.
+Cadena: Caddy → gateway → Keycloak (el gateway solo reenvía `/idp/realms/cotorra/*` y `/idp/resources/*`; el resto de `/idp` da 404).
+Usa el PostgreSQL existente con su propia base y rol (`keycloak`), y la imagen `infra/keycloak.Dockerfile` (Keycloak con el tema de
+Cotorra, construida en el VPS).
+
+**Está apagado hasta el corte.** Sus servicios (`keycloak-db-init` y `keycloak`) están en el perfil de compose `idp`. Con el
+`infra/.env` actual de producción (sin las variables de Keycloak ni `COMPOSE_PROFILES`), `up` no crea ni toca nada de Keycloak, la API
+sigue en modo `local` (`AUTH_MODE` por defecto) y `deploy.sh` funciona igual que antes. Lo único que cambia al publicar esta versión es
+que los contenedores de la API y el gateway se recrean con variables nuevas que, en modo `local`, la API no lee. Keycloak solo arranca
+cuando añades `COMPOSE_PROFILES=idp` a `infra/.env` (paso 2 de «Transición a Keycloak y vuelta atrás»); a partir de entonces
+`deploy.sh` también lo levanta y lo construye en cada release.
+
+### Variables (`infra/env.prod.example`)
+
+| Variable | Para qué |
+|---|---|
+| `COMPOSE_PROFILES=idp` | Activa Keycloak. Déjala comentada hasta el corte |
+| `KEYCLOAK_DB_PASSWORD` | Contraseña del rol `keycloak` de PostgreSQL |
+| `KEYCLOAK_ADMIN_BOOTSTRAP_PASSWORD` | Administrador **temporal** de la consola (solo se usa en el primer arranque) |
+| `OIDC_CLIENT_SECRET` | Secreto del cliente `cotorra-api` (la API) |
+| `IDP_ADMIN_CLIENT_SECRET` | Secreto de la cuenta de servicio `cotorra-admin` (la API, por la Admin API) |
+| `AUTH_MODE` | `local` (por defecto), `dual` u `oidc` |
+
+Genera los cuatro secretos con `openssl rand -hex 32`. Ninguno puede quedar vacío con el perfil activo (`keycloak-db-init` falla y
+Keycloak no arranca). Los secretos de los clientes se **fijan al importar el realm** (la primera vez): cambiarlos después en `infra/.env` sin
+cambiarlos también en el realm (consola) rompe el inicio de sesión. El resto sale de `APP_DOMAIN` y está fijo en el compose: `KC_HOSTNAME`,
+el origen del realm, el RP ID de las passkeys, `Oidc__DeleteOrphans=true` (decisión 20) y `KC_PROXY_TRUSTED_ADDRESSES=172.29.240.3` (solo se
+confía en las cabeceras `X-Forwarded-*` del gateway; es la IP fija del gateway).
+
+### Primer arranque y realm
+
+El realm `cotorra` se importa **solo la primera vez** (`infra/keycloak/realm-cotorra.json`, con `registrationAllowed: false`: las cuentas las crea
+la API con una invitación). Cambiar el JSON después no cambia el realm ya importado.
+
+El primer arranque construye la imagen de Keycloak (Node y Maven para el tema, más la propia imagen), que es lo más lento del `up`. `deploy.sh`
+espera hasta 600 s a que todo esté sano y la construcción no cuenta si ya está hecha. Como la activación de Keycloak se hace **a mano** (no por
+`deploy.sh`), construye antes la imagen para no depender de ese plazo:
+
+```
+docker compose -f infra/docker-compose.prod.yml --profile idp build keycloak
+```
+
+Medidas (no son del VPS): en un equipo de desarrollo, construcción en frío de la imagen de Keycloak 96 s; con las capas en caché,
+`up -d --build --wait` con Keycloak completo, 43 s; Keycloak sano a los ~10 s de un reinicio y a los ~30 s del primer arranque (esquema e
+importación). **La construcción en frío en el VPS no se ha medido**: anota el tiempo al hacerla.
+
+Comprobaciones tras activar el perfil:
+
+```
+docker compose -f infra/docker-compose.prod.yml ps                    # keycloak (healthy); keycloak-db-init, Exited (0)
+curl -s https://APP_DOMAIN/idp/realms/cotorra/.well-known/openid-configuration | head -c 150     # "issuer":"https://APP_DOMAIN/idp/realms/cotorra"
+curl -s -o /dev/null -w '%{http_code}\n' https://APP_DOMAIN/idp/admin/                           # 404
+curl -s -o /dev/null -w '%{http_code}\n' https://APP_DOMAIN/idp/realms/master                    # 404
+sudo ss -ltn | grep 8090                                                                         # solo 127.0.0.1:8090
+```
+
+### Administración: solo por túnel SSH
+
+La consola de administración **no se publica**. Keycloak escucha en `127.0.0.1:8090` del VPS (solo loopback) y Caddy responde 404 a
+`/idp/admin`, `/idp/realms/master`, la consola de cuenta y el registro de clientes. Para administrar, desde tu equipo:
+
+```
+ssh -L 8090:127.0.0.1:8090 <usuario>@<vps>
+```
+
+y abre `http://127.0.0.1:8090/idp/admin/` mientras el túnel esté abierto. Ciérralo al terminar. Si el puerto 8090 de tu equipo está ocupado,
+usa otro, **pero** `KC_HOSTNAME_ADMIN` del compose es `http://127.0.0.1:8090/idp`: con otro puerto local la consola redirige mal.
+
+**Una sola vez, tras el primer arranque** (si no, la consola se queda en «Timeout when waiting for 3rd party check iframe message»: el realm `master`
+usa la dirección pública, que Caddy y el gateway bloquean a propósito). En el VPS:
+
+```
+docker compose -f infra/docker-compose.prod.yml exec keycloak bash -c '
+  /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080/idp --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config /tmp/kcadm.config >/dev/null &&
+  /opt/keycloak/bin/kcadm.sh update realms/master -s attributes.frontendUrl=http://127.0.0.1:8090/idp --config /tmp/kcadm.config
+  rm -f /tmp/kcadm.config'
+```
+
+El ajuste se guarda en la base de Keycloak (lo recoge la copia de seguridad). Comprobado en el ensayo con la consola real.
+
+**MFA del administrador y sustitución del administrador inicial (D-40).** El administrador de `KEYCLOAK_ADMIN_BOOTSTRAP_PASSWORD` es temporal y no
+tiene segundo factor. Antes del corte, por el túnel y en el realm `master`:
+
+1. *Authentication > Required actions*: marca «Configure OTP» como **Set as default action** (todo usuario nuevo de `master` tendrá que activarlo).
+2. *Users > Add user*: tu administrador (nombre de usuario propio, no `admin`), con «Required user actions: Configure OTP».
+3. En ese usuario, *Credentials > Set password* (no temporal) y *Role mapping > Assign role*: el rol de realm `admin`.
+4. Cierra sesión, entra con el usuario nuevo, activa la app de autenticación y **guarda los códigos de recuperación**.
+5. Solo entonces, borra el usuario temporal `admin` (*Users > admin > Delete*). No se recrea mientras exista otro administrador.
+
+Los nombres de menú son los de Keycloak 26 en inglés y pueden variar; esta secuencia (MFA del administrador) **no se ha ejecutado** en el ensayo,
+solo el resto de la consola. Si pierdes ese administrador sin otro respaldo, la recuperación es una operación de servidor (parar Keycloak y
+recrear el bootstrap): no la dejes para después, guarda sus códigos.
+
+### Cerrar el registro de un realm ya importado
+
+Un realm ya importado con el registro abierto (por ejemplo, de un ensayo) **sigue abierto**: Keycloak no vuelve a leer el JSON. Compruébalo y ciérralo
+por el túnel: realm `cotorra` > *Realm settings* > pestaña *Login* > apaga «User registration». Comprobado en el ensayo con la consola real (el
+interruptor pasó de activo a inactivo y `registrationAllowed` quedó en `false`). Alternativa: borrar la base `keycloak` y reimportar el realm,
+solo si aún no hay usuarios en Keycloak. La cuenta de servicio de la API **no** puede cambiarlo (da 403 a propósito).
+
+### Consumo, logs y actualizaciones
+
+- `mem_limit: 1g` y heap máximo de 768 MB. En el ensayo, con 8 usuarios y más de 20 inicios de sesión: 560 MiB tras reiniciar y hasta ~760 MiB en
+  uso (de 1 GiB), sin reinicios ni OOM. Todo el stack del ensayo (con LiveKit y MinIO en reposo) quedó en torno a 1 GiB de RAM (el VPS de referencia
+  tiene 8 GB).
+- Logs en JSON con la rotación común (`x-logging`). Sin listeners de eventos. Con el nivel por defecto, Keycloak escribe correos en los `WARN`
+  de `UserResource` y `UsersResource`; `KC_LOG_LEVEL` los silencia (el compose lo fija). En el ensayo ningún log de ningún servicio
+  contenía un correo. **Repite la comprobación al actualizar Keycloak**: `docker compose -f infra/docker-compose.prod.yml logs keycloak | grep -c '@'`.
+- Actualizar Keycloak: cambia la versión y el digest en `infra/keycloak.Dockerfile`, y la del tema (`keycloakify`) si procede; exige pasar antes el
+  job `idp-theme`, `KeycloakRealTests` y las e2e en `oidc`. Haz una copia antes (incluye la base de Keycloak).
+- **RP ID de las passkeys = `APP_DOMAIN`.** Cambiar el dominio invalida todas las passkeys ya dadas de alta: los usuarios tendrían que entrar con la
+  app de autenticación o un código de recuperación y volver a registrarlas. No cambies el dominio sin un plan para eso.
+- **Alternativa con subdominio** (`idp.example.com`): aislaría Keycloak del origen de la app (un XSS en `/idp` correría en el origen de la app; ver
+  la CSP más abajo). Exige DNS y un bloque nuevo en el Caddyfile, `KC_HOSTNAME`/`Oidc__Authority` con el dominio nuevo y **publicar antes una versión del
+  escritorio** que acepte ese origen (el escritorio solo deja navegar dentro de su origen); por eso se eligió `/idp`. No está implementada.
+
+## Transición a Keycloak y vuelta atrás
+
+El corte lo haces tú. Todo desde la raíz del clon en el VPS; abrevia con
+`DC="docker compose -f infra/docker-compose.prod.yml"`. Para ejecutar `idp-migrate` e `idp-admin` por SSH sin terminal usa `run --rm -T`.
+Todos los comandos de aquí se ensayaron en un stack aislado con la topología de producción (Caddy con TLS interno, gateway, API, Keycloak y
+usuarios ficticios), salvo lo que se indica como no verificado.
+
+**Códigos de salida de `idp-migrate` e `idp-admin`:**
+
+| Código | Significado |
+|---|---|
+| 0 | Todo en orden |
+| 1 | Se ejecutó, pero queda trabajo manual: huecos, conflictos, usuarios que «requieren alternativa», usuario sin vínculo en `mfa-reset`, o no se pudieron cerrar sus sesiones de Keycloak |
+| 2 | Fallo: Keycloak o la base de datos no responden, o falta configuración (`IdpAdmin__*`) |
+| 64 | Uso incorrecto o petición rechazada (sin `--yes`, `--sync` en modo `oidc`, contraseña que no cumple la política en `local-password-reset`) |
+
+La salida solo lleva totales e IDs (nunca correos ni contraseñas).
+
+### 0. Antes de empezar
+
+- [ ] **Hora sincronizada (NTP).** El TOTP depende de ella: `timedatectl` debe decir `System clock synchronized: yes` (si no, `sudo timedatectl set-ntp true`).
+- [ ] **Prueba manual del escritorio hecha y anotada** (`desktop/README.md`, «Prueba manual de Keycloak», y T-55 en el plan). Si la entrada sale de la ventana de la app, **no se hace
+  el corte**.
+- [ ] **Túnel SSH y consola funcionando** (sección «Keycloak») y la MFA del administrador de `master` configurada y su administrador temporal borrado.
+- [ ] **Registro del realm cerrado** (sección «Keycloak»).
+- [ ] **Copia de seguridad reciente, y fuera del VPS** (`./infra/backup.sh`, sección de copias).
+- [ ] **Ventana de mantenimiento** acordada (el corte, sin contar la espera de la fase `dual`, lleva unos minutos) y **aviso a los usuarios** con antelación. Texto sugerido:
+  «El día X cerraremos todas las sesiones. Tendrás que volver a entrar con tu contraseña de siempre y activar una app de autenticación
+  (Google Authenticator, Aegis, etc.) como segundo paso. Guarda los códigos de recuperación que te dará Keycloak: si pierdes el móvil y los
+  códigos, un administrador tendrá que restablecerte el segundo factor tras verificar tu identidad.»
+- [ ] Límite de intentos: el inicio de sesión comparte la cuota de `/api/auth` (20 por 60 s por IP). Varias personas tras la misma IP (una oficina, un
+  NAT) que entren a la vez pueden recibir un 429: pídeles que escalonen. En el ensayo, 20 entradas seguidas desde una sola IP dieron 3 429.
+
+### 1. Desplegar la versión con Keycloak, aún en `local`
+
+Publica la release como siempre (o a mano: `git fetch --tags && git checkout X.Y.Z` y `$DC up -d --build --wait`). **No cambia nada visible**:
+sin el perfil `idp`, Keycloak no existe y la API sigue en `local`. Lo único que cambia es el esquema: al arrancar, la API aplica la migración aditiva `OidcSessions` (tres columnas que admiten nulos y la tabla `IdpUserDeletions`); la versión anterior las ignora, pero las migraciones no se deshacen solas. Comprueba `curl -s https://APP_DOMAIN/api/auth/options`: `{"mode":"local"}`.
+
+### 2. Activar Keycloak (sigue en `local`)
+
+1. Añade a `infra/.env` los cuatro secretos y `COMPOSE_PROFILES=idp` (nunca los pegues en ningún sitio más).
+2. `$DC --profile idp build keycloak` y `$DC up -d --wait --wait-timeout 600`. Debe terminar con `keycloak` sano; `keycloak-db-init` sale con 0.
+3. Haz las comprobaciones de la sección «Keycloak» (`/idp` responde, `/idp/admin/` da 404) y, **una sola vez**, el ajuste del realm `master` y la MFA del administrador.
+
+En este punto los usuarios no notan nada. Desde ahora las copias incluyen la base de Keycloak.
+
+### 3. Fase `dual` (24 horas como máximo)
+
+En `dual` se entra por la vía de siempre y también por Keycloak, **sin segundo factor por la vía local**: no la alargues. Si no terminas a tiempo,
+vuelve a `local` (paso 6) y repite otro día.
+
+```
+sed -i '/^AUTH_MODE=/d' infra/.env && printf '\nAUTH_MODE=dual\n' >> infra/.env     # una sola línea AUTH_MODE
+$DC up -d --wait api
+$DC run --rm -T api idp-migrate --dry-run     # no escribe nada: totales y, si los hay, IDs en «requieren alternativa»/conflictos
+$DC run --rm -T api idp-migrate               # crea los usuarios en Keycloak con su contraseña importada (idempotente)
+$DC run --rm -T api idp-migrate --verify      # debe dar «Huecos: 0» y salir con 0
+```
+
+Si `--dry-run` o `--verify` salen con 1, resuelve cada ID antes de seguir (los «requieren alternativa» no se pueden importar y no entrarán por
+Keycloak). Comprueba el inicio de sesión por Keycloak con una cuenta de prueba **y con la tuya** abriendo
+`https://APP_DOMAIN/api/auth/oidc/start?returnTo=%2F` (en `dual` la web no tiene el botón): contraseña de siempre, alta obligatoria de la app
+de autenticación y códigos de recuperación. Ensayo: los siete usuarios ficticios migraron (`Creados: 7`) y entraron con su contraseña original.
+
+### 4. Corte (ventana de mantenimiento)
+
+Anota la hora de cada paso. Si falla algo antes del paso 5, no avances: vuelve a `local` (paso 6).
+
+```
+./infra/backup.sh                                              # 1. copia (incluye keycloak.dump); anota la línea «Copia creada»
+$DC run --rm -T api idp-migrate --sync                         # 2. lo local manda: sobrescribe contraseña, correo y nombre en Keycloak
+date -u +%Y-%m-%dT%H:%M:%SZ                                    #    anota esta hora (sirve para la reversión)
+$DC run --rm -T api idp-migrate --verify                       #    «Huecos: 0» y salida 0, o NO sigas
+sed -i '/^AUTH_MODE=/d' infra/.env && printf '\nAUTH_MODE=oidc\n' >> infra/.env   # 3. modo oidc (todavía no se aplica: la API sigue en dual)
+$DC run --rm -T api idp-admin revoke-all-sessions --yes        # 4. cierra todas las sesiones (sin --yes no cambia nada y sale con 64)
+$DC up -d --wait api                                           # 5. API en modo oidc; el reinicio cierra las conexiones de SignalR
+```
+
+Sobre el orden: `revoke-all-sessions` va **antes** de reiniciar la API en modo nuevo, para que nadie entre sin segundo factor entre medias, y
+es idempotente. Con el realm cerrado de fábrica no hay paso de registro.
+
+Comprueba:
+
+```
+curl -s https://APP_DOMAIN/api/auth/options                    # {"mode":"oidc"}
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM \"RefreshTokens\" WHERE \"RevokedAt\" IS NULL AND \"UsedAt\" IS NULL AND \"ExpiresAt\" > now()"'
+```
+
+La segunda debe dar **0** justo tras el reinicio (ninguna familia de refresh activa anterior al corte). Si da más de 0 (alguien entró en los segundos entre `revoke-all-sessions` y el reinicio), repite `$DC run --rm -T api idp-admin revoke-all-sessions --yes` y vuelve a comprobar. Ensayo: antes del corte, dos usuarios con
+JWT y cookie de refresh y uno con el navegador abierto con SignalR conectado; tras el corte, `/api/me` 401, `/api/auth/refresh` 401, negociación
+del hub 401, el WebSocket cerrado y el navegador en `/login`. Después, entra tú con tu cuenta (contraseña, alta de TOTP y códigos) y avisa a los
+demás.
+
+### 5. Vigilancia (primeras 24 h)
+
+- Errores de entrada (`mfa_required`, 401 en `/api/auth/oidc/callback`) y reconciliación: `$DC logs --since 1h api | grep -i -E 'reconcil|oidc'`. Los logs solo llevan IDs.
+- **Antes de que pasen 24 h del corte:** `$DC run --rm -T api idp-migrate --verify` debe seguir en 0 huecos. Con `Oidc__DeleteOrphans=true` (decisión 20), la
+  reconciliación **borra de Keycloak** a quien no tenga vínculo con un perfil local pasada la gracia de 24 h (salvaguardas: listado vacío o más
+  del 10 % ausente no actúa; sin ningún vínculo local no borra nada). Un hueco sin resolver antes de ese plazo es un usuario menos.
+- Riesgo aceptado (decisión 20): quien tenga una invitación puede crear una cuenta con un correo que no es suyo. La invitación se gasta al crear la
+  cuenta; el correo no se verifica.
+- Las cuentas nuevas se crean en la app (`/register` o `/invite/<código>`) y entran por Keycloak (alta de TOTP en la primera entrada).
+
+### Un usuario pierde el dispositivo (`mfa-reset`)
+
+No hay recuperación por correo (el sistema no envía correos). Un administrador restablece el segundo factor **después de verificar la identidad fuera de
+banda** (una llamada o un canal que ya conocías de esa persona; nunca solo por el chat de la app). Con su correo, busca su ID y restablécelo:
+
+```
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT \"Id\" FROM \"AspNetUsers\" WHERE \"NormalizedEmail\" = upper('"'"'persona@example.com'"'"')"'
+$DC run --rm -T api idp-admin mfa-reset <ID>
+```
+
+Borra su app de autenticación, passkeys y códigos, revoca sus sesiones y cierra sus sesiones de Keycloak; sale con 0 (en el ensayo: «TOTP 1, passkeys 0, códigos 1; 9 refresh
+revocados», y su siguiente entrada volvió a pedir el alta de TOTP). Con 1, o no tiene vínculo con Keycloak, o no se pudieron cerrar sus sesiones de
+Keycloak (ciérralas desde la consola antes de que vuelva a entrar). Recuérdale que guarde los códigos nuevos. El MFA es obligatorio para todos: no hay una cuenta sin segundo factor.
+
+### 6. Vuelta atrás (solo dentro de los 7 días del corte)
+
+**Supone volver a entrar sin segundo factor.** Es una decisión tuya y expresa, no un paso rutinario. No hace falta restaurar copias.
+
+```
+$DC run --rm -T api idp-migrate --report-local-gaps --since <la hora anotada tras --sync>   # antes: qué cuentas no podrán entrar en local
+sed -i '/^AUTH_MODE=/d' infra/.env && printf '\nAUTH_MODE=local\n' >> infra/.env
+$DC up -d --wait api
+curl -s https://APP_DOMAIN/api/auth/options                                                 # {"mode":"local"}
+```
+
+Pasa `--since` con la hora anotada tras el último `--sync`: sin ella, la referencia es la creación del usuario de Keycloak y el `--sync` del corte hace
+que **todas** las cuentas aparezcan como «contraseña cambiada» (ensayo: 8 de 8 sin `--since`, 1 de 8 con él). Salida 1 con IDs = cuentas que la base local no puede
+atender: las **registradas después del corte** (`sin-hash-local`) y las que **cambiaron su contraseña en Keycloak** (`contrasena-cambiada-en-keycloak`).
+**La regla es no volver atrás** (decisión 21): ante un problema tras el corte, corrígelo en `oidc`. Revierte solo en una emergencia. Esas cuentas no podrán
+entrar en `local` con el login antiguo (ensayo: la cuenta creada tras el corte dio 401) hasta que les fijes una contraseña local con
+`idp-admin local-password-reset` (ver más abajo): valora si compensa antes de revertir.
+Ensayo: tras revertir, los siete usuarios migrados entraron con su contraseña original. Pasados los 7 días, la reversión deja de ser una opción
+soportada (el plan 008, incremento 7, retira el modo `local`).
+
+#### Restablecer la contraseña local de una cuenta (`local-password-reset`)
+
+Solo para quien **no pueda entrar tras una vuelta atrás** (registrado después del corte o con la contraseña cambiada en Keycloak). Solo tiene efecto en los modos
+`local` y `dual` (en `oidc` no hay login local y el hash queda sin uso); no toca Keycloak y no necesita `IdpAdmin__*`. Ojo: en esos modos la
+cuenta entra solo con contraseña, sin el MFA de Keycloak. Verifica su identidad fuera de banda (como en `mfa-reset`) y localiza su ID con la consulta de
+`AspNetUsers` de la sección anterior. La contraseña **nunca** va por argumento ni por variable de entorno: se lee de la entrada estándar (una línea
+con la entrada redirigida; con terminal, sin eco y pidiéndola dos veces). Para que no quede en el historial de la terminal:
+
+```
+IFS= read -rs -p 'Contraseña nueva: ' PW; echo
+printf '%s\n' "$PW" | $DC run --rm -T api idp-admin local-password-reset <ID>
+unset PW
+```
+
+(`printf` es una orden interna de bash: la contraseña no aparece en la lista de procesos. `IFS=` evita que `read` recorte los espacios del principio y del final.) La contraseña debe cumplir la política de siempre (10 a 128
+caracteres, con mayúscula, minúscula, número y símbolo); si no, sale con 64 y no cambia nada. Al aplicarla se quita el bloqueo por intentos y se cierran
+todas las sesiones de esa cuenta (las conexiones abiertas caen con el reinicio de la API o en la siguiente reconciliación de stamps). Códigos de salida: 0 bien,
+1 usuario inexistente o borrado, 2 fallo (p. ej. la base no responde), 64 uso incorrecto o contraseña rechazada. Si la cuenta fue dada de baja en Keycloak
+(`IdpDisabledAt`), el comando **no** la rehabilita y lo avisa: es una baja decidida. Comunica la contraseña a la persona **por otro medio** y pídele que la cambie al
+entrar, desde Ajustes > Cuenta. La salida solo lleva el ID interno y mensajes fijos. Ni este comando ni `idp-migrate` muestran los errores de la base de datos (llevarían el servidor, la base o correos): si sale con 2, revisa `$DC logs postgres`.
+
+### Si la transición sale mal en otro punto
+
+| Situación | Qué hacer |
+|---|---|
+| `--verify` con huecos o conflictos | No hagas el corte. Resuelve los IDs (la salida los lista) y repite; `idp-migrate` es idempotente |
+| Un usuario no puede entrar por Keycloak tras el corte | Revisa su ID con `--verify`; si falta el vínculo, vuelve a ejecutar `idp-migrate` (en `oidc` no se puede usar `--sync`) |
+| Keycloak no arranca | `$DC logs keycloak`. Con `AUTH_MODE=local` la app sigue funcionando sin él |
+| Hay que restaurar | `restore.sh` restaura también la base de Keycloak si la copia la trae (sección de copias) |
+
 ## Copias de seguridad y restauración
 
 Dos scripts de Bash para el VPS (no hay un servicio con cron dentro de Docker): `infra/backup.sh` y
@@ -404,7 +704,8 @@ chmod +x infra/backup.sh infra/restore.sh
 ```
 
 **Qué se copia.** PostgreSQL (`pg_dump` en formato custom, contiene usuarios, servidores, mensajes y metadatos de
-adjuntos) y los objetos del bucket de MinIO `somoscotorra-attachments` (`mc mirror`, con la imagen `pgsty/mc`, un fork de terceros como el servidor MinIO del compose (`pgsty/minio`), porque MinIO dejó de publicar imágenes oficiales; fijada por
+adjuntos), **la base de Keycloak** (`keycloak.dump`, otro `pg_dump`, solo si existe la base `keycloak`, es decir, desde que se activa el perfil
+`idp`; contiene sus usuarios, credenciales con hash, segundos factores y la configuración del realm) y los objetos del bucket de MinIO `somoscotorra-attachments` (`mc mirror`, con la imagen `pgsty/mc`, un fork de terceros como el servidor MinIO del compose (`pgsty/minio`), porque MinIO dejó de publicar imágenes oficiales; fijada por
 versión y digest, ejecutada en la red de Docker del proyecto). **No se copian Redis ni LiveKit**: su estado es
 efímero (presencia, conexiones, estado de voz y salas activas) y se reconstruye solo; las claves de LiveKit y los
 secretos viven en `infra/.env`, que **sí debes guardar aparte** (gestor de contraseñas o similar): sin él la copia
@@ -413,7 +714,7 @@ pierde nada necesario.
 
 **Dónde quedan.** En `BACKUP_DIR` (por defecto `/var/backups/somoscotorra`, fuera del repositorio; también se puede fijar en
 `infra/.env`, ver `infra/env.prod.example`). Cada copia es un directorio con la fecha UTC como nombre
-(`AAAAMMDDTHHMMSSZ`) con `postgres.dump` y `minio/<bucket>/...`. Los archivos y directorios de la copia son 600/700 (el script fuerza los permisos tras el espejo de MinIO, que crea 644/755). La copia se
+(`AAAAMMDDTHHMMSSZ`) con `postgres.dump`, `keycloak.dump` (si hay Keycloak) y `minio/<bucket>/...`. Los archivos y directorios de la copia son 600/700 (el script fuerza los permisos tras el espejo de MinIO, que crea 644/755). La copia se
 construye en un directorio temporal y se renombra al terminar, así que nunca queda una copia a medias con nombre de
 fecha. `BACKUP_RETENTION_DAYS` (por defecto 14) borra al final las copias más antiguas: solo toca los directorios de
 `BACKUP_DIR` cuyo nombre sea una fecha, nada más (y los restos `.tmp-*` de copias interrumpidas con más de un día). Copia y restauración comparten un bloqueo (`flock`): no se ejecutan a la vez, así que un cron no copia a mitad de una restauración. El script termina con código distinto de 0 si algo falla.
@@ -445,13 +746,17 @@ ls /var/backups/somoscotorra
 
 El argumento es el nombre de la copia o la ruta de su directorio. Pasos del script:
 
-1. Valida la copia (`pg_restore --list` y los directorios de MinIO) **antes de tocar nada**; si falla, no cambia nada y la API sigue en marcha.
-2. Restaura PostgreSQL en una base nueva `somoscotorra_restore` (`--single-transaction --exit-on-error`) con la API aún en marcha.
-   Si falla, descarta esa base temporal: la original queda intacta.
-3. Para la API, copia los objetos al bucket (`mc mirror --remove`) y, en una transacción, cierra conexiones y renombra la base
-   actual a `somoscotorra_prev_<AAAAMMDDHHMMSS>` y la restaurada a `somoscotorra`. La base queda **exactamente** como en la copia
-   (no sobreviven tablas ni migraciones posteriores a ella).
-4. Arranca la API y espera a que esté sana.
+1. Valida la copia (`pg_restore --list` de los volcados y los directorios de MinIO) **antes de tocar nada**; si falla, no cambia nada y la API sigue en marcha.
+2. Restaura PostgreSQL en una base nueva `somoscotorra_restore` (`--single-transaction --exit-on-error`) con la API aún en marcha. Si la copia trae
+   `keycloak.dump`, hace lo mismo con `keycloak_restore` (propietario: el rol `keycloak`). Si falla, descarta las bases temporales: las originales quedan intactas.
+3. Para la API **y, si estaba en marcha, Keycloak**, copia los objetos al bucket (`mc mirror --remove`) y, en una única transacción, cierra conexiones y renombra
+   la base actual a `somoscotorra_prev_<AAAAMMDDHHMMSS>` (y `keycloak` a `keycloak_prev_<AAAAMMDDHHMMSS>`) y las restauradas a `somoscotorra` y `keycloak`. Las bases quedan
+   **exactamente** como en la copia (no sobreviven tablas ni migraciones posteriores a ella).
+4. Arranca la API y, si estaba en marcha, Keycloak (esperando a que estén sanos).
+
+Una copia **sin** `keycloak.dump` (anterior a Keycloak, o hecha sin el perfil `idp`) restaura la aplicación, avisa y **no toca** la base `keycloak`: tenlo en
+cuenta si restauras una copia de antes del corte con Keycloak ya en marcha (los vínculos de la aplicación y los usuarios de Keycloak dejarían de
+corresponderse; en `local` no importa, en `oidc` sí). Restaurar no activa el perfil `idp`.
 
 Si un paso falla, el mensaje de error indica en qué fase falló, el estado real de PostgreSQL (se consulta; si no se
 puede comprobar, lo dice) y si la API está parada. Antes del mirror de MinIO (validación, base temporal, parada de la
@@ -465,11 +770,12 @@ repetir `restore.sh` con la **misma copia**; es idempotente.
 mientras coexisten las tres). Además, la restauración en la temporal se hace con la API en marcha y compite con ella por
 CPU y E/S: ejecútala en horas de poco uso.
 
-La base anterior **se conserva** (`somoscotorra_prev_*`) por seguridad y ocupa disco. Cuando compruebes que todo está bien, bórrala:
+La base anterior **se conserva** (`somoscotorra_prev_*` y, con Keycloak, `keycloak_prev_*`) por seguridad y ocupa disco. Cuando compruebes que todo está bien, bórrala:
 
 ```
 docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U somoscotorra -d postgres -c '\l'
 docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U somoscotorra -d postgres -c 'DROP DATABASE "somoscotorra_prev_20261207031700"'
+docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U somoscotorra -d postgres -c 'DROP DATABASE "keycloak_prev_20261207031700"'   # si la hubo
 ```
 
 Recuperación completa en un servidor nuevo: instala Docker, clona el repositorio, restaura `infra/.env`, copia el
@@ -479,7 +785,9 @@ restaurada, con el esquema de la copia, sustituye por completo a la recién crea
 API vuelve a arrancar con su `Database__MigrateOnStartup`, que aplica las migraciones pendientes si la copia es más
 antigua que el código.
 
-Probado: ida y vuelta en un stack local (también con una tabla creada después de la copia, que no sobrevive) (usuario, servidor y un objeto de MinIO creados, copia, `down -v` para
+Probado con Keycloak (ensayo del plan 008, stack aislado con la topología de producción): copia con `keycloak.dump`, borrar un usuario de Keycloak
+después, restaurar (Keycloak volvió a tener todos sus usuarios, API y Keycloak sanos, y un usuario migrado entró con su TOTP); y restaurar una copia
+antigua sin `keycloak.dump` (aviso, aplicación restaurada y Keycloak intacto). Probado también: ida y vuelta en un stack local (también con una tabla creada después de la copia, que no sobrevive) (usuario, servidor y un objeto de MinIO creados, copia, `down -v` para
 destruir los datos, `up`, `restore.sh --yes`; el usuario, el servidor y el objeto reaparecen) y la retención (borra las
 copias antiguas y no toca nada fuera de `BACKUP_DIR`). **Repite la prueba en tu VPS** tras desplegar y de vez en cuando:
 una copia que nunca se ha restaurado no es una copia.
@@ -571,6 +879,26 @@ frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
   no usa WebAssembly, `eval` ni `new Function`, así que no hace falta `wasm-unsafe-eval` ni `unsafe-eval`. `blob:` no lo
   necesita el cifrado; se conserva por si `livekit-client` crea algún otro worker desde `blob:`.
 - Si añades una CDN, fuentes externas o analítica, añade solo ese origen a la directiva que corresponda; no abras `default-src`.
+
+### CSP propia de `/idp` (Keycloak)
+
+Esa política **no** se aplica en `/idp`: allí Caddy envía otra, y solo una (quita la de Keycloak con `header_down`; dos políticas se intersecarían):
+
+```
+default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self';
+form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+```
+
+- `script-src` y `style-src` con `'unsafe-inline'`: Keycloak incrusta el `kcContext` en un `<script>` en línea que cambia en cada petición (con
+  `script-src 'self'` la página queda en blanco) y el tema usa un `<style>` fijo. Sin `'unsafe-eval'` ni recursos externos.
+- `img-src data:`: el código QR del alta de la app de autenticación. Solo en `/idp`.
+- Las passkeys (WebAuthn) no necesitan más directivas. El resto de la CSP de la app no cambia y no se aplica en `/idp`.
+- **Riesgo aceptado** (mismo origen, decisión D-01): un XSS en una página de `/idp` correría en el origen de la app y podría pedir `/api/auth/refresh` con la
+  cookie. Se mitiga porque `/idp` solo sirve páginas del tema, sin datos de otros usuarios, Keycloak escapa su contexto, no hay consola de cuenta
+  ni recursos externos, y las versiones de Keycloak y Keycloakify van fijadas. La alternativa con subdominio está en «Keycloak».
+- Caddy responde 404 a `/idp/admin*`, `/idp/realms/master*`, `/idp/realms/cotorra/account*` y `/idp/realms/cotorra/clients-registrations*`, aunque el
+  gateway ya solo reenvía `/idp/realms/cotorra/*` y `/idp/resources/*`. Comprobado con la imagen de Caddy del ensayo, también con variantes
+  (`/idp/ADMIN/`, `/idp//admin/`, `/idp/%61dmin/`, `/idp/Realms/Master`): 404.
 
 `Permissions-Policy`: micrófono, captura de pantalla y cámara solo para el propio origen (`self`); geolocalización,
 pagos, USB, serie, Bluetooth, HID, MIDI y sensores de movimiento desactivados.

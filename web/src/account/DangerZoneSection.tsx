@@ -6,6 +6,8 @@ import { Alert } from "../components/Alert";
 import { Field } from "../components/Field";
 import { errorText } from "../hooks";
 import { useServers } from "../pages/ServersContext";
+import { isReauthRequired, useRecentAuth } from "./recentAuth";
+import { ReauthGate } from "./ReauthGate";
 
 export const DELETE_CONFIRMATION = "ELIMINAR";
 
@@ -29,7 +31,10 @@ function OwnedList({ servers }: { servers: OwnedServer[] }) {
 
 /** Zona de peligro: borrar la cuenta. Bloqueada mientras el usuario sea Owner de algún servidor. */
 export function DangerZoneSection() {
-  const { deleteAccount } = useAuth();
+  const { deleteAccount, mode } = useAuth();
+  // En modo `oidc` no hay contraseña: se exige una reautenticación reciente (contraseña y segundo factor).
+  const oidc = mode === "oidc";
+  const gate = useRecentAuth();
   const { servers, refresh } = useServers();
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -41,7 +46,7 @@ export function DangerZoneSection() {
   // La lista sale en vivo de useServers(): tras un 409 se recarga y se actualiza sola.
   const owned: OwnedServer[] = servers.filter((s) => s.role === "Owner").map(({ id, name }) => ({ id, name }));
   const blocked = owned.length > 0 || conflict;
-  const canDelete = !blocked && password.length > 0 && confirmation === DELETE_CONFIRMATION && !busy;
+  const canDelete = !blocked && (oidc || password.length > 0) && confirmation === DELETE_CONFIRMATION && !busy && (!oidc || gate.recent);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -49,9 +54,12 @@ export function DangerZoneSection() {
     setBusy(true);
     setError(null);
     try {
-      await deleteAccount(password, confirmation);
+      await deleteAccount(oidc ? undefined : password, confirmation);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (oidc && isReauthRequired(e)) {
+        // Un 403 con `reauth` no cierra la sesión: se pide confirmar la identidad y ya.
+        gate.expire();
+      } else if (e instanceof ApiError && e.status === 409) {
         // Cambió su rol desde otro dispositivo: se recarga la lista de servidores y se bloquea el borrado.
         setConflict(true);
         refresh();
@@ -63,6 +71,11 @@ export function DangerZoneSection() {
   }
 
   const api = error instanceof ApiError ? error : null;
+  const deleteButton = (
+    <button type="submit" className="danger" disabled={!canDelete} aria-describedby={owned.length > 0 ? "owned-servers-reason" : conflict ? "conflict-reason" : undefined}>
+      Eliminar mi cuenta
+    </button>
+  );
   return (
     <section aria-labelledby="danger-title" className="danger-zone">
       <h2 id="danger-title">Zona de peligro</h2>
@@ -77,16 +90,16 @@ export function DangerZoneSection() {
       <form onSubmit={submit} noValidate aria-label="Eliminar cuenta">
         {!blocked && (
           <>
-            <Field label="Contraseña" type="password" value={password} autoComplete="current-password"
-              onChange={(e) => setPassword(e.target.value)} error={api?.field("password")} />
+            {!oidc && (
+              <Field label="Contraseña" type="password" value={password} autoComplete="current-password"
+                onChange={(e) => setPassword(e.target.value)} error={api?.field("password")} />
+            )}
             <Field label={`Escribe ${DELETE_CONFIRMATION} para confirmar`} value={confirmation} autoComplete="off"
               onChange={(e) => setConfirmation(e.target.value)} error={api?.field("confirmation")} />
           </>
         )}
         {error !== null && !api?.hasFieldErrors && <Alert message={errorText(error)} />}
-        <button type="submit" className="danger" disabled={!canDelete} aria-describedby={owned.length > 0 ? "owned-servers-reason" : conflict ? "conflict-reason" : undefined}>
-          Eliminar mi cuenta
-        </button>
+        {oidc && !blocked ? <ReauthGate gate={gate} returnTo="/settings/danger">{deleteButton}</ReauthGate> : deleteButton}
       </form>
     </section>
   );

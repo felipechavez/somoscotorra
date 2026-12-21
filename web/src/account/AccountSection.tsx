@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { accountApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import { useAuth } from "../auth/AuthContext";
+import { goTo, passwordResultText, startUrl } from "../auth/oidc";
 import { Alert } from "../components/Alert";
 import { Avatar } from "../components/Avatar";
 import { Field } from "../components/Field";
@@ -9,6 +10,9 @@ import { PasswordField } from "../components/PasswordField";
 import { meetsPasswordPolicy, PASSWORD_MISMATCH_ERROR, PASSWORD_POLICY_ERROR } from "../components/passwordPolicy";
 import { errorText } from "../hooks";
 import { AvatarImageError, prepareAvatar } from "./avatarImage";
+import { isReauthRequired, useRecentAuth } from "./recentAuth";
+import { ReauthGate } from "./ReauthGate";
+import { useReturnedResult } from "./useReturnedResult";
 
 const asApiError = (error: unknown) => (error instanceof ApiError ? error : null);
 
@@ -125,8 +129,13 @@ function NameForm() {
   );
 }
 
+const ACCOUNT_PATH = "/settings/account";
+
 function EmailForm() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, mode } = useAuth();
+  // En modo `oidc` no hay contraseña propia: la API exige una reautenticación reciente (contraseña y segundo factor).
+  const oidc = mode === "oidc";
+  const gate = useRecentAuth();
   const [email, setEmail] = useState(user?.email ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -135,15 +144,18 @@ function EmailForm() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (oidc && !gate.recent) return;
     setBusy(true);
     setError(null);
     setSaved(false);
     try {
-      updateUser(await accountApi.changeEmail(email, password));
+      updateUser(await accountApi.changeEmail(email, oidc ? undefined : password));
       setPassword("");
       setSaved(true);
     } catch (e) {
-      setError(e);
+      // Un 403 con `reauth` no cierra la sesión: se pide confirmar la identidad y ya.
+      if (oidc && isReauthRequired(e)) gate.expire();
+      else setError(e);
     } finally {
       setBusy(false);
     }
@@ -153,11 +165,28 @@ function EmailForm() {
   return (
     <form onSubmit={submit} noValidate>
       <Field label="Correo electrónico" type="email" value={email} maxLength={256} autoComplete="email" onChange={(e) => setEmail(e.target.value)} error={api?.field("email")} />
-      <Field label="Confirma con tu contraseña" type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} error={api?.field("currentPassword")} />
+      {!oidc && <Field label="Confirma con tu contraseña" type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} error={api?.field("currentPassword")} />}
       <Alert message={generalError(error)} />
       {saved && <p className="hint" role="status">Correo actualizado.</p>}
-      <button type="submit" disabled={busy}>Guardar correo</button>
+      {oidc ? (
+        <ReauthGate gate={gate} returnTo={ACCOUNT_PATH}><button type="submit" disabled={busy}>Guardar correo</button></ReauthGate>
+      ) : (
+        <button type="submit" disabled={busy}>Guardar correo</button>
+      )}
     </form>
+  );
+}
+
+/** Cambio de contraseña con Keycloak (modo `oidc`): el botón lleva a su pantalla y el resultado vuelve en `?password=`. */
+function OidcPasswordBlock() {
+  const result = useReturnedResult("password", passwordResultText);
+
+  return (
+    <div>
+      <p className="hint">Tu contraseña se cambia en una pantalla segura de Cotorra. Te pediremos confirmar tu identidad.</p>
+      {result?.error ? <Alert message={result.text} /> : result && <p className="hint" role="status">{result.text}</p>}
+      <button type="button" onClick={() => goTo(startUrl({ action: "update_password", returnTo: ACCOUNT_PATH }))}>Cambiar contraseña</button>
+    </div>
   );
 }
 
@@ -211,13 +240,14 @@ function PasswordForm() {
 
 /** Mi cuenta: avatar, nombre visible, correo y contraseña. */
 export function AccountSection() {
+  const { mode } = useAuth();
   return (
     <section aria-labelledby="account-title">
       <h2 id="account-title">Mi cuenta</h2>
       <AvatarBlock />
       <NameForm />
       <EmailForm />
-      <PasswordForm />
+      {mode === "oidc" ? <OidcPasswordBlock /> : <PasswordForm />}
     </section>
   );
 }

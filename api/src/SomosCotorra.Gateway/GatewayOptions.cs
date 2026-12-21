@@ -29,6 +29,14 @@ public sealed class GatewayRateLimitingOptions
     public int GlobalPermitLimit { get; set; } = 600;
 
     public int GlobalWindowSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// POST al realm de Keycloak (formularios, token y cualquier otro que acepte credenciales) por IP y ventana, además
+    /// del límite global. La API habla con Keycloak por la red interna y no pasa por aquí.
+    /// </summary>
+    public int IdpLoginPermitLimit { get; set; } = 20;
+
+    public int IdpLoginWindowSeconds { get; set; } = 60;
 }
 
 /// <summary>
