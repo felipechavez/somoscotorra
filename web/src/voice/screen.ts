@@ -7,7 +7,7 @@ export interface ScreenStream {
   userId: string;
   name: string;
   local: boolean;
-  /** Publica también audio del sistema. */
+  /** Publica también audio del sistema que se puede escuchar (en un canal cifrado, solo si la pista va cifrada). */
   audio: boolean;
   /** Ya hay vídeo que mostrar (la propia siempre; la ajena, cuando llega la suscripción). */
   live: boolean;
@@ -52,11 +52,12 @@ export function isScreenShareCancel(error: unknown): boolean {
 }
 
 /**
- * Qué pistas de otros se piden a LiveKit. El micrófono siempre; la pantalla (vídeo y su audio) solo de quien se está
- * mirando. Cualquier otra fuente (cámara, que no existe) no se pide.
+ * Qué pistas de otros se piden a LiveKit. El micrófono siempre; el vídeo de pantalla de quienes se miran; el audio de
+ * pantalla solo de la que se escucha. Cualquier otra fuente (cámara, que no existe) no se pide.
  */
-export function wantsSubscription(source: Track.Source, watched: boolean): boolean {
+export function wantsSubscription(source: Track.Source, watched: boolean, listened: boolean): boolean {
   if (source === Track.Source.Microphone) return true;
-  if (source === Track.Source.ScreenShare || source === Track.Source.ScreenShareAudio) return watched;
+  if (source === Track.Source.ScreenShare) return watched;
+  if (source === Track.Source.ScreenShareAudio) return listened;
   return false;
 }

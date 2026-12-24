@@ -1,8 +1,23 @@
 import { EventEmitter } from "node:events";
 import { DisconnectReason, RoomEvent, Track, type Room } from "livekit-client";
+import { act, cleanup, render } from "@testing-library/react";
+import { createElement, Fragment, StrictMode, useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/errors";
 import { VoiceController, type VoiceTarget } from "./controller";
+import { StreamStage } from "./StreamStage";
+
+const stage = vi.hoisted(() => ({ controller: null as unknown }));
+vi.mock("./VoiceContext", () => ({
+  useVoice: () => {
+    const c = stage.controller as VoiceController;
+    return {
+      session: useSyncExternalStore(c.subscribe, c.getSnapshot),
+      watch: (id: string) => c.watch(id), unwatch: (id: string) => c.unwatch(id), watchAll: () => c.watchAll(),
+      unwatchAll: () => c.unwatchAll(), listen: (id: string | null) => c.listen(id), attachVideo: c.attachVideo, attachStage: c.attachStage,
+    };
+  },
+}));
 
 /** Promesa que se resuelve o rechaza a mano. */
 function deferred<T = void>() {
@@ -49,6 +64,12 @@ class FakeRoom extends EventEmitter {
   /** Al cortar el micrófono, falla y la pista sigue viva. */
   micDisableFails = false;
   micEnableError: Error | null = null;
+  /** La apertura se queda a medias (captura o publicación en curso) hasta que se resuelve. */
+  micOpenGate: ReturnType<typeof deferred<void>> | null = null;
+  micPublishing = false;
+  /** Al cortar, resuelve sin error y la pista sigue viva. */
+  micDisableSilent = false;
+  micTrack: FakeMediaTrack | null = null;
   connects = 0;
   canPlaybackAudio = true;
   connectOptions: unknown;
@@ -89,13 +110,23 @@ class FakeRoom extends EventEmitter {
       return undefined;
     },
     getTrackPublication: (source: Track.Source) =>
-      source === Track.Source.ScreenShare ? this.screen.video : source === Track.Source.ScreenShareAudio ? this.screen.audio : undefined,
+      source === Track.Source.Microphone ? (this.micTrack ? { track: { mediaStreamTrack: this.micTrack } } : undefined)
+        : source === Track.Source.ScreenShare ? this.screen.video : source === Track.Source.ScreenShareAudio ? this.screen.audio : undefined,
     setMicrophoneEnabled: async (on: boolean) => {
       this.micCalls.push(on);
+      // Como el SDK: con la publicación en curso, pedir silencio acaba resolviendo sin silenciar ni fallar.
+      if (!on && this.micPublishing) return;
+      if (on && this.micOpenGate) {
+        this.micPublishing = true;
+        await this.micOpenGate.promise;
+        this.micPublishing = false;
+      }
+      if (!on && this.micDisableSilent) return;
       if (this.micGate && !on) await this.micGate.promise;
       if (!on && this.micDisableFails) throw new Error("no se pudo cortar");
       if (on && this.micEnableError) throw this.micEnableError;
       this.micEnabled = on;
+      if (on) this.micTrack = new FakeMediaTrack();
     },
     get isMicrophoneEnabled() {
       return room_(this).micEnabled;
@@ -171,6 +202,12 @@ function addRemote(room: FakeRoom, identity: string, opts: { screen?: boolean; s
   room.remoteParticipants.set(identity, remote);
   room.emit(RoomEvent.ParticipantConnected, remote);
   return { remote, mic, video, audio };
+}
+
+/** El usuario abre la vista de transmisiones y esta se monta; devuelve la función que la desmonta. */
+function showStage(controller: VoiceController) {
+  controller.openStage();
+  return controller.attachStage();
 }
 
 /** La pista llega (el servidor ya la suscribió): se emite TrackSubscribed como el SDK. */
@@ -523,17 +560,18 @@ describe("VoiceController: pantalla compartida", () => {
     expect(beto.mic.isDesired).toBe(true);
     for (const pub of [ana.video!, ana.audio!, beto.video!]) expect(pub.isDesired).toBe(false);
     expect(controller.getSnapshot()?.streams.map((s) => s.userId)).toEqual(["ana", "beto"]);
-    expect(controller.getSnapshot()?.watching).toBeNull();
+    expect(controller.getSnapshot()?.watching).toEqual([]);
 
     controller.watch("ana");
-    expect(controller.getSnapshot()?.watching).toBe("ana");
+    expect(controller.getSnapshot()?.watching).toEqual(["ana"]);
     expect([ana.video!.isDesired, ana.audio!.isDesired, beto.video!.isDesired]).toEqual([true, true, false]);
 
     // Cambiar de transmisión suelta la anterior y pide la nueva.
+    controller.unwatch("ana");
     controller.watch("beto");
     expect([ana.video!.isDesired, ana.audio!.isDesired, beto.video!.isDesired]).toEqual([false, false, true]);
 
-    controller.watch(null);
+    controller.unwatch("beto");
     expect([ana.video!.isDesired, ana.audio!.isDesired, beto.video!.isDesired]).toEqual([false, false, false]);
     expect(ana.mic.isDesired).toBe(true);
     // El micrófono no se pide dos veces.
@@ -544,11 +582,11 @@ describe("VoiceController: pantalla compartida", () => {
     const { controller, room } = await connected();
     const ana = addRemote(room, "ana", { screen: true });
     controller.watch("fantasma");
-    expect(controller.getSnapshot()?.watching).toBeNull();
+    expect(controller.getSnapshot()?.watching).toEqual([]);
 
     await controller.toggleScreenShare();
     controller.watch("yo");
-    expect(controller.getSnapshot()?.watching).toBe("yo");
+    expect(controller.getSnapshot()?.watching).toEqual(["yo"]);
     expect(ana.video!.setSubscribed).not.toHaveBeenCalled();
   });
 
@@ -565,7 +603,7 @@ describe("VoiceController: pantalla compartida", () => {
     ana.remote.trackPublications.delete(ana.video!.trackSid);
     ana.remote.trackPublications.delete(ana.audio!.trackSid);
     room.emit(RoomEvent.TrackUnpublished, ana.video!, ana.remote);
-    expect(controller.getSnapshot()).toMatchObject({ watching: null, streams: [] });
+    expect(controller.getSnapshot()).toMatchObject({ watching: [], streams: [] });
     release();
     expect(track.detach).toHaveBeenCalledWith(sink);
   });
@@ -600,7 +638,7 @@ describe("VoiceController: pantalla compartida", () => {
     expect(elements.every((e) => e.muted)).toBe(true);
 
     // Un audio de pantalla que llega estando ensordecido nace silenciado.
-    controller.watch(null);
+    controller.unwatch("ana");
     const beto = addRemote(room, "beto", { screen: true, screenAudio: true });
     controller.watch("beto");
     deliver(room, beto.remote, beto.audio!);
@@ -618,8 +656,517 @@ describe("VoiceController: pantalla compartida", () => {
     const room = rooms[0]!;
     addRemote(room, "ana", { screen: true });
     await joining;
-    expect(controller.getSnapshot()?.watching).toBe("ana");
+    expect(controller.getSnapshot()?.watching).toEqual(["ana"]);
     expect(room.remoteParticipants.get("ana")!.getTrackPublication(Track.Source.ScreenShare)).toMatchObject({ isDesired: true });
+  });
+
+  it.each([
+    ["watch", (c: VoiceController) => c.watch("beto")],
+    ["unwatch", (c: VoiceController) => c.unwatch("beto")],
+    ["watchAll", (c: VoiceController) => c.watchAll()],
+    ["unwatchAll", (c: VoiceController) => c.unwatchAll()],
+    ["listen", (c: VoiceController) => c.listen(null)],
+  ])("elegir con %s cancela el «Ver» pendiente: no se abre solo después", async (_name, choose) => {
+    const { controller, rooms } = start();
+    const joining = controller.join(A, "ana");
+    await vi.waitFor(() => expect(rooms).toHaveLength(1));
+    const room = rooms[0]!;
+    addRemote(room, "beto", { screen: true });
+    await joining;
+
+    choose(controller);
+    const ana = addRemote(room, "ana", { screen: true, screenAudio: true });
+    // La vista sigue abierta y puede mostrarla, pero ya no es la pedida: no se le da el audio.
+    expect(controller.getSnapshot()?.listening).not.toBe("ana");
+    expect(ana.audio!.setSubscribed).not.toHaveBeenCalled();
+  });
+
+  describe("varias transmisiones a la vez", () => {
+    const twoStreams = async () => {
+      const s = await connected();
+      const ana = addRemote(s.room, "ana", { screen: true, screenAudio: true });
+      const beto = addRemote(s.room, "beto", { screen: true, screenAudio: true });
+      const all = [ana.video!, ana.audio!, beto.video!, beto.audio!];
+      return { ...s, ana, beto, all };
+    };
+
+    it("mirar una segunda no quita la primera y el mismo array se conserva si nada cambia", async () => {
+      const { controller, room, all } = await twoStreams();
+      controller.watch("ana");
+      controller.watch("beto");
+      const watching = controller.getSnapshot()!.watching;
+      expect(watching).toEqual(["ana", "beto"]);
+      expect(all.map((p) => p.isDesired)).toEqual([true, false, true, true]);
+
+      controller.watchAll();
+      addRemote(room, "carla", { screen: true });
+      expect(controller.getSnapshot()!.watching).toBe(watching);
+      for (const pub of [all[0]!, all[2]!]) expect(pub.setSubscribed).toHaveBeenCalledTimes(1);
+    });
+
+    it("ver todas incluye la vista previa propia y dejar de ver todas suelta las suscripciones", async () => {
+      const { controller, ana, all } = await twoStreams();
+      await controller.toggleScreenShare();
+      controller.watch("beto");
+      controller.watchAll();
+      expect(controller.getSnapshot()?.watching).toEqual(["beto", "yo", "ana"]);
+      // Vídeo de todas; audio solo el de la que ya sonaba.
+      expect(all.map((p) => p.isDesired)).toEqual([true, false, true, true]);
+
+      controller.unwatchAll();
+      expect(controller.getSnapshot()?.watching).toEqual([]);
+      expect(all.map((p) => p.isDesired)).toEqual([false, false, false, false]);
+      expect(ana.mic.isDesired).toBe(true);
+    });
+
+    it("dejar de ver una mantiene la otra sin volver a suscribirla", async () => {
+      const { controller, ana, beto } = await twoStreams();
+      controller.watchAll();
+      controller.listen("beto");
+      controller.unwatch("ana");
+      expect(controller.getSnapshot()?.watching).toEqual(["beto"]);
+      expect([ana.video!.isDesired, ana.audio!.isDesired]).toEqual([false, false]);
+      for (const pub of [beto.video!, beto.audio!]) expect(pub.setSubscribed).toHaveBeenCalledTimes(1);
+    });
+
+    it("si una termina, sale solo ella y la otra sigue sin cortes ni resuscripción", async () => {
+      const { controller, room, ana, beto } = await twoStreams();
+      controller.watchAll();
+      controller.listen("beto");
+      const sink = document.createElement("video");
+      controller.attachVideo("beto", sink);
+      const track = deliver(room, beto.remote, beto.video!);
+      const calls = [beto.video!, beto.audio!].map((p) => p.setSubscribed.mock.calls.length);
+
+      ana.remote.trackPublications.delete(ana.video!.trackSid);
+      ana.remote.trackPublications.delete(ana.audio!.trackSid);
+      room.emit(RoomEvent.TrackUnpublished, ana.video!, ana.remote);
+
+      expect(controller.getSnapshot()?.watching).toEqual(["beto"]);
+      expect([beto.video!, beto.audio!].map((p) => p.setSubscribed.mock.calls.length)).toEqual(calls);
+      expect(track.detach).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("audio de las transmisiones: suena como máximo una", () => {
+    const setupAudio = async () => {
+      const s = await connected();
+      const ana = addRemote(s.room, "ana", { screen: true, screenAudio: true });
+      const beto = addRemote(s.room, "beto", { screen: true, screenAudio: true });
+      const mudo = addRemote(s.room, "mudo", { screen: true });
+      const untouched = () => [ana.mic, ana.video!, beto.mic, beto.video!, mudo.video!].map((p) => p.setSubscribed.mock.calls.length);
+      const audios = () => [ana.audio!.isDesired, beto.audio!.isDesired];
+      const listening = () => s.controller.getSnapshot()?.listening;
+      return { ...s, ana, beto, mudo, untouched, audios, listening };
+    };
+    const screenElements = () => document.querySelectorAll("[data-voice-audio] audio").length;
+
+    it("«Ver todas» no escucha ninguna; elegir una y cambiar a otra no toca vídeos ni micrófonos", async () => {
+      const { controller, untouched, audios, listening } = await setupAudio();
+      controller.watchAll();
+      expect(listening()).toBeNull();
+      expect(audios()).toEqual([false, false]);
+      const before = untouched();
+
+      controller.listen("ana");
+      expect(audios()).toEqual([true, false]);
+      controller.listen("beto");
+      expect(audios()).toEqual([false, true]);
+      controller.watchAll();
+      expect(listening()).toBe("beto");
+      controller.listen(null);
+      expect(audios()).toEqual([false, false]);
+      expect(untouched()).toEqual(before);
+    });
+
+    it("«Ver» da el audio a la abierta; una sin audio no se lo quita a la que suena", async () => {
+      const { controller, audios, listening } = await setupAudio();
+      controller.watch("ana");
+      expect(listening()).toBe("ana");
+      controller.watch("beto");
+      expect(audios()).toEqual([false, true]);
+      controller.watch("mudo");
+      expect(listening()).toBe("beto");
+      // «Ver» sobre una ya abierta también la elige.
+      controller.watch("ana");
+      expect(audios()).toEqual([true, false]);
+    });
+
+    it("sin ninguna sonando, la abierta sin audio queda elegida y suena cuando publica su pista", async () => {
+      const { controller, room, mudo, listening } = await setupAudio();
+      controller.watch("mudo");
+      expect(listening()).toBe("mudo");
+      const late: FakePublication = {
+        source: Track.Source.ScreenShareAudio, kind: Track.Kind.Audio, trackSid: "mudo-tarde", isDesired: false,
+        setSubscribed: vi.fn(function (this: FakePublication, value: boolean) { this.isDesired = value; }),
+      };
+      mudo.remote.trackPublications.set(late.trackSid, late);
+      room.emit(RoomEvent.TrackPublished, late, mudo.remote);
+      expect(late.isDesired).toBe(true);
+    });
+
+    it("si la que suena termina o se deja de ver, no se elige otra", async () => {
+      const { controller, room, ana, audios, listening } = await setupAudio();
+      controller.watchAll();
+      controller.listen("beto");
+      controller.unwatch("beto");
+      expect(listening()).toBeNull();
+      expect(audios()).toEqual([false, false]);
+
+      controller.listen("ana");
+      ana.remote.trackPublications.delete(ana.video!.trackSid);
+      ana.remote.trackPublications.delete(ana.audio!.trackSid);
+      room.emit(RoomEvent.TrackUnpublished, ana.video!, ana.remote);
+      expect(listening()).toBeNull();
+    });
+
+    it("la propia y las que no se miran no se pueden escuchar", async () => {
+      const { controller, listening } = await setupAudio();
+      await controller.toggleScreenShare();
+      controller.listen("ana");
+      expect(listening()).toBeNull();
+      controller.watchAll();
+      controller.listen("yo");
+      expect(listening()).toBeNull();
+      controller.listen("ana");
+      controller.watch("yo");
+      expect(listening()).toBe("ana");
+    });
+
+    it("un audio que llega tarde de una pista ya soltada no suena", async () => {
+      const { controller, room, ana } = await setupAudio();
+      controller.watch("ana");
+      controller.listen(null);
+      deliver(room, ana.remote, ana.audio!);
+      expect(screenElements()).toBe(0);
+      expect(ana.audio!.isDesired).toBe(false);
+    });
+
+    it("silenciar y volver a escuchar con la pista aún presente la recupera, y ensordecido nace silenciada", async () => {
+      const { controller, room, ana } = await setupAudio();
+      controller.watch("ana");
+      deliver(room, ana.remote, ana.audio!);
+      controller.listen(null);
+      expect(screenElements()).toBe(0);
+      controller.toggleDeafen();
+      await vi.waitFor(() => expect(controller.getSnapshot()?.deafened).toBe(true));
+      controller.listen("ana");
+      expect(screenElements()).toBe(1);
+      expect(document.querySelector<HTMLAudioElement>("[data-voice-audio] audio")!.muted).toBe(true);
+    });
+
+    /** Pista cuyo elemento el SDK ya soltó antes de avisar: `detach()` sin argumentos no devuelve nada. */
+    const detachedTrack = (sid: string) => {
+      const element = document.createElement("audio");
+      return { element, track: { kind: Track.Kind.Audio, sid, attach: () => element, detach: () => [] as HTMLAudioElement[] } };
+    };
+
+    it("al retirarse una pista que el SDK ya soltó, su elemento no queda huérfano", async () => {
+      const { controller, room, ana } = await setupAudio();
+      controller.watch("ana");
+      for (let i = 0; i < 3; i++) {
+        const { track } = detachedTrack(ana.audio!.trackSid);
+        ana.audio!.track = track as unknown as FakePublication["track"];
+        room.emit(RoomEvent.TrackSubscribed, track, ana.audio!, ana.remote);
+        controller.listen(null);
+        controller.listen("ana");
+        room.emit(RoomEvent.TrackUnsubscribed, track, ana.audio!, ana.remote);
+        expect(screenElements()).toBe(0);
+      }
+    });
+
+    it("retirar la pista vieja después de llegar la nueva (mismo sid) deja la nueva", async () => {
+      const { controller, room, ana } = await setupAudio();
+      controller.watch("ana");
+      const old = detachedTrack(ana.audio!.trackSid);
+      const next = detachedTrack(ana.audio!.trackSid);
+      room.emit(RoomEvent.TrackSubscribed, old.track, ana.audio!, ana.remote);
+      room.emit(RoomEvent.TrackSubscribed, next.track, ana.audio!, ana.remote);
+      room.emit(RoomEvent.TrackUnsubscribed, old.track, ana.audio!, ana.remote);
+      expect([...document.querySelectorAll("[data-voice-audio] audio")]).toEqual([next.element]);
+
+      controller.listen(null);
+      expect(screenElements()).toBe(0);
+    });
+
+    it("salir o cambiar de canal limpia lo que se escuchaba", async () => {
+      const { controller, listening } = await setupAudio();
+      controller.watch("ana");
+      await controller.join(B);
+      expect(listening()).toBeNull();
+    });
+  });
+
+  describe("vista de transmisiones abierta", () => {
+    const twoStreams = async () => {
+      const s = await connected();
+      const ana = addRemote(s.room, "ana", { screen: true, screenAudio: true });
+      const beto = addRemote(s.room, "beto", { screen: true, screenAudio: true });
+      const state = () => s.controller.getSnapshot()!;
+      return { ...s, ana, beto, state };
+    };
+    const stopSharing = (room: FakeRoom, who: ReturnType<typeof addRemote>) => {
+      who.remote.trackPublications.delete(who.video!.trackSid);
+      room.emit(RoomEvent.TrackUnpublished, who.video!, who.remote);
+    };
+
+    it("al abrirla se ven todas, la propia incluida, sin audio y sin resuscribir las que ya se veían", async () => {
+      const { controller, ana, beto, state } = await twoStreams();
+      await controller.toggleScreenShare();
+      expect(ana.video!.setSubscribed).not.toHaveBeenCalled();
+      controller.watch("ana");
+      controller.listen(null);
+      showStage(controller);
+      expect(state()).toMatchObject({ stageOpen: true, watching: ["ana", "yo", "beto"], listening: null });
+      expect([ana.video!.isDesired, beto.video!.isDesired, ana.audio!.isDesired, beto.audio!.isDesired]).toEqual([true, true, false, false]);
+      expect(ana.video!.setSubscribed).toHaveBeenCalledTimes(1);
+
+      const watching = state().watching;
+      controller.openStage();
+      expect(state().watching).toBe(watching);
+    });
+
+    it("la que ya se escuchaba sigue sonando al abrirla", async () => {
+      const { controller, ana, state } = await twoStreams();
+      controller.watch("ana");
+      showStage(controller);
+      expect(state().listening).toBe("ana");
+      expect(ana.audio!.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it("una que empieza después aparece sola y sin audio", async () => {
+      const { controller, room, state } = await twoStreams();
+      showStage(controller);
+      const carla = addRemote(room, "carla", { screen: true, screenAudio: true });
+      expect(state().watching).toEqual(["ana", "beto", "carla"]);
+      expect([carla.video!.isDesired, carla.audio!.isDesired]).toEqual([true, false]);
+    });
+
+    it("lo cerrado a mano no se reabre, salvo que vuelva a empezar o se pida", async () => {
+      const { controller, room, ana, state } = await twoStreams();
+      showStage(controller);
+      controller.unwatch("ana");
+      const carla = addRemote(room, "carla", { screen: true });
+      expect(state().watching).toEqual(["beto", "carla"]);
+      expect(ana.video!.isDesired).toBe(false);
+
+      stopSharing(room, ana);
+      // Volver a compartir publica una pista nueva.
+      ana.video!.trackSid = "ana-otra-vez";
+      ana.remote.trackPublications.set(ana.video!.trackSid, ana.video!);
+      room.emit(RoomEvent.TrackPublished, ana.video!, ana.remote);
+      expect(state().watching).toEqual(["beto", "carla", "ana"]);
+
+      controller.unwatch("ana");
+      controller.watch("ana");
+      stopSharing(room, carla);
+      expect(state().watching).toEqual(["beto", "ana"]);
+    });
+
+    it("tras «Dejar de ver todas» no reaparecen las que había, una nueva sí y «Ver todas» las recupera", async () => {
+      const { controller, room, state } = await twoStreams();
+      showStage(controller);
+      controller.unwatchAll();
+      expect(state().watching).toEqual([]);
+      addRemote(room, "carla", { screen: true });
+      expect(state().watching).toEqual(["carla"]);
+      controller.watchAll();
+      expect(state().watching).toEqual(["carla", "ana", "beto"]);
+    });
+
+    it("al volver al chat solo queda la que se escucha; cerrada no se abre nada y al reabrir se ven todas", async () => {
+      const { controller, room, ana, beto, state } = await twoStreams();
+      showStage(controller);
+      controller.listen("beto");
+      controller.unwatch("ana");
+      controller.closeStage();
+      expect(state()).toMatchObject({ stageOpen: false, watching: ["beto"], listening: "beto" });
+      expect([beto.video!.isDesired, beto.audio!.isDesired, ana.video!.isDesired]).toEqual([true, true, false]);
+      const carla = addRemote(room, "carla", { screen: true });
+      expect(carla.video!.setSubscribed).not.toHaveBeenCalled();
+
+      showStage(controller);
+      expect(state().watching).toEqual(["beto", "ana", "carla"]);
+      controller.listen(null);
+      controller.closeStage();
+      expect(state().watching).toEqual([]);
+      expect([ana.video!.isDesired, beto.video!.isDesired, carla.video!.isDesired, beto.audio!.isDesired]).toEqual([false, false, false, false]);
+    });
+
+    it("«Ver» antes de entrar abre la vista: se ven todas y suena solo la pedida, aunque llegue la última", async () => {
+      const { controller, rooms } = start();
+      controller.attachStage();
+      const joining = controller.join(A, "beto");
+      expect(controller.getSnapshot()?.stageOpen).toBe(true);
+      await vi.waitFor(() => expect(rooms).toHaveLength(1));
+      const room = rooms[0]!;
+      const ana = addRemote(room, "ana", { screen: true, screenAudio: true });
+      await joining;
+      const beto = addRemote(room, "beto", { screen: true, screenAudio: true });
+      expect(controller.getSnapshot()).toMatchObject({ watching: ["ana", "beto"], listening: "beto" });
+      expect([ana.audio!.isDesired, beto.audio!.isDesired]).toEqual([false, true]);
+    });
+
+    it("volver al chat cancela el «Ver» pendiente", async () => {
+      const { controller, rooms } = start();
+      const joining = controller.join(A, "ana");
+      await vi.waitFor(() => expect(rooms).toHaveLength(1));
+      await joining;
+      controller.closeStage();
+      const ana = addRemote(rooms[0]!, "ana", { screen: true });
+      expect(ana.video!.setSubscribed).not.toHaveBeenCalled();
+    });
+
+    it("al entrar a otro canal con la vista abierta se ven las de ese canal; al salir se limpia", async () => {
+      const { controller, rooms, state } = await twoStreams();
+      showStage(controller);
+      controller.unwatch("ana");
+      await controller.join(B);
+      expect(state()).toMatchObject({ stageOpen: true, watching: [] });
+      addRemote(rooms[1]!, "ana", { screen: true });
+      expect(state().watching).toEqual(["ana"]);
+
+      await controller.leave();
+      await controller.join(A);
+      expect(state()).toMatchObject({ stageOpen: false, watching: [] });
+    });
+
+    it("una caída cierra la vista", async () => {
+      const { controller, room, state } = await twoStreams();
+      showStage(controller);
+      room.emit(RoomEvent.Disconnected, DisconnectReason.PARTICIPANT_REMOVED);
+      expect(state()).toMatchObject({ stageOpen: false, watching: [] });
+      showStage(controller);
+      expect(state().stageOpen).toBe(false);
+    });
+  });
+
+  describe("vista elegida pero fuera de pantalla", () => {
+    const setupStage = async () => {
+      const s = await connected();
+      const ana = addRemote(s.room, "ana", { screen: true, screenAudio: true });
+      const beto = addRemote(s.room, "beto", { screen: true, screenAudio: true });
+      const release = showStage(s.controller);
+      const state = () => s.controller.getSnapshot()!;
+      return { ...s, ana, beto, release, state };
+    };
+
+    it("se sueltan los vídeos no escuchados, lo nuevo no se suscribe y al volver se ven todas", async () => {
+      const { controller, room, ana, beto, release, state } = await setupStage();
+      controller.listen("beto");
+      controller.unwatch("ana");
+      release();
+      await Promise.resolve();
+      expect(state()).toMatchObject({ stageOpen: true, watching: ["beto"], listening: "beto" });
+      const carla = addRemote(room, "carla", { screen: true });
+      expect(carla.video!.setSubscribed).not.toHaveBeenCalled();
+      expect(ana.video!.isDesired).toBe(false);
+      expect([beto.video!.isDesired, beto.audio!.isDesired]).toEqual([true, true]);
+
+      controller.attachStage();
+      expect(state().watching).toEqual(["beto", "ana", "carla"]);
+      expect(carla.video!.isDesired).toBe(true);
+    });
+
+    it("desmontar y volver a montar al momento (StrictMode) no suelta nada", async () => {
+      const { controller, ana, beto, release, state } = await setupStage();
+      controller.listen("ana");
+      const calls = () => [ana.video!, ana.audio!, beto.video!].map((p) => p.setSubscribed.mock.calls.length);
+      const before = calls();
+      const watching = state().watching;
+      release();
+      controller.attachStage();
+      await Promise.resolve();
+      expect(state().watching).toBe(watching);
+      expect(state().listening).toBe("ana");
+      expect(calls()).toEqual(before);
+    });
+
+    it("elegida sin estar montada no suscribe nada solo", async () => {
+      const { controller, room } = await connected();
+      const ana = addRemote(room, "ana", { screen: true });
+      controller.openStage();
+      expect(ana.video!.setSubscribed).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.each([["sin StrictMode", Fragment], ["con StrictMode", StrictMode]])("montaje de StreamStage %s", (_name, Wrapper) => {
+    afterEach(cleanup);
+    const mount = () => render(createElement(Wrapper, null, createElement(StreamStage)));
+
+    it("montarla muestra todas; desmontarla suelta los vídeos y deja el audio elegido", async () => {
+      const { controller, room } = await connected();
+      stage.controller = controller;
+      const ana = addRemote(room, "ana", { screen: true, screenAudio: true });
+      const beto = addRemote(room, "beto", { screen: true, screenAudio: true });
+      controller.watch("beto");
+      controller.openStage();
+      const view = mount();
+      await act(async () => undefined);
+      expect(controller.getSnapshot()).toMatchObject({ watching: ["beto", "ana"], listening: "beto" });
+      for (const pub of [ana.video!, beto.video!, beto.audio!]) expect(pub.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+
+      await act(async () => view.unmount());
+      expect(controller.getSnapshot()).toMatchObject({ stageOpen: true, watching: ["beto"], listening: "beto" });
+      expect(ana.video!.isDesired).toBe(false);
+    });
+
+    it("«Ver» desde fuera: la vista se monta después y el pedido sigue pendiente hasta que aparece", async () => {
+      const { controller, rooms } = start();
+      stage.controller = controller;
+      const joining = controller.join(A, "ana");
+      mount();
+      await vi.waitFor(() => expect(rooms).toHaveLength(1));
+      await act(() => joining);
+      let ana!: ReturnType<typeof addRemote>;
+      act(() => {
+        ana = addRemote(rooms[0]!, "ana", { screen: true, screenAudio: true });
+      });
+      expect(controller.getSnapshot()).toMatchObject({ watching: ["ana"], listening: "ana" });
+      expect(ana.audio!.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+    });
+  });
+
+  describe("reconexión completa de LiveKit", () => {
+    /** Orden del SDK: retira a los remotos (despublicando sus pistas) con el estado aún «connected» y solo después avisa. */
+    const restart = async (room: FakeRoom, remotes: ReturnType<typeof addRemote>[]) => {
+      for (const { remote } of remotes) {
+        room.remoteParticipants.delete(remote.identity);
+        const publications = [...remote.trackPublications.values()];
+        remote.trackPublications.clear();
+        for (const pub of publications) room.emit(RoomEvent.TrackUnpublished, pub, remote);
+        room.emit(RoomEvent.ParticipantDisconnected, remote);
+      }
+      room.emit(RoomEvent.Reconnecting);
+      // Mientras tanto se republica lo propio: la misma pista local.
+      if (room.screen.video) room.emit(RoomEvent.LocalTrackPublished, room.screen.video);
+      await Promise.resolve();
+      room.emit(RoomEvent.Reconnected);
+      return remotes.map(({ remote }) => addRemote(room, remote.identity, { screen: true, screenAudio: true }));
+    };
+    const three = async () => {
+      const s = await connected();
+      const remotes = ["ana", "beto", "carla"].map((id) => addRemote(s.room, id, { screen: true, screenAudio: true }));
+      showStage(s.controller);
+      return { ...s, remotes, watching: () => s.controller.getSnapshot()!.watching };
+    };
+
+    it("lo cerrado a mano sigue cerrado, también la vista previa propia", async () => {
+      const { controller, room, remotes, watching } = await three();
+      await controller.toggleScreenShare();
+      controller.unwatch("ana");
+      controller.unwatch("yo");
+      const after = await restart(room, remotes);
+      expect([...watching()].sort()).toEqual(["beto", "carla"]);
+      expect(after[0]!.video!.setSubscribed).not.toHaveBeenCalled();
+    });
+
+    it("tras «Dejar de ver todas» no vuelve ninguna", async () => {
+      const { controller, room, remotes, watching } = await three();
+      controller.unwatchAll();
+      await restart(room, remotes);
+      expect(watching()).toEqual([]);
+    });
   });
 
   describe("limpieza de la captura y las suscripciones", () => {
@@ -644,7 +1191,7 @@ describe("VoiceController: pantalla compartida", () => {
 
       await controller.join(B);
       expect(captured.readyState).toBe("ended");
-      expect(controller.getSnapshot()).toMatchObject({ channelId: "cb", screenSharing: false, streams: [], watching: null });
+      expect(controller.getSnapshot()).toMatchObject({ channelId: "cb", screenSharing: false, streams: [], watching: [] });
       expect(rooms[1]!.screen.video).toBeUndefined();
     });
 
@@ -656,7 +1203,7 @@ describe("VoiceController: pantalla compartida", () => {
       room.emit(RoomEvent.Disconnected, DisconnectReason.PARTICIPANT_REMOVED);
       await vi.waitFor(() => expect(controller.getSnapshot()?.status).toBe("disconnected"));
       expect(captured.readyState).toBe("ended");
-      expect(controller.getSnapshot()).toMatchObject({ screenSharing: false, streams: [], watching: null });
+      expect(controller.getSnapshot()).toMatchObject({ screenSharing: false, streams: [], watching: [] });
     });
 
     it("terminar la sesión desde fuera (canal borrado o expulsión) detiene la captura", async () => {
@@ -950,6 +1497,203 @@ describe("VoiceController: push-to-talk", () => {
     const { controller, room } = await ptt();
     await controller.leave();
     expect(room.disconnect).toHaveBeenCalled();
+  });
+});
+
+describe("VoiceController: micrófono mientras se abre al entrar", () => {
+  /** Entra con la apertura del micrófono a medias. */
+  const opening = async () => {
+    const gate = deferred();
+    const s = start((room, i) => {
+      if (i === 0) room.micOpenGate = gate;
+    });
+    const joining = s.controller.join(A);
+    await vi.waitFor(() => expect(s.rooms[0]?.micPublishing).toBe(true));
+    const room = s.rooms[0]!;
+    const state = () => s.controller.getSnapshot()!;
+    const finish = async () => {
+      gate.resolve();
+      await joining;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    return { ...s, room, state, finish };
+  };
+
+  it("«Silenciar» durante la apertura acaba silenciando de verdad, y no lo muestra antes", async () => {
+    const { controller, api, room, state, finish } = await opening();
+    controller.toggleMute();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state().muted).toBe(false);
+    expect(room.micCalls).toEqual([true]);
+    await finish();
+    expect(state().muted).toBe(true);
+    expect(room.micEnabled).toBe(false);
+    expect(api.setMine).toHaveBeenLastCalledWith("s1", true, false);
+  });
+
+  it("dos pulsaciones durante la apertura dejan el micrófono abierto", async () => {
+    const { controller, room, state, finish } = await opening();
+    controller.toggleMute();
+    controller.toggleMute();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Nada se pide al SDK mientras la apertura está en curso.
+    expect(room.micCalls).toEqual([true]);
+    await finish();
+    expect(room.micCalls).toEqual([true, false, true]);
+    expect(state().muted).toBe(false);
+    expect(room.micEnabled).toBe(true);
+  });
+
+  it("ensordecer durante la apertura corta el audio remoto ya y después el micrófono", async () => {
+    const { controller, room, state, finish } = await opening();
+    const audio = subscribe(room, "otro-audio") as HTMLAudioElement;
+    controller.toggleDeafen();
+    expect(audio.muted).toBe(true);
+    await finish();
+    expect(state().deafened).toBe(true);
+    expect(room.micEnabled).toBe(false);
+    expect(audio.muted).toBe(true);
+  });
+
+  it("salir con la apertura colgada no retiene la cola de la sala nueva, y la captura vieja no queda viva", async () => {
+    const { controller, rooms, room, state, finish } = await opening();
+    await controller.join(B);
+    controller.toggleMute();
+    await vi.waitFor(() => expect(state().muted).toBe(true));
+    expect(rooms[1]!.micEnabled).toBe(false);
+    await finish();
+    expect(room.micTrack?.readyState).toBe("ended");
+    expect(room.micCalls).toEqual([true]);
+    expect(rooms[1]!.micCalls).toEqual([true, false]);
+  });
+
+  it("si al silenciar la pista sigue emitiendo sin dar error, no se muestra ni se anuncia silenciado", async () => {
+    const { controller, api, rooms } = start();
+    await controller.join(A);
+    rooms[0]!.micDisableSilent = true;
+    controller.toggleMute();
+    await vi.waitFor(() => expect(controller.getSnapshot()?.notice).toMatch(/sigue activo/));
+    expect(controller.getSnapshot()).toMatchObject({ muted: false, deafened: false });
+    expect(rooms[0]!.micEnabled).toBe(true);
+    expect(rooms[0]!.micCalls).toEqual([true, false, false]);
+    expect(api.setMine).not.toHaveBeenCalledWith("s1", true, expect.anything());
+  });
+
+  it("si la apertura falla, lo pulsado mientras tanto no vuelve a intentar abrirlo", async () => {
+    const { controller, room, state, finish } = await opening();
+    controller.toggleMute();
+    controller.toggleMute();
+    room.micEnableError = Object.assign(new Error("denegado"), { name: "NotAllowedError" });
+    await finish();
+    expect(state()).toMatchObject({ muted: true, listenOnly: true });
+    expect(room.micCalls).toEqual([true]);
+  });
+
+  describe("la intención pulsada se conserva al cambiar de sala", () => {
+    it("ensordecer y cambiar de canal antes de aplicarse: se entra ensordecido y sin abrir el micrófono", async () => {
+      const { controller, api, rooms, state } = await opening();
+      controller.toggleDeafen();
+      expect(state().deafened).toBe(false);
+      await controller.join(B);
+      expect(state()).toMatchObject({ channelId: "cb", deafened: true });
+      expect(rooms[1]!.micCalls).toEqual([]);
+      expect((subscribe(rooms[1]!, "en-b") as HTMLAudioElement).muted).toBe(true);
+      await vi.waitFor(() => expect(api.setMine).toHaveBeenLastCalledWith("s1", true, true));
+    });
+
+    it("silenciar y cambiar de canal: se entra silenciado y sin abrir el micrófono", async () => {
+      const { controller, rooms, state } = await opening();
+      controller.toggleMute();
+      await controller.join(B);
+      expect(state()).toMatchObject({ muted: true, deafened: false });
+      expect(rooms[1]!.micCalls).toEqual([]);
+    });
+
+    it.each([
+      ["dos veces silenciar", (c: VoiceController) => { c.toggleMute(); c.toggleMute(); }],
+      ["dos veces ensordecer", (c: VoiceController) => { c.toggleDeafen(); c.toggleDeafen(); }],
+      ["ensordecer y silenciar", (c: VoiceController) => { c.toggleDeafen(); c.toggleMute(); }],
+    ])("%s se anula", async (_name, press) => {
+      const { controller, rooms, state } = await opening();
+      press(controller);
+      await controller.join(B);
+      expect(state()).toMatchObject({ muted: false, deafened: false });
+      expect(rooms[1]!.micCalls).toEqual([true]);
+    });
+
+    it("«Volver a entrar» tras una caída también la conserva", async () => {
+      const { controller, rooms, room, state } = await opening();
+      controller.toggleDeafen();
+      room.emit(RoomEvent.Disconnected, DisconnectReason.SERVER_SHUTDOWN);
+      controller.retry();
+      await vi.waitFor(() => expect(state().status).toBe("connected"));
+      expect(state().deafened).toBe(true);
+      expect(rooms[1]!.micCalls).toEqual([]);
+    });
+
+    it("salir del todo la olvida", async () => {
+      const { controller, rooms, state } = await opening();
+      controller.toggleDeafen();
+      await controller.leave();
+      await controller.join(B);
+      expect(state()).toMatchObject({ muted: false, deafened: false });
+      expect(rooms[1]!.micCalls).toEqual([true]);
+    });
+
+    it("lo encolado en la sala vieja no se aplica a la nueva cuando su apertura termina después", async () => {
+      const { controller, api, rooms, state, finish } = await opening();
+      controller.toggleMute();
+      await controller.join(B);
+      await finish();
+      expect(state()).toMatchObject({ channelId: "cb", muted: true });
+      expect(rooms[1]!.micCalls).toEqual([]);
+      expect(api.setMine).toHaveBeenLastCalledWith("s1", true, false);
+    });
+
+    it("una vez heredada no vuelve a mandar en el siguiente cambio de canal", async () => {
+      const { controller, rooms, state } = await opening();
+      // Dos pulsaciones: la intención heredada es «sin silenciar».
+      controller.toggleMute();
+      controller.toggleMute();
+      await controller.join(B);
+      // Después se queda silenciado sin pulsar nada (silencio del servidor).
+      rooms[1]!.localParticipant.permissions = { canPublish: false };
+      rooms[1]!.emit(RoomEvent.ParticipantPermissionsChanged, undefined, rooms[1]!.localParticipant);
+      await vi.waitFor(() => expect(state().muted).toBe(true));
+      await controller.join(A);
+      expect(state().muted).toBe(true);
+      expect(rooms[2]!.micCalls).toEqual([]);
+    });
+
+    it("una pulsación que termina de aplicarse no borra la intención de la siguiente", async () => {
+      const { controller, rooms } = start();
+      await controller.join(A);
+      const room = rooms[0]!;
+      const first = deferred();
+      room.micGate = first;
+      controller.toggleMute();
+      await vi.waitFor(() => expect(room.micCalls).toEqual([true, false]));
+      controller.toggleMute();
+      // La segunda (volver a hablar) se queda a medias.
+      room.micOpenGate = deferred();
+      first.resolve();
+      await vi.waitFor(() => expect(room.micCalls).toEqual([true, false, true]));
+      expect(controller.getSnapshot()?.muted).toBe(true);
+      await controller.join(B);
+      expect(controller.getSnapshot()).toMatchObject({ muted: false });
+      expect(rooms[1]!.micCalls).toEqual([true]);
+    });
+
+    it("si silenciar falla y se deshace, la intención también", async () => {
+      const { controller, rooms } = start();
+      await controller.join(A);
+      rooms[0]!.micDisableFails = true;
+      controller.toggleMute();
+      await vi.waitFor(() => expect(controller.getSnapshot()?.notice).toMatch(/sigue activo/));
+      await controller.join(B);
+      expect(controller.getSnapshot()).toMatchObject({ muted: false });
+      expect(rooms[1]!.micCalls).toEqual([true]);
+    });
   });
 });
 
