@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/felipechavez/somoscotorra/compare/0.6.0...0.7.0) (2026-12-24)
+
+
+### Funcionalidades
+
+* **web:** mostrar las transmisiones al abrir la vista y corregir silenciar al entrar a voz ([5bd6e66](https://github.com/felipechavez/somoscotorra/commit/5bd6e665af928a2fc9a613d2c37c4a44eacff30a))
+* **web:** ver varias transmisiones a la vez y elegir cuál suena ([8a7514c](https://github.com/felipechavez/somoscotorra/commit/8a7514cc56632424ef45f20b1f8b38a0ee22fe7f))
+
 ## [0.6.0](https://github.com/felipechavez/somoscotorra/compare/0.5.0...0.6.0) (2026-12-21)
 
 
