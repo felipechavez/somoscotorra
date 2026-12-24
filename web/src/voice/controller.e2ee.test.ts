@@ -162,6 +162,48 @@ describe("VoiceController: canales con cifrado de extremo a extremo", () => {
     expect(anaAudio!.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
   });
 
+  it("un audio de pantalla sin cifrar no se anuncia como audio, y se recalcula si cambia el cifrado de la pista", async () => {
+    const { controller, rooms } = setup();
+    await controller.join(CHANNEL, undefined, SHARED);
+    const room = rooms[0]!;
+    const remote = new FakeRemote("ana");
+    const video = publication(true, Track.Source.ScreenShare);
+    const audio = publication(false, Track.Source.ScreenShareAudio);
+    remote.trackPublications.set(video.trackSid, video).set(audio.trackSid, audio);
+    room.remoteParticipants.set("ana", remote);
+    room.emit(RoomEvent.TrackPublished, video, remote);
+
+    controller.watch("ana");
+    const hasAudio = () => controller.getSnapshot()?.streams[0]?.audio;
+    expect(hasAudio()).toBe(false);
+    expect(audio.setSubscribed).not.toHaveBeenCalled();
+
+    audio.isEncrypted = true;
+    room.emit(RoomEvent.ParticipantEncryptionStatusChanged, true, remote);
+    expect(hasAudio()).toBe(true);
+    expect(audio.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("abrir la vista no suscribe la pantalla que llega sin cifrar", async () => {
+    const { controller, rooms } = setup();
+    await controller.join(CHANNEL, undefined, SHARED);
+    const room = rooms[0]!;
+    controller.openStage();
+    controller.attachStage();
+    const share = (identity: string, isEncrypted: boolean) => {
+      const remote = new FakeRemote(identity);
+      const video = publication(isEncrypted, Track.Source.ScreenShare);
+      remote.trackPublications.set(video.trackSid, video);
+      room.remoteParticipants.set(identity, remote);
+      room.emit(RoomEvent.TrackPublished, video, remote);
+      return video;
+    };
+    const encrypted = share("ana", true);
+    const plain = share("beto", false);
+    expect(encrypted.setSubscribed).toHaveBeenCalledWith(true);
+    expect(plain.setSubscribed).not.toHaveBeenCalled();
+  });
+
   it("si el navegador no admite E2EE no entra ni pide token", async () => {
     const { controller, api, rooms } = setup({ supported: false });
     await controller.join(CHANNEL, undefined, SHARED);

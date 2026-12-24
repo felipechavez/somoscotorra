@@ -56,6 +56,16 @@ Estado: implementación en curso, sin tareas verificadas (0 de 7). Una casilla s
   - Pruebas e2e: no aplica; el audio real, la fluidez y el aspecto se valoran a mano.
   - Hecho cuando: el usuario confirma los seis puntos de la verificación manual de [plan.md](plan.md).
 
+## 2. Vista previa inmediata
+
+- [ ] **T-08** Mostrar todas las transmisiones al abrir la vista.
+  - Requisitos: RF-07, RF-10.
+  - Archivos: `src/voice/controller.ts`, `VoiceContext.tsx`, sus pruebas, `e2e/pantalla.spec.ts`, `docs/referencia.md`.
+  - Dependencias: T-01 a T-03.
+  - Pruebas unitarias: un caso por criterio de RF-10, incluida la no suscripción de pistas sin cifrar.
+  - Pruebas e2e: el escenario de vista previa inmediata de [plan.md](plan.md).
+  - Hecho cuando: pasan las unitarias y las e2e de pantalla, cifrado y moderación.
+
 ## Trazabilidad requisito a tareas
 
 | Requisito | Tareas |
@@ -69,6 +79,7 @@ Estado: implementación en curso, sin tareas verificadas (0 de 7). Una casilla s
 | RF-07 Empiezan o terminan | T-01, T-04, T-06, T-07 |
 | RF-08 Canales cifrados | T-01, T-06, T-07 |
 | RF-09 Limpieza | T-01, T-06 |
+| RF-10 Vista previa inmediata | T-08 |
 | RNF-01 Accesibilidad | T-03, T-06, T-07 |
 | RNF-02 Estabilidad de la interfaz | T-01, T-03, T-06 |
 | RNF-03 Alcance técnico | T-06 |

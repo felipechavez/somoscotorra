@@ -4,17 +4,18 @@ import type { ScreenStream } from "./screen";
 import { StreamStage } from "./StreamStage";
 
 const voice = vi.hoisted(() => ({
-  session: null as { streams: unknown[]; watching: string[]; listening: string | null } | null,
+  session: null as { streams: unknown[]; watching: string[]; listening: string | null; deafened: boolean } | null,
   watch: vi.fn(), unwatch: vi.fn(), watchAll: vi.fn(), unwatchAll: vi.fn(), listen: vi.fn(),
   release: vi.fn(),
+  attachStage: () => () => undefined,
   attachVideo: vi.fn(),
 }));
 vi.mock("./VoiceContext", () => ({ useVoice: () => voice }));
 
 const stream = (userId: string, name: string, local = false): ScreenStream => ({ userId, name, local, audio: false, live: true });
 const streams = [stream("u1", "Ana Ficticia"), stream("u2", "Beto Ficticio"), stream("u3", "Yo", true)];
-const show = (watching: string[], list: ScreenStream[] = streams, listening: string | null = null) => {
-  voice.session = { streams: list, watching, listening };
+const show = (watching: string[], list: ScreenStream[] = streams, listening: string | null = null, deafened = false) => {
+  voice.session = { streams: list, watching, listening, deafened };
   voice.attachVideo.mockImplementation((userId: string) => () => voice.release(userId));
   return <StreamStage />;
 };
@@ -70,6 +71,19 @@ describe("StreamStage", () => {
     expect(within(viewer("Pantalla de Ana Ficticia")).getByText("Con sonido")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Silenciar la transmisión de Ana Ficticia" }));
     expect(voice.listen).toHaveBeenLastCalledWith(null);
+  });
+
+  it("ensordecido no hay marca ni borde de sonido, y vuelven al dejar de estarlo", () => {
+    const list = [{ ...streams[0]!, audio: true }];
+    const { rerender } = render(show(["u1"], list, "u1", true));
+    expect(screen.queryByText("Con sonido")).toBeNull();
+    expect(viewer("Pantalla de Ana Ficticia").classList.contains("sounding")).toBe(false);
+    // La elección se conserva.
+    expect(screen.getByRole("button", { name: "Silenciar la transmisión de Ana Ficticia" })).toBeTruthy();
+
+    rerender(show(["u1"], list, "u1", false));
+    expect(screen.getByText("Con sonido")).toBeTruthy();
+    expect(viewer("Pantalla de Ana Ficticia").classList.contains("sounding")).toBe(true);
   });
 
   it("«Dejar de ver todas» solo aparece mirando dos o más", () => {

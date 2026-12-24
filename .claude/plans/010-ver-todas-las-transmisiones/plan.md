@@ -33,6 +33,8 @@ Rutas relativas a `web/`, salvo que se indique otra cosa. Las líneas son las de
 
 `syncStreams` quita solo las que terminaron y conserva el mismo array si nada cambia.
 
+**Vista abierta (T-08).** El controlador guarda `stageOpen` en la sesión y las cerradas a mano. `syncStreams` añade las que faltan solo con la vista abierta; `openStage` y `closeStage` sustituyen al estado de React. `join` con una transmisión pedida abre la vista. `StreamStage` avisa con `attachStage` de que está en pantalla; sin ella no se mira nada solo y al desmontarse (en diferido, por StrictMode) se sueltan los vídeos no escuchados. Lo cerrado a mano se guarda por emisión (trackSid remoto o pista local), así una reconexión no lo reabre.
+
 **Contexto (T-02).** Expone las cinco operaciones. `watchFrom` no cambia de forma: ahora añade.
 
 **Vista (T-03).** `StreamStage` pinta un `StreamViewer` por transmisión mirada, con `key` por usuario. Cada visor gestiona su vídeo y su pantalla completa. Al cerrarse, sale de pantalla completa solo si era el suyo.
@@ -43,8 +45,8 @@ Rutas relativas a `web/`, salvo que se indique otra cosa. Las líneas son las de
 
 ## Archivos afectados
 
-- **Código:** `src/voice/controller.ts`, `src/voice/VoiceContext.tsx`, `src/voice/StreamStage.tsx`, `src/styles.css`.
-- **Pruebas:** `src/voice/controller.test.ts`, `src/voice/VoicePanel.test.tsx` (tipo de `watching`), `src/voice/StreamStage.test.tsx` (nuevo), `e2e/pantalla.spec.ts`.
+- **Código:** `src/voice/controller.ts`, `src/voice/screen.ts`, `src/voice/VoiceContext.tsx`, `src/voice/StreamStage.tsx`, `src/styles.css`.
+- **Pruebas:** `src/voice/controller.test.ts`, `src/voice/controller.e2ee.test.ts`, `src/voice/screen.test.ts`, `src/voice/VoicePanel.test.tsx` (tipo de `watching`), `src/voice/StreamStage.test.tsx` (nuevo), `e2e/pantalla.spec.ts`.
 - **Documentación:** `docs/referencia.md:140-142`.
 
 ## Riesgos y mitigación
@@ -53,8 +55,8 @@ Rutas relativas a `web/`, salvo que se indique otra cosa. Las líneas son las de
 |---|---|
 | Muchas transmisiones consumen red y CPU | Solo se suscribe lo que se mira y `adaptiveStream` ajusta la capa al tamaño; se comprueba a mano. Sin límite por ahora |
 | Silenciar y volver a escuchar muy seguido puede dejar la pista sin reproducir | Si el SDK aún la conserva, se vuelve a enganchar; se comprueba a mano |
-| Al volver al chat, lo que se mira sigue suscrito y el audio elegido sigue sonando (ya ocurría con una) | «Silenciar» o «Dejar de ver todas» |
-| Una reconexión completa de LiveKit retira a los participantes y vacía lo que se miraba (ya ocurría con una) | Se vuelve a pulsar «Ver todas». Recordarlo queda fuera de alcance |
+| Al volver al chat o salir de la vista, el audio elegido sigue sonando y su pista sigue suscrita | Los demás vídeos se sueltan; «Silenciar» antes de salir lo suelta todo |
+| Una reconexión completa de LiveKit retira a los participantes | Con la vista abierta se vuelven a ver, menos las cerradas a mano; el audio elegido se pierde (ya ocurría) |
 | En un canal cifrado, una transmisión sin cifrar deja su visor en «Cargando…» (ya ocurría con «Ver») | No se suscribe, que es lo exigido; la lista de participantes ya avisa de que emite sin cifrar |
 | Dos personas con el mismo nombre visible dan visores con el mismo nombre accesible | El nombre no es único en la API. Se acepta: también pasa hoy en la lista |
 | La cuadrícula desborda en pantallas estrechas | E2e con dos visores a 360, 800 y 1280 px |
@@ -69,6 +71,8 @@ Rutas relativas a `web/`, salvo que se indique otra cosa. Las líneas son las de
 1. C pulsa «Ver todas» y los dos vídeos avanzan.
 2. A 360, 800 y 1280 px, la página no desborda en horizontal.
 3. A deja de compartir: se cierra su visor y el vídeo de B sigue avanzando.
+
+Otro escenario (T-08) comprueba que abrir la vista muestra los vídeos, que uno nuevo aparece solo, que uno cerrado no se reabre y que al volver al chat no se recibe vídeo.
 
 El mismo escenario comprueba que «Ver todas» no añade audios de pantalla, que «Escuchar» añade solo uno, que cambiar de una a otra sigue dejando uno y que «Dejar de ver todas» quita los visores.
 

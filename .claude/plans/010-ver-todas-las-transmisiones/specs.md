@@ -36,7 +36,7 @@ Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.
 
 - Cada visor muestra su título, «Cargando la transmisión…» hasta que llega el vídeo, «Pantalla completa» (si el navegador la admite) y «Dejar de ver».
 - El visor de una transmisión ajena con audio tiene además «Escuchar» o «Silenciar»; la propia y las que no comparten audio, no.
-- El visor que suena se distingue con un texto, no solo con color.
+- El visor que suena se distingue con un texto, no solo con color. Ensordecido no hay marca, aunque la elección se conserva.
 - «Pantalla completa» amplía solo ese visor.
 - Si se cierra el visor que está en pantalla completa, se sale de ella; si se cierra otro, no.
 - Con una sola transmisión mirada, la vista tiene el aspecto anterior.
@@ -62,7 +62,7 @@ Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.
 
 **Criterios de aceptación**
 
-- Dado que se miran todas, cuando empieza otra, entonces aparece en la lista, no se abre sola y «Ver todas» vuelve a estar habilitado.
+- Con la vista abierta, cuando empieza otra, entonces aparece sola y sin audio. Con la vista cerrada no se suscribe nada.
 - Dado que se miran varias, cuando una termina, entonces se cierra solo su visor y las demás siguen sin volver a suscribirse.
 
 ### RF-08 Canales cifrados
@@ -70,12 +70,25 @@ Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.
 **Criterios de aceptación**
 
 - En un canal cifrado, «Ver» y «Ver todas» nunca suscriben una pista que no conste como cifrada.
+- Un audio de pantalla sin cifrar en un canal cifrado no se ofrece: sin «con audio», «Escuchar» ni «Con sonido».
 
 ### RF-09 Limpieza
 
 **Criterios de aceptación**
 
 - Al salir, cambiar de canal, perder la sala o ser expulsado, no queda ninguna transmisión mirada ni ningún vídeo o audio de pantalla activo.
+
+### RF-10 Vista previa inmediata
+
+**Criterios de aceptación**
+
+- Al abrir la vista de transmisiones se ven todas las disponibles, incluida la propia, sin audio; si ya sonaba una, sigue.
+- Lo cerrado a mano («Dejar de ver», «Dejar de ver todas») no se reabre mientras la vista siga abierta; si esa persona deja de compartir y vuelve, cuenta como nueva. «Ver» y «Ver todas» las recuperan.
+- «Ver» del listado abre la vista con todas y da el audio a la elegida.
+- Al volver al chat se dejan de ver todas menos la que se escucha; al reabrir se muestran todas otra vez.
+- Mientras la vista no está en pantalla (otro servidor, ajustes, inicio) ocurre lo mismo y no se suscribe nada solo; al volver sigue siendo la vista elegida.
+- Una reconexión completa de LiveKit no reabre lo cerrado a mano. Quien deja de compartir y vuelve a empezar cuenta como nuevo.
+- Abrir sola una transmisión no cambia lo que se escucha ni cancela un «Ver» pendiente.
 
 ## Requisitos no funcionales
 

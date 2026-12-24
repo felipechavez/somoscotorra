@@ -7,7 +7,7 @@ export interface ScreenStream {
   userId: string;
   name: string;
   local: boolean;
-  /** Publica también audio del sistema. */
+  /** Publica también audio del sistema que se puede escuchar (en un canal cifrado, solo si la pista va cifrada). */
   audio: boolean;
   /** Ya hay vídeo que mostrar (la propia siempre; la ajena, cuando llega la suscripción). */
   live: boolean;

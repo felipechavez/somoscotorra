@@ -28,6 +28,7 @@ Que quien está en un canal de voz pueda ver a la vez todas las transmisiones de
 - «Ver todas» abre de una vez todas las transmisiones del canal.
 - Cada transmisión tiene su visor, con «Pantalla completa» y «Dejar de ver» propios.
 - «Ver» añade una transmisión sin quitar las demás.
+- Al abrir la vista de transmisiones se ven todas de inmediato, sin audio.
 - «Dejar de ver todas» cierra de una vez las abiertas.
 - Se ven varias, pero suena como máximo una, elegida por el usuario.
 - Con una sola transmisión, la vista conserva el aspecto actual.
@@ -38,11 +39,14 @@ Que quien está en un canal de voz pueda ver a la vez todas las transmisiones de
 2. Este trabajo es el sprint 10.
 3. «sí, agrega el botón «Dejar de ver todas», pero es posible poder solo visualizar pero sin audio. pero si seleccionas una que sea con audio si es que esta compartido?»: hay botón «Dejar de ver todas», se puede mirar sin sonido y suena solo la transmisión elegida. Sustituye a la decisión por defecto anterior, por la que sonaban todas.
 
+4. «funciona, es posible hacer que funcione con vista previa de inmediato?»: al abrir la vista se muestran todas las transmisiones, sin audio. Sustituye a la decisión por defecto anterior, por la que no se abrían solas.
+
 ## Decisiones por defecto
 
 Fijadas por la sesión principal para la implementación. El usuario puede cambiarlas.
 
-- **Nada se abre solo.** Hay que pulsar «Ver» o «Ver todas». Las transmisiones que empiezan después aparecen en la lista.
+- **Con la vista abierta se ven todas**, también las que empiezan después. Lo cerrado a mano no se reabre mientras siga abierta. Con la vista cerrada no se abre nada solo.
+- **Al volver al chat** se dejan de ver todas menos la que se escucha.
 - **«Ver todas»** aparece con dos o más transmisiones e incluye la vista previa propia.
 - **«Ver» añade**, también desde el listado de canales; antes sustituía a la que se miraba.
 - **«Ver todas» abre sin audio**; si ya se escuchaba una, esa sigue sonando.

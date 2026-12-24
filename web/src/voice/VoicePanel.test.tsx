@@ -7,7 +7,7 @@ import { VoiceDockProvider, useVoiceDockSlot } from "./VoiceDock";
 const session = {
   serverId: "s1", serverName: "Servidor ficticio", channelId: "c1", channelName: "Sala ficticia", e2ee: false,
   status: "connected", muted: false, deafened: false, listenOnly: false, audioBlocked: false, notice: null, error: null,
-  canRetry: true, speaking: [], inputs: [], outputs: [], inputId: "", outputId: "", streams: [], watching: [], listening: null,
+  canRetry: true, speaking: [], inputs: [], outputs: [], inputId: "", outputId: "", streams: [], watching: [], listening: null, stageOpen: false,
   screenSharing: false, screenPending: false, screenNotice: null, micBlocked: false, screenAllowed: true,
   encryption: {}, pushToTalk: false, transmitting: false,
 };

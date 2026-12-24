@@ -3,9 +3,10 @@ import { ScreenIcon } from "../components/icons";
 import { supportsFullscreen, type ScreenStream } from "./screen";
 import { useVoice } from "./VoiceContext";
 
-/** Vista de transmisiones de la sala: un visor por cada transmisión elegida y la lista de todas. El vídeo solo se pide mientras se mira. */
+/** Vista de transmisiones de la sala: un visor por cada transmisión que se mira (al abrirla, todas) y la lista de todas. El vídeo solo se pide mientras se mira. */
 export function StreamStage() {
-  const { session, watch, unwatch, watchAll, unwatchAll } = useVoice();
+  const { session, watch, unwatch, watchAll, unwatchAll, attachStage } = useVoice();
+  useEffect(() => attachStage(), [attachStage]);
 
   if (!session) return null;
   const streams = session.streams;
@@ -15,7 +16,7 @@ export function StreamStage() {
     <section className="stage" aria-label="Transmisiones de la sala">
       {watched.length > 0 ? (
         <div className={watched.length > 1 ? "stage-grid multiple" : "stage-grid"}>
-          {watched.map((s) => <StreamViewer key={s.userId} stream={s} listening={session.listening === s.userId} />)}
+          {watched.map((s) => <StreamViewer key={s.userId} stream={s} listening={session.listening === s.userId} deafened={session.deafened} />)}
         </div>
       ) : (
         <div className="channel-empty stage-empty">
@@ -58,7 +59,7 @@ export function StreamStage() {
 
 const streamLabel = (s: ScreenStream) => (s.local ? "tu pantalla" : `la transmisión de ${s.name}`);
 
-function StreamViewer({ stream, listening }: { stream: ScreenStream; listening: boolean }) {
+function StreamViewer({ stream, listening, deafened }: { stream: ScreenStream; listening: boolean; deafened: boolean }) {
   const { unwatch, listen, attachVideo } = useVoice();
   const videoRef = useRef<HTMLVideoElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -85,7 +86,8 @@ function StreamViewer({ stream, listening }: { stream: ScreenStream; listening: 
 
   const title = stream.local ? "Vista previa de tu pantalla" : `Pantalla de ${stream.name}`;
   const hasAudio = stream.audio && !stream.local;
-  const sounding = hasAudio && listening;
+  // Ensordecido no suena nada: la elección se conserva, pero sin marca.
+  const sounding = hasAudio && listening && !deafened;
   const toggleFullscreen = () => {
     const box = boxRef.current;
     if (!box) return;
