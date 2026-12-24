@@ -1696,3 +1696,155 @@ describe("VoiceController: micrófono mientras se abre al entrar", () => {
     });
   });
 });
+
+describe("permiso de micrófono antes de conectar", () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  afterEach(() => {
+    if (original) Object.defineProperty(navigator, "mediaDevices", original);
+    else delete (navigator as { mediaDevices?: unknown }).mediaDevices;
+    localStorage.clear();
+  });
+
+  /** `getUserMedia` simulado: cada captura concedida queda en `tracks` para comprobar que se detiene. */
+  function fakeMedia(behaviour: () => Promise<void> = async () => undefined) {
+    const tracks: FakeMediaTrack[] = [];
+    const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+      void constraints;
+      await behaviour();
+      const track = new FakeMediaTrack();
+      tracks.push(track);
+      return { getTracks: () => [track] };
+    });
+    Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
+    return { getUserMedia, tracks };
+  }
+  const fails = (name: string) => () => Promise.reject(Object.assign(new Error("x"), { name }));
+  const states = (tracks: FakeMediaTrack[]) => tracks.map((track) => track.readyState);
+
+  it("se pide antes del token y de conectar, sigue viva mientras conecta y se detiene al quedar dentro", async () => {
+    const gate = deferred<void>();
+    const { getUserMedia, tracks } = fakeMedia();
+    const { controller, api, rooms } = start((r) => { r.connectGate = gate; });
+    const joining = controller.join(A);
+    await vi.waitFor(() => expect(rooms[0]?.connects).toBe(1));
+    expect(getUserMedia.mock.invocationCallOrder[0]!).toBeLessThan(api.token.mock.invocationCallOrder[0]!);
+    expect(states(tracks)).toEqual(["live"]);
+    expect(rooms[0]!.micCalls).toEqual([]);
+    gate.resolve();
+    await joining;
+    expect(states(tracks)).toEqual(["ended"]);
+    expect(rooms[0]!.micCalls).toEqual([true]);
+  });
+
+  it("usa el micrófono elegido como preferencia, sin exigirlo", async () => {
+    localStorage.setItem("somoscotorra.voice.input", "mic-ficticio");
+    const { getUserMedia } = fakeMedia();
+    const { controller } = start();
+    await controller.join(A);
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: { deviceId: { ideal: "mic-ficticio" } } });
+  });
+
+  it.each(["NotAllowedError", "NotFoundError"])("con %s entra solo escuchando, con un único aviso y sin volver a pedirlo", async (name) => {
+    const { getUserMedia } = fakeMedia(fails(name));
+    const { controller, api, rooms } = start();
+    await controller.join(A);
+    expect(controller.getSnapshot()).toMatchObject({ status: "connected", listenOnly: true, muted: true, error: null });
+    expect(controller.getSnapshot()?.notice).toBeTruthy();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(rooms[0]!.micCalls).toEqual([]);
+    await vi.waitFor(() => expect(api.setMine).toHaveBeenCalledWith("s1", true, false));
+  });
+
+  it("otro fallo de captura no decide nada: el micrófono se intenta abrir como siempre", async () => {
+    fakeMedia(fails("NotReadableError"));
+    const { controller, rooms } = start();
+    await controller.join(A);
+    expect(rooms[0]!.micCalls).toEqual([true]);
+    expect(controller.getSnapshot()).toMatchObject({ status: "connected", listenOnly: false, notice: null });
+  });
+
+  it.each([
+    ["el token", "token"],
+    ["la conexión", "connect"],
+    ["el modo de cifrado", "mode"],
+  ])("se detiene si falla %s", async (_name, step) => {
+    const { tracks } = fakeMedia();
+    const { controller, api } = start((r) => {
+      if (step !== "connect") return;
+      r.connectGate = deferred();
+      r.connectGate.promise.catch(() => undefined);
+      r.connectGate.reject(new Error("sin red"));
+    });
+    if (step === "token") api.token.mockRejectedValueOnce(new ApiError(500, "Error", "x"));
+    if (step === "mode") api.token.mockResolvedValueOnce({ url: "ws://livekit.invalid", token: "prueba", room: "r", e2ee: true });
+    await controller.join(A);
+    expect(controller.getSnapshot()?.status).toBe("disconnected");
+    expect(states(tracks)).toEqual(["ended"]);
+  });
+
+  it("colgar mientras conecta la detiene al momento", async () => {
+    const gate = deferred<void>();
+    const { tracks } = fakeMedia();
+    const { controller, rooms } = start((r) => { r.connectGate = gate; });
+    const joining = controller.join(A);
+    await vi.waitFor(() => expect(rooms[0]?.connects).toBe(1));
+    void controller.leave();
+    expect(states(tracks)).toEqual(["ended"]);
+    gate.resolve();
+    await joining;
+    expect(controller.getSnapshot()).toBeNull();
+  });
+
+  it("colgar con el aviso de permiso abierto: al concederlo después se detiene y no se conecta", async () => {
+    const prompt = deferred<void>();
+    const { getUserMedia, tracks } = fakeMedia(() => prompt.promise);
+    const { controller, api, rooms } = start();
+    const joining = controller.join(A);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+    void controller.leave();
+    prompt.resolve();
+    await joining;
+    expect(states(tracks)).toEqual(["ended"]);
+    expect(api.token).not.toHaveBeenCalled();
+    expect(rooms).toHaveLength(0);
+    expect(controller.getSnapshot()).toBeNull();
+  });
+
+  it("cambiar de canal con el aviso abierto: solo entra la segunda petición y no queda ninguna captura", async () => {
+    const prompt = deferred<void>();
+    const { getUserMedia, tracks } = fakeMedia(() => prompt.promise);
+    const { controller, rooms } = start();
+    const first = controller.join(A);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+    const second = controller.join(B);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    prompt.resolve();
+    await Promise.all([first, second]);
+    expect(states(tracks)).toEqual(["ended", "ended"]);
+    expect(rooms).toHaveLength(1);
+    expect(controller.getSnapshot()).toMatchObject({ channelId: "cb", status: "connected", listenOnly: false });
+  });
+
+  it("silenciado, silenciado por un moderador o con push-to-talk pide el permiso pero no publica audio", async () => {
+    const { tracks } = fakeMedia();
+    const muted = start();
+    await muted.controller.join(A);
+    muted.controller.toggleMute();
+    await vi.waitFor(() => expect(muted.controller.getSnapshot()?.muted).toBe(true));
+    await muted.controller.join(B);
+    expect(muted.rooms[1]!.micCalls).toEqual([]);
+
+    const moderated = start((r) => { r.localParticipant.permissions = { canPublish: false }; });
+    await moderated.controller.join(A);
+    expect(moderated.controller.getSnapshot()).toMatchObject({ micBlocked: true, listenOnly: false });
+    expect(moderated.rooms[0]!.micCalls).not.toContain(true);
+
+    const ptt = start();
+    ptt.controller.setPushToTalk(true);
+    await ptt.controller.join(A);
+    expect(ptt.rooms[0]!.micCalls).not.toContain(true);
+
+    expect(tracks).toHaveLength(4);
+    expect(states(tracks).every((s) => s === "ended")).toBe(true);
+  });
+});

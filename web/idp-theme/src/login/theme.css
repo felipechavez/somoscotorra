@@ -18,17 +18,10 @@
   display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.25rem 2.25rem; margin: 0 0 0.75rem; padding-left: 2rem;
   list-style: decimal; font-family: var(--font-mono); font-size: 0.875rem;
 }
-.kc-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
 .kc-check { display: flex; align-items: flex-start; gap: 0.5rem; margin-block: 0.75rem; }
 .kc-check input { min-height: 0; margin-top: 0.2rem; accent-color: var(--accent); }
 .kc-choices { display: flex; flex-direction: column; gap: 0.5rem; margin: 0 0 1rem; border: 0; padding: 0; }
-.kc-choices input { min-height: 0; margin-right: 0.5rem; accent-color: var(--accent); }
+.kc-choices input { min-height: 0; margin-right: 0.5rem; vertical-align: -3px; accent-color: var(--accent); }
 .kc-options { display: flex; flex-direction: column; gap: 0.5rem; }
 .auth-form .kc-options button[type="submit"] { display: flex; flex-direction: column; align-items: flex-start; padding-block: 0.75rem; text-align: left; }
 .kc-options small { color: var(--muted); font-weight: 400; }
-
-@media print {
-  .auth-preview, .kc-actions, .auth-form form, .auth-footer { display: none; }
-  .auth-layout, .auth-layout :is(h1, p, li) { background: white; color: black; }
-  .auth-layout { display: block; }
-}

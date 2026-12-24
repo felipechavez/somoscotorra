@@ -82,6 +82,7 @@
   /* Texto oscuro sobre --danger, como en el mockup (Chat Simplificado.dc.html:279); con blanco el contraste era de ~2,9:1. */
   --on-danger: var(--accent-contrast);
   --ok: #6be3a4;
+  --warn: #ff9f45;
   --owner: #f3c46b;
   --avatar: #8b7bff;
   /* Colores de uso puntual y transparencias (derivados de los anteriores) */
@@ -94,8 +95,6 @@
   --owner-soft: rgba(243, 196, 107, 0.25);
   --room-bg: #1f2119; /* tarjeta de la sala de voz con la propia sesión dentro */
   --room-border: #3d4a22;
-  --ink-soft: rgba(17, 17, 20, 0.12); /* controles sobre la tarjeta lima de voz */
-  --ink-softer: rgba(17, 17, 20, 0.2);
   /* Pulso de quien habla en el panel decorativo de las pantallas de acceso. */
   --accent-pulse: rgba(198, 243, 107, 0.55);
   /* Formas */
@@ -135,6 +134,11 @@ button, select, input {
   background: var(--surface-1); padding: 0.5rem 0.75rem; min-height: 2.5rem;
 }
 input[readonly] { background: var(--bg-rail); }
+/* El `input` global es un campo de texto: sin este reinicio las casillas miden 2,5rem de alto y se descuadran de su etiqueta,
+   y la pista del deslizador queda metida hacia dentro respecto a los campos. Con `:where`, pesa lo mismo que `input`: cualquier
+   regla con clase (también las del tema de Keycloak, que carga esta hoja después de la suya) la ajusta sin más. */
+input:where([type="checkbox"], [type="radio"]) { flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
+input:where([type="range"]) { padding: 0; margin: 0; border: 0; background: transparent; }
 button {
   cursor: pointer; background: var(--accent); color: var(--accent-contrast);
   border-color: transparent; font-weight: 600;
@@ -172,14 +176,18 @@ button.password-toggle {
   width: 2.25rem; min-height: 2rem; padding: 0; background: none; color: var(--muted);
 }
 button.password-toggle:hover { color: var(--text); }
-.password-strength { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.25rem; --level-color: var(--danger); }
+/* La barra ocupa todo el ancho del campo. El nivel va fuera del flujo, a la derecha de la primera regla: no deja un hueco
+   cuando está vacío ni mueve nada al escribir. */
+.password-strength { position: relative; margin-top: 0.25rem; --level-color: var(--danger); }
 .password-strength[data-level="2"] { --level-color: var(--owner); }
 .password-strength[data-level="3"] { --level-color: var(--accent); }
 .password-strength[data-level="4"] { --level-color: var(--ok); }
-.password-bar { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.25rem; }
+.password-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.25rem; }
 .password-bar span { height: 4px; border-radius: var(--r-pill); background: var(--surface-4); }
 .password-bar span.on { background: var(--level-color); }
-.password-strength p { min-width: 3.5rem; margin: 0; text-align: right; font-size: 0.8rem; font-weight: 600; color: var(--level-color); }
+.password-strength p { position: absolute; top: calc(100% + 0.25rem); right: 0; margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--level-color); }
+/* En las pantallas de acceso la separación del campo es mayor. */
+.auth-form .password-strength p { top: calc(100% + 0.5rem); }
 .password-rules { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--muted); }
 .password-rules li { display: flex; align-items: center; gap: 0.4rem; }
 .password-rules li.met { color: var(--ok); }
@@ -190,6 +198,30 @@ button.password-toggle:hover { color: var(--text); }
 }
 .inline-form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; }
 .inline-form .field { margin-bottom: 0; }
+/* En pantallas estrechas los campos se apilan: todos al ancho completo, no cada uno al suyo. */
+@media (max-width: 40rem) { .inline-form .field { flex: 1 1 100%; } }
+/* Selector propio (components/Select.tsx). La lista es `fixed` y la coloca useAnchoredPosition. */
+button.select-trigger {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 10rem; max-width: 100%;
+  background: var(--surface-1); color: var(--text); border-color: var(--border-strong); font-weight: 400; text-align: left;
+}
+button.select-trigger:hover:not(:disabled), button.select-trigger[aria-expanded="true"] { background: var(--surface-hover); }
+button.select-trigger[aria-expanded="true"] { border-color: var(--accent); }
+button.select-trigger:disabled { cursor: not-allowed; }
+button.select-trigger svg { flex: none; color: var(--muted); }
+.select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-list {
+  position: fixed; z-index: 30; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+  box-shadow: 0 12px 32px var(--shadow); font-size: 0.875rem; font-weight: 400; text-align: left;
+}
+.select-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.45rem 0.6rem;
+  border-radius: 8px; cursor: pointer; overflow-wrap: anywhere;
+}
+.select-list li[data-active] { background: var(--surface-4); }
+.select-list li[aria-selected="true"] { color: var(--accent); }
+.select-list svg { flex: none; }
 
 /* 4. Autenticación */
 .auth-layout {
@@ -403,8 +435,13 @@ button.password-toggle:hover { color: var(--text); }
 .profile-role.role-owner { color: var(--owner); }
 .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-main); }
 .content-header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--border-subtle); }
-.content-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
-.content-hash { font-family: var(--font-mono); font-size: 20px; font-weight: 400; color: var(--accent); }
+/* Una línea, con elipsis solo si no cabe ni ocupando la fila entera. Sin `letter-spacing` negativo y con 3 px de holgura: con
+   `overflow-wrap: anywhere`, bastaba que el navegador calculara el ancho un píxel corto para partir la última letra. */
+.content-title {
+  min-width: 0; margin: 0; padding-inline-end: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 22px; font-weight: 800; line-height: 1.2;
+}
+.content-hash { margin-inline-end: 6px; font-family: var(--font-mono); font-size: 20px; font-weight: 400; color: var(--accent); }
 .view-switch { display: flex; gap: 4px; padding: 4px; border-radius: var(--r-md); background: var(--bg-segmented); }
 .view-switch button { min-height: 0; padding: 7px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 14px; }
 .view-switch button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
@@ -461,6 +498,10 @@ button.password-toggle:hover { color: var(--text); }
 
 /* 7. Ajustes */
 .settings { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+/* Sin el relleno lateral del enlace, «Volver…» comparte borde con el título. */
+.settings > header a.link { padding-inline: 0; }
+/* En Configuración de usuario, además, con el texto del menú lateral (su mismo relleno). */
+.settings.user-settings > header { padding-inline-start: 0.75rem; }
 .settings section { background: var(--bg-sidebar); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 1rem 1.25rem; margin-top: 1rem; }
 .danger-zone { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 /* Seguridad: métodos de verificación en dos pasos y aviso de reautenticación (modo oidc). */
@@ -485,7 +526,8 @@ button.password-toggle:hover { color: var(--text); }
 .avatar.big { font-size: 2.5rem; }
 .avatar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .avatar-actions .hint, .avatar-actions .alert { flex: 1 1 100%; margin: 0; }
-.owned-servers { margin: 0 0 1rem; padding-left: 1.25rem; }
+.owned-servers { margin: 0 0 1rem; padding-left: 0; }
+.owned-servers a.link { padding-inline: 0; }
 .rail-profile { display: grid; place-items: center; border-radius: 50%; text-decoration: none; }
 .rail-profile[aria-current="page"] .avatar { box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 4px var(--accent); }
 @media (max-width: 40rem) {
@@ -587,8 +629,9 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 /* El textarea no dibuja contorno propio: lo dibuja el contenedor, que es el control visible. */
 .composer-row:focus-within { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
 .composer-input { position: relative; flex: 1; min-width: 0; }
+/* `block`: como elemento en línea dejaba bajo sí el hueco de la línea base y el texto quedaba más alto que los botones. */
 .composer-row textarea {
-  min-height: 40px; max-height: 160px; padding: 8px 4px; border: 0; border-radius: 0; background: transparent;
+  display: block; min-height: 40px; max-height: 160px; padding: 8px 4px; border: 0; border-radius: 0; background: transparent;
   font-size: 16px; line-height: 24px; field-sizing: content;
 }
 .composer-row textarea:focus-visible { outline: none; }
@@ -687,50 +730,99 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .moderation-log li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; padding: 0.45rem 0; border-top: 1px solid var(--border); }
 .moderation-log .meta, .member-table .meta { font-size: 0.8rem; }
 .moderation-log + button { margin-top: 0.75rem; }
-/* Tarjeta lima de la llamada. Vive al pie de la barra lateral (portal en .voice-dock-slot) o, sin ranura, al pie de .app-main. */
+/* Barra de la llamada. Vive al pie de la barra lateral (portal en .voice-dock-slot) o, sin ranura, al pie de .app-main. */
 .voice-dock-slot:empty { display: none; }
 .voice-dock-slot { padding: 0 12px 12px; }
 .voice-panel {
-  flex: none; max-height: 40vh; overflow-y: auto; margin: 0; padding: 14px; border-radius: 18px;
-  background: var(--accent); color: var(--accent-contrast); display: flex; flex-direction: column; gap: 12px;
+  flex: none; max-height: 40vh; overflow-y: auto; margin: 0; padding: 8px; border-radius: var(--r-lg);
+  background: var(--surface-1); border: 1px solid var(--border-strong); color: var(--text); display: flex; flex-direction: column; gap: 8px;
 }
-.app-main > .voice-panel { margin: 0 12px 12px; }
+/* Sin `width`: en la columna de .app-main se estira hasta el ancho libre (con los márgenes descontados) o hasta el máximo. */
+.app-main > .voice-panel { margin: 0 12px 12px; max-width: 22rem; }
 .voice-panel p { margin: 0; }
-.voice-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-contrast); flex: none; }
-.voice-status { font-weight: 800; font-size: 15px; color: var(--accent-contrast); }
-.voice-where { flex: 1 1 8rem; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-family: var(--font-mono); font-size: 11px; opacity: 0.8; }
-.voice-notice, .voice-panel .hint { font-size: 12px; color: var(--accent-contrast); }
-/* Alertas sobre lima: ficha oscura con texto claro. */
-.voice-panel .alert, .voice-panel [role="alert"].voice-notice { background: var(--accent-contrast); color: var(--text); border: 0; border-radius: var(--r-sm); padding: 0.5rem 0.75rem; }
-.voice-ptt { font-size: 12px; color: var(--accent-contrast); }
-.voice-ptt[data-transmitting="true"] { font-weight: 800; }
-.voice-controls { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
-.dock-btn {
-  display: grid; place-items: center; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md);
-  background: var(--ink-soft); color: var(--accent-contrast);
+.voice-controls { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* Panel expandido: si no cabe, se desplaza esta parte y la fila de botones sigue a la vista. */
+.voice-panel:has(.voice-details) { max-height: 60vh; }
+.voice-details { flex: 0 1 auto; min-height: 3rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem; margin: -4px; padding: 4px; /* hueco para el contorno de foco, que el desplazamiento recortaría */ }
+.voice-title { font-weight: 800; font-size: 15px; color: var(--ok); }
+.voice-title:is([data-status="connecting"], [data-status="reconnecting"]) { color: var(--warn); }
+.voice-title[data-status="disconnected"] { color: var(--danger); }
+.voice-where { font-family: var(--font-mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.voice-details .voice-title + .voice-where { margin-top: -0.5rem; }
+.voice-details .field { flex: none; margin: 0; }
+/* Icono de estado: verde conectado, naranja conectando o reconectando, rojo sin conexión. El texto va oculto y en el tooltip. */
+.voice-state-icon { flex: none; display: grid; place-items: center; width: 28px; height: 36px; color: var(--ok); }
+.voice-state-icon:is([data-status="connecting"], [data-status="reconnecting"]) { color: var(--warn); }
+.voice-state-icon[data-status="disconnected"] { color: var(--danger); }
+/* Punto con dos halos que se expanden y desvanecen. Crecen como mucho hasta el ancho de la ficha (8 px × 3,5 = 28) y no
+   ocupan sitio ni reciben clics. Se animan `transform` y `opacity`: con `currentColor` dentro de los fotogramas Chromium no
+   interpola. El estado base es el halo que se ve quieto (sin conexión o con movimiento reducido). */
+.voice-pulse { position: relative; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.voice-pulse::before, .voice-pulse::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: currentColor; opacity: 0.3; transform: scale(2.25); animation: sploosh 2s ease-out infinite;
 }
-.dock-btn:hover:not(:disabled, [aria-pressed="true"]) { background: var(--ink-softer); }
-.dock-btn[aria-pressed="true"] { background: var(--danger); color: var(--accent-contrast); }
-.dock-share[aria-pressed="true"] { background: var(--accent-contrast); color: var(--accent); }
-.dock-leave, .dock-leave:hover:not(:disabled) { background: var(--accent-contrast); color: var(--danger); }
-.voice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.dock-solid { min-height: 2rem; padding: 0.25rem 0.9rem; border: 0; border-radius: var(--r-pill); background: var(--accent-contrast); color: var(--accent); font-size: 0.85rem; }
-.dock-solid:hover:not(:disabled) { background: var(--bg-sidebar); }
-.dock-text { align-self: flex-start; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent-contrast); font-family: var(--font-mono); font-size: 11px; font-weight: 400; text-decoration: underline; }
+/* Retardo negativo: el segundo halo va medio ciclo adelantado desde el primer momento. */
+.voice-pulse::after { animation-delay: -1s; }
+.voice-state-icon:is([data-status="connecting"], [data-status="reconnecting"]) .voice-pulse::before,
+.voice-state-icon:is([data-status="connecting"], [data-status="reconnecting"]) .voice-pulse::after { animation-duration: 1.2s; }
+.voice-state-icon:is([data-status="connecting"], [data-status="reconnecting"]) .voice-pulse::after { animation-delay: -0.6s; }
+.voice-state-icon[data-status="disconnected"] .voice-pulse::before,
+.voice-state-icon[data-status="disconnected"] .voice-pulse::after { animation: none; }
+@keyframes sploosh {
+  0% { transform: scale(1); opacity: 0.7; }
+  80%, 100% { transform: scale(3.5); opacity: 0; }
+}
+.voice-e2ee { flex: none; display: inline-flex; }
+.voice-e2ee .e2ee-lock { margin: 0; }
+.voice-e2ee .voice-icon { color: var(--muted); }
+.voice-notice, .voice-panel .hint { font-size: 12px; color: var(--muted); }
+.voice-panel [role="alert"].voice-notice { background: var(--danger-soft); color: var(--danger); border-radius: var(--r-sm); padding: 0.4rem 0.6rem; }
+.voice-panel .alert { font-size: 12px; padding: 0.4rem 0.6rem; }
+.voice-ptt { font-size: 12px; color: var(--muted); }
+.voice-ptt[data-transmitting="true"] { color: var(--ok); font-weight: 800; }
+.dock-btn {
+  flex: 1 1 32px; display: grid; place-items: center; min-width: 32px; height: 36px; min-height: 0; padding: 0; border: 0;
+  border-radius: var(--r-sm); background: var(--surface-3); color: var(--text);
+}
+.dock-btn:hover:not(:disabled, [aria-pressed="true"]), .dock-btn[aria-expanded="true"] { background: var(--surface-4); }
+/* La fila está al pie: contraído apunta hacia arriba (hacia donde crece). */
+.dock-expand[aria-expanded="false"] svg { transform: rotate(180deg); }
+/* Sin conexión: punto y chevron arriba; los botones en su propia fila, del mismo ancho y a ras del aviso de debajo. */
+.dock-expand:has(+ .voice-actions) { flex: none; margin-inline-start: auto; }
+.dock-btn[aria-pressed="true"] { background: var(--danger); color: var(--on-danger); }
+.dock-share[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+.dock-leave { color: var(--danger); }
+.voice-actions { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+.voice-actions > button { flex: 1 1 0; white-space: nowrap; }
+.dock-solid { min-height: 2rem; padding: 0.25rem 0.75rem; border: 0; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: 0.8rem; }
+.dock-solid:hover:not(:disabled) { background: var(--surface-4); }
+.dock-text { align-self: flex-start; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-family: var(--font-mono); font-size: 11px; font-weight: 400; text-decoration: underline; }
 .dock-text:hover:not(:disabled) { background: transparent; opacity: 0.8; }
-.voice-panel.is-disconnected { background: var(--surface-1); color: var(--text); }
-.voice-panel.is-disconnected .voice-status, .voice-panel.is-disconnected .voice-notice { color: var(--text); }
-.voice-panel.is-disconnected .voice-dot { background: var(--danger); }
-.voice-devices { font-size: 0.85rem; }
-.voice-devices summary { cursor: pointer; font-family: var(--font-mono); font-size: 11px; }
-.voice-devices .field { margin: 0.4rem 0 0; }
-.voice-devices .field label { color: var(--accent-contrast); }
-.voice-devices select { width: 100%; min-height: 2rem; padding: 0.2rem 0.4rem; background: var(--ink-soft); border-color: transparent; color: var(--accent-contrast); }
+
+/* Supresión de ruido: interruptor, sensibilidad y medidor (panel de voz y Configuración). */
+.noise-slider { display: flex; align-items: center; gap: 0.75rem; }
+.noise-slider input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+/* El valor va en la línea de la etiqueta: así el deslizador comparte bordes con los campos y el medidor. */
+.noise-sensitivity { position: relative; }
+.noise-value { position: absolute; top: 0; right: 0; font-family: var(--font-mono); font-size: 0.85rem; }
+.noise-toggle label { display: flex; align-items: center; gap: 0.5rem; }
+.noise-meter-wrap { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.75rem; }
+.noise-meter { position: relative; height: 0.6rem; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.noise-meter-fill { position: absolute; inset: 0 auto 0 0; background: var(--muted); transition: width 60ms linear; }
+.noise-meter[data-open="true"] .noise-meter-fill { background: var(--ok); }
+.noise-meter-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); }
+.noise-meter-text { font-family: var(--font-mono); }
+@media (prefers-reduced-motion: reduce) { .noise-meter-fill { transition: none; } }
 
 /* 13. Responsive */
 @media (max-width: 60rem) {
   .server-view { grid-template-columns: 13rem minmax(0, 1fr); }
+  /* En la barra de 13rem la fila de voz sigue cabiendo en una línea. */
+  .voice-dock-slot { padding: 0 6px 8px; }
+  .voice-dock-slot .voice-panel { padding: 6px; }
+  .voice-dock-slot .voice-controls { gap: 2px; }
+  .voice-dock-slot .dock-btn { flex-basis: 24px; min-width: 24px; }
   /* El cajón se superpone al chat en vez de quitarle ancho. */
   .members-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; max-width: 100%; box-shadow: -12px 0 40px var(--shadow); }
 }
@@ -756,11 +848,10 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
   .channel { padding: 7px 10px; }
   .voice-room { padding: 10px; gap: 8px; }
   .voice-dock-slot { padding: 0 8px 8px; }
-  .voice-dock-slot .voice-panel { max-height: 20vh; padding: 10px; gap: 8px; }
-  /* Con la sala y el servidor en su propia línea cabe más texto; con los dispositivos desplegados la tarjeta gana altura para no recortar el selector. */
-  .voice-where { flex-basis: 100%; margin-left: 0; text-align: left; }
-  .sidebar:has(.voice-devices[open]) { max-height: 75vh; }
-  .voice-dock-slot .voice-panel:has(.voice-devices[open]) { max-height: 40vh; }
+  .voice-dock-slot .voice-panel { max-height: 20vh; }
+  /* Expandido gana altura para que quepan los selectores. */
+  .sidebar:has(.voice-details) { max-height: 75vh; }
+  .voice-dock-slot .voice-panel:has(.voice-details) { max-height: 45vh; }
   .sidebar-profile { padding: 8px 12px; }
   .channel-actions { opacity: 1; }
   .channel-row.has-actions .channel { padding-right: 7.5rem; }
@@ -776,10 +867,8 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .e2ee-lock { color: var(--muted); }
 .e2ee-warning { color: var(--danger); }
 .field-check label { display: flex; align-items: flex-start; gap: 0.5rem; line-height: 1.4; }
-/* El `input` global fija min-height y padding de campo de texto: sin este reinicio el checkbox ocupa una línea propia y desplaza la etiqueta. */
-.field-check input[type="checkbox"] {
-  flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0.2rem 0 0; accent-color: var(--accent);
-}
+/* Centrada con la primera línea de la etiqueta (interlineado 1,4), aunque esta ocupe varias. */
+.field-check input[type="checkbox"] { margin-top: calc((1.4em - 1rem) / 2); }
 .field-check .hint, .field-check .field-error { padding-left: 1.5rem; }
 .shortcut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .shortcut-keys { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }

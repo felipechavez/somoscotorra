@@ -127,7 +127,7 @@ export async function enviarRegistroDeLaApp(page: Page, cuenta: CuentaConFactore
   await page.getByLabel("Nombre visible").fill(cuenta.displayName);
   await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
   await page.getByLabel("Repite la contraseña", { exact: true }).fill(cuenta.password);
-  if (inviteCode) await page.getByLabel("Código de invitación (opcional)").fill(inviteCode);
+  if (inviteCode) await page.getByLabel("Código de invitación").fill(inviteCode);
   await page.getByRole("button", { name: "Crear cuenta" }).click();
 }
 

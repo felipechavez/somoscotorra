@@ -5,7 +5,7 @@ import { desktopSettings, useDesktopSettings } from "../desktop/settingsStore";
 import type { Server } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useRealtimeEvent } from "../realtime/RealtimeContext";
-import { VoiceController, type VoiceSession, type VoiceTarget } from "./controller";
+import { VoiceController, type NoiseLevel, type VoiceSession, type VoiceTarget } from "./controller";
 import { PasswordDialog } from "./PasswordDialog";
 import { createVoiceSoundTracker, playVoiceSound } from "./sounds";
 import type { DeviceKind } from "./devices";
@@ -49,6 +49,9 @@ interface VoiceValue {
   watchFrom: (target: VoiceTarget, userId: string) => void;
   startAudio: () => void;
   setDevice: (kind: DeviceKind, deviceId: string) => void;
+  /** Nivel de la puerta de ruido, en una suscripción aparte: no cambia `session` ni vuelve a pintar el resto de la aplicación. */
+  subscribeNoiseLevel: (listener: () => void) => () => void;
+  getNoiseLevel: () => NoiseLevel;
   /** Sale de la sala con limpieza (sin esperar más de 2 s). Para hacerlo antes de reiniciar la aplicación al actualizar. */
   leaveForUpdate: () => Promise<void>;
   /** Actualiza el nombre mostrado del canal o servidor de la llamada si se renombran. */
@@ -232,6 +235,8 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
       },
       startAudio: () => void controller.startAudio(),
       setDevice: (kind, deviceId) => void controller.setDevice(kind, deviceId),
+      subscribeNoiseLevel: controller.subscribeLevel,
+      getNoiseLevel: controller.getLevel,
       leaveForUpdate,
       updateNames: (names) => controller.updateNames(names),
     }),

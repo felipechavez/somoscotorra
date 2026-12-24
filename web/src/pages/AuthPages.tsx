@@ -14,6 +14,7 @@ import { errorText as loginErrorText, goTo, startUrl } from "../auth/oidc";
 import { errorText } from "../hooks";
 
 const INVITE_TITLE = "Te han invitado a Cotorra.";
+const INVITE_CODE_HINT = "Te lo da quien te invita. Solo la primera cuenta de la instalación se crea sin él.";
 
 function Splash() {
   return <p className="splash" role="status">Cargando…</p>;
@@ -177,7 +178,8 @@ function RegisterForm({ initialCode, loginState, title, subtitle, oidc = false }
         <Field label="Nombre visible" autoComplete="nickname" maxLength={32} value={displayName} onChange={(e) => setDisplayName(e.target.value)} error={apiError?.field("displayName")} />
         <PasswordField label="Contraseña" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={invalid.password ?? apiError?.field("password")} />
         <Field label="Repite la contraseña" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={invalid.confirm} />
-        <Field label="Código de invitación (opcional)" autoComplete="off" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} error={apiError?.field("inviteCode")} />
+        {/* Sin `required`: la primera cuenta de una instalación se crea sin código y el cliente no sabe si es ese caso. */}
+        <Field label="Código de invitación" hint={INVITE_CODE_HINT} autoComplete="off" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} error={apiError?.field("inviteCode")} />
         {error && !apiError?.hasFieldErrors && <Alert message={error.message} />}
         {oidc && !error && <Alert message={loginErrorText(params.get("error"))} />}
         <button type="submit" disabled={busy}>{busy && oidc ? "Creando…" : "Crear cuenta"}</button>
