@@ -28,15 +28,22 @@ interface VoiceValue {
   toggleDeafen: () => void;
   /** Empieza o termina de compartir pantalla. */
   toggleScreenShare: () => void;
-  /** Elige qué transmisión se ve en grande (null = ninguna). */
-  watch: (userId: string | null) => void;
+  /** Añade una transmisión a las que se ven. */
+  watch: (userId: string) => void;
+  /** Deja de ver una transmisión. */
+  unwatch: (userId: string) => void;
+  /** Ve todas las transmisiones disponibles de la sala. */
+  watchAll: () => void;
+  unwatchAll: () => void;
+  /** Escucha el audio de una de las transmisiones que se ven (solo una), o de ninguna con null. */
+  listen: (userId: string | null) => void;
   /** Pinta una transmisión en un <video>; devuelve la función que lo suelta. */
   attachVideo: (userId: string, element: HTMLVideoElement) => () => void;
   /** Vista de transmisiones abierta (solo con la llamada activa). Si no, el área principal es el chat. */
   stageOpen: boolean;
   openStage: () => void;
   closeStage: () => void;
-  /** Botón «Ver» del listado: entra al canal si hace falta, abre la vista de transmisiones y elige esa transmisión. */
+  /** Botón «Ver» del listado: entra al canal si hace falta, abre la vista de transmisiones y añade esa transmisión a las que se ven. */
   watchFrom: (target: VoiceTarget, userId: string) => void;
   startAudio: () => void;
   setDevice: (kind: DeviceKind, deviceId: string) => void;
@@ -206,6 +213,10 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
       toggleDeafen: () => controller.toggleDeafen(),
       toggleScreenShare: () => void controller.toggleScreenShare(),
       watch: (userId) => controller.watch(userId),
+      unwatch: (userId) => controller.unwatch(userId),
+      watchAll: () => controller.watchAll(),
+      unwatchAll: () => controller.unwatchAll(),
+      listen: (userId) => controller.listen(userId),
       attachVideo: controller.attachVideo,
       stageOpen,
       openStage: () => setStageRequested(true),

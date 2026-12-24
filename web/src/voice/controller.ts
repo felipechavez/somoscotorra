@@ -52,8 +52,10 @@ export interface VoiceSession extends VoiceTarget {
   outputId: string;
   /** Transmisiones de pantalla de la sala (la propia incluida). */
   streams: readonly ScreenStream[];
-  /** userId de la transmisión que se está viendo (solo esa tiene el vídeo suscrito; la propia es una vista previa local). */
-  watching: string | null;
+  /** userId de las transmisiones que se están viendo, en el orden en que se eligieron (solo esas tienen el vídeo suscrito; la propia es una vista previa local). */
+  watching: readonly string[];
+  /** userId de la única transmisión mirada cuyo audio de pantalla se pide; null = ninguna. Nunca es la propia. */
+  listening: string | null;
   /** Estás compartiendo pantalla. */
   screenSharing: boolean;
   /** Se está abriendo el diálogo del navegador o publicando. */
@@ -75,8 +77,9 @@ export interface VoiceSession extends VoiceTarget {
 }
 
 const NO_ENCRYPTION = {} as const;
+const NO_WATCHING: readonly string[] = [];
 const NO_SCREEN = {
-  streams: [], watching: null, screenSharing: false, screenPending: false, screenNotice: null, screenAllowed: true,
+  streams: [], watching: NO_WATCHING, listening: null, screenSharing: false, screenPending: false, screenNotice: null, screenAllowed: true,
 } as const;
 /** Una pista de pantalla que desaparece poco antes de perder el permiso se atribuye al moderador, llegue primero el aviso que llegue. */
 const SCREEN_REVOKE_WINDOW_MS = 5000;
@@ -418,17 +421,44 @@ export class VoiceController {
     }
   }
 
-  /** Mira una transmisión (o ninguna, con null). Solo la que se mira tiene el vídeo suscrito. */
-  watch(userId: string | null): void {
-    const room = this.room;
+  /** Añade una transmisión a las que se miran y le da el audio de pantalla (ver `chooseAudio`). */
+  watch(userId: string): void {
     const session = this.session;
-    if (!room || !session || session.status === "disconnected") return;
-    if (userId !== null && !session.streams.some((s) => s.userId === userId)) return;
+    if (!session?.streams.some((s) => s.userId === userId)) return;
     this.pendingWatch = null;
-    if (session.watching === userId) return;
-    this.patch({ watching: userId });
-    this.syncSubscriptions(room);
-    this.syncStreams(room);
+    const watching = session.watching.includes(userId) ? session.watching : [...session.watching, userId];
+    const listening = this.chooseAudio(session.listening, userId, session.streams);
+    if (watching !== session.watching || listening !== session.listening) this.select(watching, listening);
+  }
+
+  /** Deja de mirar una transmisión; las demás siguen igual. */
+  unwatch(userId: string): void {
+    this.pendingWatch = null;
+    const session = this.session;
+    if (session?.watching.includes(userId)) this.select(session.watching.filter((id) => id !== userId), session.listening);
+  }
+
+  /** Mira todas las transmisiones disponibles de la sala (la vista previa propia incluida). No cambia lo que se escucha. */
+  watchAll(): void {
+    this.pendingWatch = null;
+    const session = this.session;
+    if (!session) return;
+    const added = session.streams.map((s) => s.userId).filter((id) => !session.watching.includes(id));
+    if (added.length > 0) this.select([...session.watching, ...added], session.listening);
+  }
+
+  unwatchAll(): void {
+    this.pendingWatch = null;
+    if (this.session?.watching.length) this.select(NO_WATCHING, null);
+  }
+
+  /** Escucha una de las transmisiones miradas (nunca la propia), o ninguna con null. Solo suena una. */
+  listen(userId: string | null): void {
+    this.pendingWatch = null;
+    const session = this.session;
+    if (!session || session.listening === userId) return;
+    if (userId !== null && (!session.watching.includes(userId) || session.streams.some((s) => s.userId === userId && s.local))) return;
+    this.select(session.watching, userId);
   }
 
   /** La interfaz pinta la transmisión en este <video>. Devuelve la función que lo suelta. */
@@ -466,6 +496,24 @@ export class VoiceController {
   }
 
   // ---- interno ----
+
+  private select(watching: readonly string[], listening: string | null): void {
+    const room = this.room;
+    if (!room || !this.session || this.session.status === "disconnected") return;
+    this.patch({ watching, listening: listening && watching.includes(listening) ? listening : null });
+    this.syncSubscriptions(room);
+    this.syncStreams(room);
+  }
+
+  /**
+   * Quién suena al abrir `userId` con «Ver»: ella, salvo que no comparta audio y ya se esté escuchando otra. Sin ninguna
+   * con sonido queda elegida aunque aún no lo publique, para que suene si su pista llega un instante después.
+   */
+  private chooseAudio(current: string | null, userId: string, streams: readonly ScreenStream[]): string | null {
+    const stream = streams.find((s) => s.userId === userId);
+    if (!stream || stream.local) return current;
+    return stream.audio || !streams.some((s) => s.userId === current && s.audio) ? userId : current;
+  }
 
   private set(next: VoiceSession | null): void {
     this.session = next;
@@ -563,12 +611,12 @@ export class VoiceController {
           this.syncStreams(room);
           return;
         }
-        // Micrófonos y audio de pantalla: se reproducen en elementos ocultos (ensordecer los silencia todos).
-        const element = track.attach();
-        element.muted = this.deaf;
-        element.dataset.participantId = participant.identity;
-        this.ensureContainer().appendChild(element);
-        this.audio.set(track.sid ?? publication.trackSid, element);
+        // Un audio de pantalla que llega tarde, cuando ya no se escucha a esa persona, no debe sonar.
+        if (publication.source === Track.Source.ScreenShareAudio && this.session?.listening !== participant.identity) {
+          publication.setSubscribed(false);
+          return;
+        }
+        this.playAudio(track, publication, participant.identity);
       })
       .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
         if (track.kind === Track.Kind.Video) {
@@ -728,17 +776,33 @@ export class VoiceController {
     if (this.room === room) this.syncStreams(room);
   }
 
-  /** Pide a LiveKit solo las pistas que tocan: micrófonos siempre; la pantalla (y su audio) de quien se mira. */
+  /** Micrófonos y audio de pantalla: se reproducen en elementos ocultos (ensordecer los silencia todos). */
+  private playAudio(track: RemoteTrack, publication: RemoteTrackPublication, identity: string): void {
+    const key = track.sid ?? publication.trackSid;
+    this.audio.get(key)?.remove();
+    const element = track.attach();
+    element.muted = this.deaf;
+    element.dataset.participantId = identity;
+    this.ensureContainer().appendChild(element);
+    this.audio.set(key, element);
+  }
+
+  /** Pide a LiveKit solo las pistas que tocan: micrófonos siempre; vídeo de las pantallas miradas; audio solo de la escuchada. */
   private syncSubscriptions(room: Room): void {
-    const watching = this.session?.watching ?? null;
+    const watching = this.session?.watching ?? NO_WATCHING;
+    const listening = this.session?.listening ?? null;
     const e2ee = !!this.session?.e2ee;
     for (const participant of room.remoteParticipants.values()) {
       for (const publication of participant.trackPublications.values()) {
         // En un canal e2ee nunca se pide una pista que su publicador no marca como cifrada.
-        const want = wantsSubscription(publication.source, participant.identity === watching) && (!e2ee || publication.isEncrypted);
+        const want = wantsSubscription(publication.source, watching.includes(participant.identity), participant.identity === listening) && (!e2ee || publication.isEncrypted);
         if (publication.isDesired === want) continue;
         publication.setSubscribed(want);
         if (!want) this.dropTrack(participant.identity, publication);
+        // Silenciar y volver a escuchar muy seguido: el SDK puede conservar la pista y no volver a avisar.
+        else if (publication.source === Track.Source.ScreenShareAudio && publication.track) {
+          this.playAudio(publication.track as RemoteTrack, publication, participant.identity);
+        }
       }
     }
   }
@@ -780,15 +844,21 @@ export class VoiceController {
     }
     let watching = session.watching;
     // «Ver» pedido antes de entrar: se abre cuando la transmisión aparece.
-    if (this.pendingWatch && streams.some((s) => s.userId === this.pendingWatch)) {
-      watching = this.pendingWatch;
+    let listening = session.listening;
+    const pending = this.pendingWatch;
+    if (pending && streams.some((s) => s.userId === pending)) {
+      if (!watching.includes(pending)) watching = [...watching, pending];
+      listening = this.chooseAudio(listening, pending, streams);
       this.pendingWatch = null;
     }
-    // La transmisión que se miraba terminó: se deja de mirar (y se suelta el vídeo).
-    if (watching && !streams.some((s) => s.userId === watching)) watching = null;
-    const changedWatch = watching !== session.watching;
-    this.patch({ streams, watching, screenSharing: streams.some((s) => s.local) });
-    if (changedWatch) this.syncSubscriptions(room);
+    // Las que se miraban y terminaron dejan de mirarse (y se suelta su vídeo). Sin cambios se conserva el mismo array.
+    const available = (id: string) => streams.some((s) => s.userId === id);
+    if (!watching.every(available)) watching = watching.filter(available);
+    // Si la que sonaba ya no se mira, no se elige otra sola.
+    if (listening && !watching.includes(listening)) listening = null;
+    const changed = watching !== session.watching || listening !== session.listening;
+    this.patch({ streams, watching, listening, screenSharing: streams.some((s) => s.local) });
+    if (changed) this.syncSubscriptions(room);
   }
 
   private videoFor(userId: string): { attach: (el: HTMLVideoElement) => unknown; detach: (el?: HTMLVideoElement) => unknown } | undefined {

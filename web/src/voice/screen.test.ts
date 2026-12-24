@@ -5,14 +5,14 @@ import { SCREEN_CAPTURE, SCREEN_PUBLISH, isScreenShareCancel, supportsScreenShar
 afterEach(() => vi.unstubAllGlobals());
 
 describe("wantsSubscription", () => {
-  it("el micrófono siempre; la pantalla y su audio solo si se mira; la cámara nunca", () => {
-    expect(wantsSubscription(Track.Source.Microphone, false)).toBe(true);
-    expect(wantsSubscription(Track.Source.ScreenShare, false)).toBe(false);
-    expect(wantsSubscription(Track.Source.ScreenShareAudio, false)).toBe(false);
-    expect(wantsSubscription(Track.Source.ScreenShare, true)).toBe(true);
-    expect(wantsSubscription(Track.Source.ScreenShareAudio, true)).toBe(true);
-    expect(wantsSubscription(Track.Source.Camera, true)).toBe(false);
-    expect(wantsSubscription(Track.Source.Unknown, true)).toBe(false);
+  it("el micrófono siempre; el vídeo si se mira; el audio de pantalla solo si se escucha; la cámara nunca", () => {
+    expect(wantsSubscription(Track.Source.Microphone, false, false)).toBe(true);
+    expect(wantsSubscription(Track.Source.ScreenShare, false, false)).toBe(false);
+    expect(wantsSubscription(Track.Source.ScreenShare, true, false)).toBe(true);
+    expect(wantsSubscription(Track.Source.ScreenShareAudio, true, false)).toBe(false);
+    expect(wantsSubscription(Track.Source.ScreenShareAudio, true, true)).toBe(true);
+    expect(wantsSubscription(Track.Source.Camera, true, true)).toBe(false);
+    expect(wantsSubscription(Track.Source.Unknown, true, true)).toBe(false);
   });
 });
 
