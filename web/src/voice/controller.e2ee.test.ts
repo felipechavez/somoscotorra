@@ -23,8 +23,8 @@ const publication = (isEncrypted: boolean, source = Track.Source.Microphone): Fa
 class FakeRemote {
   trackPublications = new Map<string, FakePublication>();
   constructor(readonly identity: string) {}
-  getTrackPublication() {
-    return undefined;
+  getTrackPublication(source: Track.Source) {
+    return [...this.trackPublications.values()].find((p) => p.source === source);
   }
 }
 
@@ -132,6 +132,76 @@ describe("VoiceController: canales con cifrado de extremo a extremo", () => {
     expect(createdWith[0]).toBeUndefined();
     expect(rooms[0]!.order).toEqual(["connect", "mic:true"]);
     expect(controller.getSnapshot()).toMatchObject({ status: "connected", e2ee: false, encryption: {} });
+  });
+
+  it("«Ver todas» suscribe las pantallas cifradas y no la que llega sin cifrar", async () => {
+    const { controller, rooms } = setup();
+    await controller.join(CHANNEL, undefined, SHARED);
+    const room = rooms[0]!;
+    const share = (identity: string, isEncrypted: boolean) => {
+      const remote = new FakeRemote(identity);
+      const video = publication(isEncrypted, Track.Source.ScreenShare);
+      const audio = publication(isEncrypted, Track.Source.ScreenShareAudio);
+      remote.trackPublications.set(video.trackSid, video).set(audio.trackSid, audio);
+      room.remoteParticipants.set(identity, remote);
+      room.emit(RoomEvent.TrackPublished, video, remote);
+      return [video, audio];
+    };
+    const encrypted = [...share("ana", true), ...share("carla", true)];
+    const plain = share("beto", false);
+
+    controller.watchAll();
+    expect(controller.getSnapshot()?.watching).toEqual(["ana", "carla", "beto"]);
+    const [anaVideo, anaAudio, carlaVideo, carlaAudio] = encrypted;
+    for (const pub of [anaVideo!, carlaVideo!]) expect(pub.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+    for (const pub of [anaAudio!, carlaAudio!, ...plain]) expect(pub.setSubscribed).not.toHaveBeenCalled();
+
+    controller.listen("beto");
+    for (const pub of plain) expect(pub.setSubscribed).not.toHaveBeenCalled();
+    controller.listen("ana");
+    expect(anaAudio!.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("un audio de pantalla sin cifrar no se anuncia como audio, y se recalcula si cambia el cifrado de la pista", async () => {
+    const { controller, rooms } = setup();
+    await controller.join(CHANNEL, undefined, SHARED);
+    const room = rooms[0]!;
+    const remote = new FakeRemote("ana");
+    const video = publication(true, Track.Source.ScreenShare);
+    const audio = publication(false, Track.Source.ScreenShareAudio);
+    remote.trackPublications.set(video.trackSid, video).set(audio.trackSid, audio);
+    room.remoteParticipants.set("ana", remote);
+    room.emit(RoomEvent.TrackPublished, video, remote);
+
+    controller.watch("ana");
+    const hasAudio = () => controller.getSnapshot()?.streams[0]?.audio;
+    expect(hasAudio()).toBe(false);
+    expect(audio.setSubscribed).not.toHaveBeenCalled();
+
+    audio.isEncrypted = true;
+    room.emit(RoomEvent.ParticipantEncryptionStatusChanged, true, remote);
+    expect(hasAudio()).toBe(true);
+    expect(audio.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("abrir la vista no suscribe la pantalla que llega sin cifrar", async () => {
+    const { controller, rooms } = setup();
+    await controller.join(CHANNEL, undefined, SHARED);
+    const room = rooms[0]!;
+    controller.openStage();
+    controller.attachStage();
+    const share = (identity: string, isEncrypted: boolean) => {
+      const remote = new FakeRemote(identity);
+      const video = publication(isEncrypted, Track.Source.ScreenShare);
+      remote.trackPublications.set(video.trackSid, video);
+      room.remoteParticipants.set(identity, remote);
+      room.emit(RoomEvent.TrackPublished, video, remote);
+      return video;
+    };
+    const encrypted = share("ana", true);
+    const plain = share("beto", false);
+    expect(encrypted.setSubscribed).toHaveBeenCalledWith(true);
+    expect(plain.setSubscribed).not.toHaveBeenCalled();
   });
 
   it("si el navegador no admite E2EE no entra ni pide token", async () => {

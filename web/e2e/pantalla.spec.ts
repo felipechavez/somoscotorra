@@ -120,9 +120,9 @@ const videoRecibido = (page: Page) =>
   });
 
 /** El vídeo tiene dimensiones y avanza: espera dos fotogramas presentados y comprueba que `currentTime` crece. */
-const reproduciendo = (page: Page) =>
-  page.evaluate(async () => {
-    const v = document.querySelector<HTMLVideoElement>('[data-testid="stream-video"]');
+const reproduciendo = (page: Page, indice = 0) =>
+  page.evaluate(async (i) => {
+    const v = document.querySelectorAll<HTMLVideoElement>('[data-testid="stream-video"]')[i];
     if (!v || !v.requestVideoFrameCallback) return { ancho: 0, alto: 0, avanza: false };
     const fotograma = () => new Promise<boolean>((resolve) => {
       const limite = setTimeout(() => resolve(false), 3000);
@@ -134,7 +134,7 @@ const reproduciendo = (page: Page) =>
     const antes = v.currentTime;
     const dos = (await fotograma()) && (await fotograma());
     return { ancho: v.videoWidth, alto: v.videoHeight, avanza: dos && v.currentTime > antes };
-  });
+  }, indice);
 
 async function compartir(sesion: Sesion): Promise<void> {
   const boton = botonCompartir(sesion.page);
@@ -163,7 +163,7 @@ test("A comparte y B lo ve tras pulsar «Ver»: el vídeo avanza, solo se suscri
   await expect(verEnLista(b!.page, a!)).toBeVisible();
   await expect(panel(b!.page).getByRole("button", { name: "Ver transmisiones (1)" })).toBeVisible();
 
-  // Aún nadie la mira: no hay vídeo suscrito ni audio de pantalla.
+  // Con la vista de transmisiones cerrada nadie la mira: no hay vídeo suscrito ni audio de pantalla.
   expect(await videoRecibido(b!.page)).toEqual({ bytes: 0, receptores: 0 });
   await expect(audiosRemotos(b!.page)).toHaveCount(1);
 
@@ -196,6 +196,171 @@ test("A comparte y B lo ve tras pulsar «Ver»: el vídeo avanza, solo se suscri
 
   // La propia captura sigue viva y con la pista de audio de pantalla.
   expect((await capturas(a!.page)).map((t) => t.readyState)).toContain("live");
+});
+
+/** A y B comparten; C entra y abre la vista de transmisiones, que muestra las dos sin audio. */
+async function dosEmisores(nuevaSesion: NuevaSesion, request: Parameters<typeof crearUsuario>[0]) {
+  const { canal, miembros: [a, b, c] } = await escenario(nuevaSesion, request, 3);
+  await instrumentar(c!.page);
+  for (const m of [a!, b!]) {
+    await instrumentar(m.page);
+    await animar(m.page);
+    await entrar(m, canal.name);
+    await compartir(m);
+  }
+  await entrar(c!, canal.name);
+  await panel(c!.page).getByRole("button", { name: "Ver transmisiones (2)" }).click();
+  return { a: a!, b: b!, c: c! };
+}
+
+const visorDe = (page: Page, emisor: Sesion) => page.getByRole("group", { name: `Pantalla de ${emisor.cuenta.displayName}` });
+const verTodas = (page: Page) => escenarioVista(page).getByRole("button", { name: "Ver todas", exact: true });
+const audiosDe = (page: Page, emisor: Sesion) => page.locator(`[data-voice-audio] audio[data-participant-id="${emisor.id}"]`);
+
+/** A cada ancho: sin desborde horizontal, visores sin recorte y con sus botones alcanzables. */
+async function comprobarVisores(page: Page, emisores: Sesion[]): Promise<void> {
+  for (const [ancho, alto] of [[360, 740], [412, 915], [800, 600], [1280, 720]] as const) {
+    await page.setViewportSize({ width: ancho, height: alto });
+    expect(
+      await escenarioVista(page).evaluate((e) => e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    for (const emisor of emisores) {
+      const visor = visorDe(page, emisor);
+      // Un visor encogido esconde su barra (overflow hidden): el contenido sería más alto que la caja.
+      expect(await visor.evaluate((e) => e.scrollHeight <= e.clientHeight), `visor recortado a ${ancho}px`).toBe(true);
+      for (const nombre of [/^(Escuchar|Silenciar)/, /^Pantalla completa/, /^Dejar de ver/]) {
+        const boton = visor.getByRole("button", { name: nombre });
+        await boton.click({ trial: true });
+        await expect(boton).toBeInViewport({ ratio: 0.95 });
+      }
+    }
+  }
+}
+
+test("con dos personas compartiendo, la vista muestra ambos vídeos sin audio y solo suena la elegida", async ({ nuevaSesion, request }) => {
+  const { a, b, c } = await dosEmisores(nuevaSesion, request);
+
+  await expect(video(c.page)).toHaveCount(2);
+  for (const i of [0, 1]) {
+    await expect.poll(() => reproduciendo(c.page, i), { timeout: 30_000, intervals: [250, 500, 1000] }).toMatchObject({ avanza: true });
+  }
+  await expect(verTodas(c.page)).toBeDisabled();
+
+  // Abrir la vista no suscribe audios de pantalla: solo el micrófono de cada uno.
+  for (const emisor of [a, b]) await expect(audiosDe(c.page, emisor)).toHaveCount(1, { timeout: 20_000 });
+  for (const [elegida, otra] of [[a, b], [b, a]] as const) {
+    await c.page.getByRole("button", { name: `Escuchar la transmisión de ${elegida.cuenta.displayName}` }).click();
+    await expect(audiosDe(c.page, elegida)).toHaveCount(2, { timeout: 20_000 });
+    await expect(audiosDe(c.page, otra)).toHaveCount(1, { timeout: 20_000 });
+    await expect(c.page.getByRole("button", { name: /^Silenciar la transmisión/ })).toHaveCount(1);
+  }
+});
+
+test("con dos transmisiones, ni un visor ni dos se recortan o desbordan", async ({ nuevaSesion, request }) => {
+  const { a, b, c } = await dosEmisores(nuevaSesion, request);
+
+  await expect(video(c.page)).toHaveCount(2);
+  await visorDe(c.page, b).getByRole("button", { name: /^Dejar de ver/ }).click();
+  await expect(video(c.page)).toHaveCount(1);
+  await expect.poll(() => reproduciendo(c.page), { timeout: 30_000, intervals: [250, 500, 1000] }).toMatchObject({ avanza: true });
+  await comprobarVisores(c.page, [a]);
+
+  await verTodas(c.page).click();
+  await expect(video(c.page)).toHaveCount(2);
+  await comprobarVisores(c.page, [a, b]);
+});
+
+test("si uno deja de compartir el otro sigue, y «Dejar de ver todas» cierra los visores", async ({ nuevaSesion, request }) => {
+  const { a, b, c } = await dosEmisores(nuevaSesion, request);
+  await expect(video(c.page)).toHaveCount(2);
+
+  // A deja de compartir: su visor se va y el de B sigue siendo el mismo elemento y avanzando.
+  const videoDeB = visorDe(c.page, b).getByTestId("stream-video");
+  await videoDeB.evaluate((v) => v.setAttribute("data-marca", "b"));
+  await botonCompartir(a.page).click();
+  await expect(video(c.page)).toHaveCount(1, { timeout: 20_000 });
+  await expect(videoDeB).toHaveAttribute("data-marca", "b");
+  await expect.poll(() => reproduciendo(c.page), { timeout: 30_000, intervals: [250, 500, 1000] }).toMatchObject({ avanza: true });
+
+  // Vuelve a compartir: cuenta como nueva y aparece sola.
+  await compartir(a);
+  await expect(video(c.page)).toHaveCount(2, { timeout: 20_000 });
+  await escenarioVista(c.page).getByRole("button", { name: "Dejar de ver todas" }).click();
+  await expect(video(c.page)).toHaveCount(0);
+  for (const emisor of [a, b]) await expect(audiosDe(c.page, emisor)).toHaveCount(1, { timeout: 20_000 });
+});
+
+test("la vista muestra las transmisiones al instante, no reabre lo cerrado y al volver al chat no recibe vídeo", async ({ nuevaSesion, request }) => {
+  const { canal, miembros: [a, b, c] } = await escenario(nuevaSesion, request, 3);
+  await instrumentar(c!.page);
+  for (const m of [a!, b!]) {
+    await instrumentar(m.page);
+    await animar(m.page);
+    await entrar(m, canal.name);
+  }
+  await entrar(c!, canal.name);
+  await compartir(a!);
+  await panel(c!.page).getByRole("button", { name: "Ver transmisiones (1)" }).click();
+  await expect(video(c!.page)).toHaveCount(1);
+
+  // Una que empieza después aparece sola; ambas avanzan y sin audio de pantalla.
+  await compartir(b!);
+  await expect(video(c!.page)).toHaveCount(2, { timeout: 20_000 });
+  for (const i of [0, 1]) {
+    await expect.poll(() => reproduciendo(c!.page, i), { timeout: 30_000, intervals: [250, 500, 1000] }).toMatchObject({ avanza: true });
+  }
+  for (const emisor of [a!, b!]) await expect(audiosDe(c!.page, emisor)).toHaveCount(1, { timeout: 20_000 });
+
+  // La cerrada no se reabre, tampoco cuando la otra vuelve a empezar.
+  await visorDe(c!.page, a!).getByRole("button", { name: /^Dejar de ver/ }).click();
+  await botonCompartir(b!.page).click();
+  await expect(video(c!.page)).toHaveCount(0, { timeout: 20_000 });
+  await compartir(b!);
+  await expect(visorDe(c!.page, b!)).toBeVisible({ timeout: 20_000 });
+  await expect(video(c!.page)).toHaveCount(1);
+
+  // De vuelta al chat deja de recibirse vídeo.
+  await c!.page.getByRole("group", { name: "Vista principal" }).getByRole("button", { name: "Chat" }).click();
+  await expect(video(c!.page)).toHaveCount(0);
+  await expect.poll(async () => {
+    const antes = (await videoRecibido(c!.page)).bytes;
+    await c!.page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 1000)));
+    return (await videoRecibido(c!.page)).bytes - antes;
+  }, { timeout: 30_000 }).toBe(0);
+});
+
+test("con la vista abierta, desde ajustes no se recibe vídeo y al volver se ven las transmisiones", async ({ nuevaSesion, request }) => {
+  const { canal, miembros: [a, b, c] } = await escenario(nuevaSesion, request, 3);
+  await instrumentar(b!.page);
+  for (const m of [a!, c!]) {
+    await instrumentar(m.page);
+    await animar(m.page);
+    await entrar(m, canal.name);
+  }
+  await entrar(b!, canal.name);
+  await compartir(a!);
+  await panel(b!.page).getByRole("button", { name: "Ver transmisiones (1)" }).click();
+  await expect.poll(() => reproduciendo(b!.page), { timeout: 30_000, intervals: [250, 500, 1000] }).toMatchObject({ avanza: true });
+
+  // Navegación dentro de la aplicación: la llamada sigue, la vista deja de estar en pantalla.
+  await b!.page.getByRole("link", { name: "Configuración de usuario" }).click();
+  await expect(video(b!.page)).toHaveCount(0);
+  await compartir(c!);
+  await expect(panel(b!.page).getByRole("button", { name: "Ver transmisiones (2)" })).toBeVisible({ timeout: 20_000 });
+  const recibidoEnUnSegundo = async () => {
+    const antes = (await videoRecibido(b!.page)).bytes;
+    await b!.page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 1000)));
+    return (await videoRecibido(b!.page)).bytes - antes;
+  };
+  await expect.poll(recibidoEnUnSegundo, { timeout: 30_000 }).toBe(0);
+  // Sigue sin crecer un rato después de publicarse la nueva.
+  expect(await recibidoEnUnSegundo()).toBe(0);
+
+  await panel(b!.page).getByRole("button", { name: "Ver transmisiones (2)" }).click();
+  await expect(video(b!.page)).toHaveCount(2);
+  for (const i of [0, 1]) {
+    await expect.poll(() => reproduciendo(b!.page, i), { timeout: 30_000, intervals: [250, 500, 1000] }).toMatchObject({ avanza: true });
+  }
 });
 
 test("dejar de compartir quita la transmisión de quien la mira y la marca del listado", async ({ nuevaSesion, request }) => {

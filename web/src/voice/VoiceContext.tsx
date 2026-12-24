@@ -28,15 +28,24 @@ interface VoiceValue {
   toggleDeafen: () => void;
   /** Empieza o termina de compartir pantalla. */
   toggleScreenShare: () => void;
-  /** Elige qué transmisión se ve en grande (null = ninguna). */
-  watch: (userId: string | null) => void;
+  /** Añade una transmisión a las que se ven. */
+  watch: (userId: string) => void;
+  /** Deja de ver una transmisión. */
+  unwatch: (userId: string) => void;
+  /** Ve todas las transmisiones disponibles de la sala. */
+  watchAll: () => void;
+  unwatchAll: () => void;
+  /** Escucha el audio de una de las transmisiones que se ven (solo una), o de ninguna con null. */
+  listen: (userId: string | null) => void;
   /** Pinta una transmisión en un <video>; devuelve la función que lo suelta. */
   attachVideo: (userId: string, element: HTMLVideoElement) => () => void;
   /** Vista de transmisiones abierta (solo con la llamada activa). Si no, el área principal es el chat. */
   stageOpen: boolean;
   openStage: () => void;
   closeStage: () => void;
-  /** Botón «Ver» del listado: entra al canal si hace falta, abre la vista de transmisiones y elige esa transmisión. */
+  /** La vista de transmisiones avisa de que está en pantalla; devuelve la función que avisa de que ya no. */
+  attachStage: () => () => void;
+  /** Botón «Ver» del listado: entra al canal si hace falta, abre la vista de transmisiones y añade esa transmisión a las que se ven. */
   watchFrom: (target: VoiceTarget, userId: string) => void;
   startAudio: () => void;
   setDevice: (kind: DeviceKind, deviceId: string) => void;
@@ -61,11 +70,10 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
   const [controller] = useState(() => new VoiceController());
   const session = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [states, setStates] = useState<VoiceStates>(emptyVoiceStates);
-  const [stageRequested, setStageRequested] = useState(false);
   // Entrada pendiente de la contraseña de un canal cifrado. No contiene la contraseña: solo qué se quería abrir.
   const [prompt, setPrompt] = useState<{ target: VoiceTarget; watch?: string; changing: boolean } | null>(null);
-  // Aunque se pidiera, la vista solo existe mientras haya una llamada activa.
-  const stageOpen = stageRequested && !!session && session.status !== "disconnected";
+  // La vista solo existe mientras haya una llamada activa; el controlador sabe si está abierta.
+  const stageOpen = !!session && session.stageOpen && session.status !== "disconnected";
   // Servidores con una carga en vuelo; `true` = llegó otra petición mientras tanto y hay que repetirla al terminar.
   const inFlight = useRef(new Map<string, boolean>());
 
@@ -179,17 +187,15 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
       session,
       loadServer,
       join: (target) => {
-        setStageRequested(false);
+        controller.closeStage();
         if (target.e2ee && !controller.hasPassword(target.channelId)) setPrompt({ target, changing: false });
         else void controller.join(target);
       },
       leave: () => {
-        setStageRequested(false);
         setPrompt(null);
         controller.leave();
       },
       retry: () => {
-        setStageRequested(false);
         const current = controller.getSnapshot();
         if (current?.e2ee && !controller.hasPassword(current.channelId)) {
           const { serverId, serverName, channelId, channelName, e2ee } = current;
@@ -206,14 +212,21 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
       toggleDeafen: () => controller.toggleDeafen(),
       toggleScreenShare: () => void controller.toggleScreenShare(),
       watch: (userId) => controller.watch(userId),
+      unwatch: (userId) => controller.unwatch(userId),
+      watchAll: () => controller.watchAll(),
+      unwatchAll: () => controller.unwatchAll(),
+      listen: (userId) => controller.listen(userId),
       attachVideo: controller.attachVideo,
       stageOpen,
-      openStage: () => setStageRequested(true),
-      closeStage: () => setStageRequested(false),
+      openStage: () => controller.openStage(),
+      closeStage: () => controller.closeStage(),
+      attachStage: controller.attachStage,
       watchFrom: (target, userId) => {
-        setStageRequested(true);
         const current = controller.getSnapshot();
-        if (current && current.channelId === target.channelId && current.status !== "disconnected") controller.watch(userId);
+        if (current && current.channelId === target.channelId && current.status !== "disconnected") {
+          controller.openStage();
+          controller.watch(userId);
+        }
         else if (target.e2ee && !controller.hasPassword(target.channelId)) setPrompt({ target, watch: userId, changing: false });
         else void controller.join(target, userId);
       },
