@@ -380,7 +380,8 @@ export class VoiceController {
       this.dropProbe();
       return this.finishJoin(room, generation);
     }
-    if (muted || deafened) this.pushSignal();
+    // Manda lo que se muestra ahora, no lo heredado al empezar: se puede pulsar mientras se conecta (ver `request`).
+    if (this.session?.muted || this.session?.deafened) this.pushSignal();
     // Con push-to-talk el micrófono no se abre al entrar: se abre al pulsar el atajo (nada sale sin pulsarlo).
     else if (this.pttActive) void this.enqueue(() => this.syncMicrophone());
     // Ya se sabe que no hay permiso o micrófono: no se vuelve a pedir.
@@ -502,7 +503,16 @@ export class VoiceController {
     apply: (session: VoiceSession) => Promise<void>,
   ): void {
     const current = this.session;
-    if (!current || current.status === "disconnected" || !this.room) return;
+    if (!current || current.status === "disconnected") return;
+    // Al entrar aún no hay nada publicado (la sonda del permiso nunca se publica): lo pulsado (p. ej. desde la bandeja) ya
+    // es verdad, y `join` lo aplica y lo avisa a la API al quedar dentro.
+    if (current.status === "connecting") {
+      const pressed = next(current);
+      this.setRemoteMuted(pressed.deafened);
+      this.patch(pressed);
+      return;
+    }
+    if (!this.room) return;
     const target = next(this.intent ?? current);
     this.intent = target;
     // Mientras se abre el micrófono (p. ej. diálogo de permiso) la cola espera: el audio remoto se corta o vuelve ya.

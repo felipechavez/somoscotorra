@@ -1848,3 +1848,157 @@ describe("permiso de micrófono antes de conectar", () => {
     expect(states(tracks).every((s) => s === "ended")).toBe(true);
   });
 });
+
+describe("VoiceController: silenciar o ensordecer mientras se conecta", () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  afterEach(() => {
+    if (original) Object.defineProperty(navigator, "mediaDevices", original);
+    else delete (navigator as { mediaDevices?: unknown }).mediaDevices;
+  });
+
+  type Stage = "permiso" | "token" | "connect";
+  const stages: [string, Stage][] = [["con el permiso sin responder", "permiso"], ["esperando el token", "token"], ["durante connect", "connect"]];
+  const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  /** Entra al canal y deja la entrada parada en el paso pedido hasta `finish` (o `fail`, solo en connect). */
+  async function stalled(stage: Stage) {
+    const gate = deferred();
+    gate.promise.catch(() => undefined);
+    let asked = 0;
+    if (stage === "permiso") {
+      const getUserMedia = async () => {
+        asked++;
+        await gate.promise;
+        return { getTracks: () => [new FakeMediaTrack()] };
+      };
+      Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
+    }
+    const s = start((room, i) => {
+      if (stage === "connect" && i === 0) room.connectGate = gate;
+    });
+    if (stage === "token") {
+      s.api.token.mockImplementationOnce(async () => {
+        await gate.promise;
+        return { url: "ws://livekit.invalid", token: "prueba", room: "r", e2ee: false };
+      });
+    }
+    const joining = s.controller.join(A);
+    await vi.waitFor(() => {
+      if (stage === "permiso") expect(asked).toBe(1);
+      else if (stage === "token") expect(s.api.token).toHaveBeenCalledTimes(1);
+      else expect(s.rooms[0]?.connects).toBe(1);
+    });
+    const state = () => s.controller.getSnapshot()!;
+    const finish = async () => {
+      gate.resolve();
+      await joining;
+      await tick();
+    };
+    const fail = async () => {
+      gate.reject(new Error("sin red"));
+      await joining;
+    };
+    return { ...s, joining, state, finish, fail };
+  }
+
+  describe.each(stages)("%s", (_name, stage) => {
+    it("«Silenciar» se muestra ya y se entra sin abrir el micrófono, avisando solo una vez dentro", async () => {
+      const { controller, api, rooms, state, finish } = await stalled(stage);
+      controller.toggleMute();
+      expect(state()).toMatchObject({ status: "connecting", muted: true, deafened: false });
+      await tick();
+      expect(api.setMine).not.toHaveBeenCalled();
+      await finish();
+      expect(state()).toMatchObject({ status: "connected", muted: true, deafened: false });
+      expect(rooms[0]!.micCalls).toEqual([]);
+      expect(api.setMine).toHaveBeenCalledExactlyOnceWith("s1", true, false);
+    });
+
+    it("«Ensordecer» entra ensordecido, sin micrófono y con el audio remoto silenciado", async () => {
+      const { controller, api, rooms, state, finish } = await stalled(stage);
+      controller.toggleDeafen();
+      expect(state()).toMatchObject({ status: "connecting", deafened: true });
+      await finish();
+      expect(state()).toMatchObject({ status: "connected", muted: false, deafened: true });
+      expect(rooms[0]!.micCalls).toEqual([]);
+      expect((subscribe(rooms[0]!, "T1") as HTMLAudioElement).muted).toBe(true);
+      expect(api.setMine).toHaveBeenCalledExactlyOnceWith("s1", true, true);
+    });
+
+    it.each([
+      ["dos veces silenciar", (c: VoiceController) => { c.toggleMute(); c.toggleMute(); }],
+      ["dos veces ensordecer", (c: VoiceController) => { c.toggleDeafen(); c.toggleDeafen(); }],
+      ["ensordecer y silenciar", (c: VoiceController) => { c.toggleDeafen(); c.toggleMute(); }],
+    ])("%s se anula: se entra con el micrófono abierto", async (_press, press) => {
+      const { controller, api, rooms, state, finish } = await stalled(stage);
+      press(controller);
+      await finish();
+      expect(state()).toMatchObject({ status: "connected", muted: false, deafened: false });
+      expect(rooms[0]!.micCalls).toEqual([true]);
+      expect(api.setMine).not.toHaveBeenCalled();
+    });
+
+    it("cambiar de canal durante la espera hereda lo último pulsado", async () => {
+      const { controller, rooms, state, finish } = await stalled(stage);
+      controller.toggleMute();
+      const second = controller.join(B);
+      // Con el permiso sin responder, la segunda entrada espera la misma respuesta.
+      await Promise.all([second, finish()]);
+      expect(state()).toMatchObject({ channelId: "cb", status: "connected", muted: true });
+      expect(rooms.flatMap((r) => r.micCalls)).toEqual([]);
+    });
+
+    it("salir del todo lo olvida", async () => {
+      const { controller, rooms, state, finish } = await stalled(stage);
+      controller.toggleDeafen();
+      expect(state().deafened).toBe(true);
+      void controller.leave();
+      await finish();
+      expect(controller.getSnapshot()).toBeNull();
+      await controller.join(B);
+      expect(state()).toMatchObject({ muted: false, deafened: false });
+      expect(rooms.at(-1)!.micCalls).toEqual([true]);
+    });
+  });
+
+  it("el audio remoto que llega antes de estar dentro ya nace silenciado si se ensordeció", async () => {
+    const { controller, rooms, finish } = await stalled("connect");
+    const before = subscribe(rooms[0]!, "antes") as HTMLAudioElement;
+    controller.toggleDeafen();
+    expect(before.muted).toBe(true);
+    expect((subscribe(rooms[0]!, "despues") as HTMLAudioElement).muted).toBe(true);
+    await finish();
+  });
+
+  it("si falla la conexión, «Volver a entrar» conserva lo pulsado", async () => {
+    const { controller, rooms, state, fail } = await stalled("connect");
+    controller.toggleMute();
+    await fail();
+    expect(state()).toMatchObject({ status: "disconnected", muted: true });
+    controller.retry();
+    await vi.waitFor(() => expect(state().status).toBe("connected"));
+    expect(state().muted).toBe(true);
+    expect(rooms[1]!.micCalls).toEqual([]);
+  });
+
+  it("quitar durante la conexión el silencio heredado abre el micrófono al entrar", async () => {
+    const gate = deferred();
+    const { controller, api, rooms } = start((room, i) => {
+      if (i === 1) room.connectGate = gate;
+    });
+    await controller.join(A);
+    controller.toggleMute();
+    await vi.waitFor(() => expect(controller.getSnapshot()?.muted).toBe(true));
+    api.setMine.mockClear();
+    const joining = controller.join(B);
+    await vi.waitFor(() => expect(rooms[1]?.connects).toBe(1));
+    controller.toggleMute();
+    expect(controller.getSnapshot()?.muted).toBe(false);
+    await tick();
+    expect(rooms[1]!.micCalls).toEqual([]);
+    gate.resolve();
+    await joining;
+    expect(rooms[1]!.micCalls).toEqual([true]);
+    expect(api.setMine).not.toHaveBeenCalled();
+  });
+});
