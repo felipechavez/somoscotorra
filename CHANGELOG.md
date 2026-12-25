@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.7.0](https://github.com/felipechavez/somoscotorra/compare/0.6.0...0.7.0) (2026-12-24)
+
+
+### Funcionalidades
+
+* **web:** mostrar las transmisiones al abrir la vista y corregir silenciar al entrar a voz ([5bd6e66](https://github.com/felipechavez/somoscotorra/commit/5bd6e665af928a2fc9a613d2c37c4a44eacff30a))
+* **web:** ver varias transmisiones a la vez y elegir cuál suena ([8a7514c](https://github.com/felipechavez/somoscotorra/commit/8a7514cc56632424ef45f20b1f8b38a0ee22fe7f))
+
+## [0.6.0](https://github.com/felipechavez/somoscotorra/compare/0.5.0...0.6.0) (2026-12-21)
+
+
+### Funcionalidades
+
+* **web:** supresión de ruido y mejoras de la interfaz de voz ([640c614](https://github.com/felipechavez/somoscotorra/commit/640c614f1a3111c01ada738cd79afa4c45154b42))
+* **web:** supresión de ruido y panel de voz compacto ([ae737da](https://github.com/felipechavez/somoscotorra/commit/ae737da25c11ab72bb6d1eff77dcdf167c097cf3))
+
+
+### Correcciones
+
+* **web:** ajustar radios del tema de Keycloak y nivel de la barra de contraseña ([d21a0dc](https://github.com/felipechavez/somoscotorra/commit/d21a0dce33ae58ee6fd8e49cf828183c09dd78ff))
+* **web:** dejar solo Copiar en los códigos de recuperación y aclarar el código de invitación ([e1a785c](https://github.com/felipechavez/somoscotorra/commit/e1a785c9c426419804398fcc6cc4c7dc01c16d0f))
+
+## [0.5.0](https://github.com/felipechavez/somoscotorra/compare/0.4.0...0.5.0) (2026-12-21)
+
+
+### Funcionalidades
+
+* **api:** añadir idp-admin local-password-reset para restablecer la contraseña local ([b02b60f](https://github.com/felipechavez/somoscotorra/commit/b02b60fb500adde16f48986844704d1f118ef858))
+* **api:** añadir login OIDC, cuenta y MFA con Keycloak ([3d4c43d](https://github.com/felipechavez/somoscotorra/commit/3d4c43d72b378d6f479622a0f746d4ec1cecaf6f))
+* **api:** añadir migración de cuentas a Keycloak y comandos de administración ([c031d8a](https://github.com/felipechavez/somoscotorra/commit/c031d8a4c1b7e1f84ac36119678721e813bdeaaf))
+* cerrar el registro de Keycloak y crear las cuentas desde la app ([2be80d3](https://github.com/felipechavez/somoscotorra/commit/2be80d32aad11811ed0f18ed536d84691690ca35))
+* **infra:** preparar Keycloak en producción y la guía del corte ([fb7b67a](https://github.com/felipechavez/somoscotorra/commit/fb7b67a9a5a511cf09608ccdbb210fb5d7d8faf6))
+* integrar Keycloak con MFA obligatorio y registro por invitación ([29819bb](https://github.com/felipechavez/somoscotorra/commit/29819bbfbc75058355240de61bd7e3a529ed1373))
+* **web:** añadir acceso con Keycloak y sección de seguridad con MFA ([e7945bd](https://github.com/felipechavez/somoscotorra/commit/e7945bd1767f505f3f536e0655bf029b99c39b27))
+
+
+### Correcciones
+
+* **api:** rechazar credenciales importadas que no salgan de un hash válido ([9a42a2d](https://github.com/felipechavez/somoscotorra/commit/9a42a2d3d3d3d4869a1bb8b0abb772801838da23))
+* no limitar la consulta del modo y avisar tras una reautenticación fallida ([b8b32b3](https://github.com/felipechavez/somoscotorra/commit/b8b32b3de57a4eb9940e0f0d18a61ef75187c95c))
+* se añade graphify al ignore de git ([965bbdb](https://github.com/felipechavez/somoscotorra/commit/965bbdbd5a638b3fa978699f9bfb6a67c2aaeaa0))
+
 ## [0.4.0](https://github.com/felipechavez/somoscotorra/compare/0.3.0...0.4.0) (2026-12-15)
 
 
