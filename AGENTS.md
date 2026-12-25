@@ -60,7 +60,7 @@ No uses ni propongas `--no-verify`, ni cambies `core.hooksPath`. Si modificas lo
 |---|---|---|
 | `explorador` | Haiku | Busca y lee archivos. No modifica nada |
 | `implementador` | Sonnet, esfuerzo medio | Escribe código y ejecuta pruebas |
-| `planificador` | Opus, esfuerzo alto | Planifica con SDD y guarda en `.claude/plans/NNN-slug/`. No implementa |
+| `planificador` | Opus, esfuerzo alto | Planifica con SDD (o escribe la ficha ODD) y guarda en `.claude/plans/NNN-slug/`. No implementa |
 | `supervisor` | Sonnet, esfuerzo alto | Revisa el trabajo de los otros. No corrige |
 
 Flujo, coordinado por la sesión principal:
@@ -71,11 +71,11 @@ Flujo, coordinado por la sesión principal:
 4. `supervisor` revisa el resultado. Pásale la petición original y los informes de ambos agentes, porque no ve sus conversaciones.
 5. Si responde `CAMBIOS REQUERIDOS`, vuelve al paso 3 con sus hallazgos. Tras dos rechazos, consulta al usuario.
 
-En modo plan es obligatorio llamar a `planificador` (un hook bloquea ExitPlanMode sin él y el agente `Plan` está denegado). En modo plan no puede escribir: devuelve los documentos y, tras aprobar el plan, se le pide que los guarde. Los planes SDD se guardan con correlativo en `.claude/plans/NNN-slug/`.
+En modo plan es obligatorio llamar a `planificador` (un hook bloquea ExitPlanMode sin él y el agente `Plan` está denegado). En modo plan no puede escribir: devuelve los documentos y, tras aprobar el plan, se le pide que los guarde. Los planes SDD y las fichas ODD (`odd.md`) se guardan con correlativo en `.claude/plans/NNN-slug/`.
 
 Los cambios triviales no necesitan el flujo completo.
 
-Para empezar un sprint o un requerimiento, usa `/crear-sprint <requerimiento>`: el `planificador` decide el modo (SDD u ODD) y si conviene un worktree. Los flujos están en las skills `sdd` (`/sdd`) y `odd` (`/odd`). Con worktree, el trabajo se hace en una sesión abierta en la carpeta de ese worktree.
+Para empezar un sprint o un requerimiento, usa `/crear-sprint <requerimiento>`: el `planificador` decide el modo (SDD u ODD) y si conviene un worktree. Los flujos están en las skills `sdd` (`/sdd`) y `odd` (`/odd`). Todo ODD deja una ficha versionada (`.claude/plans/NNN-slug/odd.md`) que escribe `planificador`. Con worktree, el trabajo se hace en una sesión abierta en la carpeta de ese worktree.
 
 ### Flujo según tamaño
 
@@ -89,7 +89,7 @@ Reglas:
 
 - En rondas de corrección, reanuda al mismo agente con SendMessage en vez de lanzar uno nuevo.
 - En un traspaso pasa los informes completos (petición literal e informe del `implementador`), no resúmenes.
-- El `planificador` es obligatorio en modo plan por el hook; fuera de ese modo, solo para tareas grandes.
+- El `planificador` es obligatorio en modo plan por el hook; fuera de ese modo, para tareas grandes (SDD), para el triaje de `/crear-sprint` y para la ficha de todo ODD.
 
 ## Convenciones
 
