@@ -1,7 +1,7 @@
 {
   "name": "somoscotorra-desktop",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Cliente de escritorio de Cotorra (Tauri v2): la ventana carga la web remota y Rust aporta lo nativo.",
   "scripts": {
     "dev": "tauri dev",

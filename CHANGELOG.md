@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/felipechavez/somoscotorra/compare/0.7.0...0.7.1) (2026-12-25)
+
+
+### Correcciones
+
+* **web:** respetar silenciar y ensordecer mientras se conecta a la voz ([c9ce8a4](https://github.com/felipechavez/somoscotorra/commit/c9ce8a443a7ee3595764fc645bfba351f9d2657c))
+
 ## [0.7.0](https://github.com/felipechavez/somoscotorra/compare/0.6.0...0.7.0) (2026-12-24)
 
 
