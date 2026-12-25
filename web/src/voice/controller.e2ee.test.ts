@@ -125,6 +125,30 @@ describe("VoiceController: canales con cifrado de extremo a extremo", () => {
     expect(controller.getSnapshot()?.encryption).toEqual({ yo: "encrypted" });
   });
 
+  it("«Silenciar» mientras se activa el cifrado: se entra silenciado, sin publicar el micrófono", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { controller, api, rooms } = setup({
+      configure: (room) => {
+        const enable = room.setE2EEEnabled.bind(room);
+        room.setE2EEEnabled = async (enabled) => {
+          await gate;
+          await enable(enabled);
+        };
+      },
+    });
+    const joining = controller.join(CHANNEL, undefined, SHARED);
+    await vi.waitFor(() => expect(rooms[0]?.order).toContain("connect"));
+    controller.toggleMute();
+    expect(controller.getSnapshot()).toMatchObject({ status: "connecting", muted: true });
+    expect(api.setMine).not.toHaveBeenCalled();
+    release();
+    await joining;
+    expect(controller.getSnapshot()).toMatchObject({ status: "connected", muted: true });
+    expect(rooms[0]!.micCalls).toEqual([]);
+    expect(api.setMine).toHaveBeenCalledExactlyOnceWith("s1", true, false);
+  });
+
   it("un canal normal no pide contraseña ni crea claves ni activa el cifrado", async () => {
     const { controller, rooms, kits, createdWith } = setup();
     await controller.join(PLAIN);
