@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { version } from "../../package.json";
 import { AppLayout } from "./AppLayout";
 
 const updateUser = vi.fn();
@@ -67,6 +68,14 @@ describe("AppLayout (rail del usuario)", () => {
     const { container } = renderLayout();
     await screen.findByRole("button", { name: "Salir" });
     expect(container.querySelector(".rail-user")?.textContent).toContain("Sesión de Usuario Ficticio");
+  });
+
+  it("muestra al final de .rail-user la versión de package.json", async () => {
+    const { container } = renderLayout();
+    await screen.findByRole("button", { name: "Salir" });
+    const label = container.querySelector(".rail-user")?.lastElementChild;
+    expect(label?.textContent).toBe(`v${version}`);
+    expect(label?.closest("a")).toBeNull();
   });
 
   it("un UserUpdated propio llama a updateUser con nombre y avatar (sin correo)", async () => {
