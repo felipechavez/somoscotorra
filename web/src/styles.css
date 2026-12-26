@@ -176,6 +176,8 @@ button.password-toggle {
   width: 2.25rem; min-height: 2rem; padding: 0; background: none; color: var(--muted);
 }
 button.password-toggle:hover { color: var(--text); }
+/* Edge y WebView2 añaden su propio ojo a las contraseñas, que duplicaría el nuestro. */
+input[type="password"]::-ms-reveal { display: none; }
 /* La barra ocupa todo el ancho del campo. El nivel va fuera del flujo, a la derecha de la primera regla: no deja un hueco
    cuando está vacío ni mueve nada al escribir. */
 .password-strength { position: relative; margin-top: 0.25rem; --level-color: var(--danger); }
