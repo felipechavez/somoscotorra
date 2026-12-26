@@ -2,6 +2,8 @@
 
 **Estado:** implementado y aprobado por `supervisor` (25-12-2026). Falta la revisión visual en la app real. Rama `feature/version-visible`, sin worktree.
 
+<!-- tablero: revision -->
+
 ## Petición
 
 - 21-12-2026: «la version de la aplicacion deberia estar en el sitio de forma sutil en todas las pantallas, anotalo para verlo mas tarde».
