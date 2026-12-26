@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/felipechavez/somoscotorra/compare/0.8.0...0.8.1) (2026-12-26)
+
+
+### Correcciones
+
+* **web:** ocultar el ojo nativo de Edge en las contraseñas ([6150eb0](https://github.com/felipechavez/somoscotorra/commit/6150eb0274d5fdaa41a9d8ac0eaf457b6f8b0727))
+
 ## [0.8.0](https://github.com/felipechavez/somoscotorra/compare/0.7.1...0.8.0) (2026-12-26)
 
 
