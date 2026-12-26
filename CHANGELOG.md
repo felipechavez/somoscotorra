@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/felipechavez/somoscotorra/compare/0.7.1...0.8.0) (2026-12-26)
+
+
+### Funcionalidades
+
+* **web:** mostrar la versión de la aplicación en todas las pantallas ([fc22881](https://github.com/felipechavez/somoscotorra/commit/fc22881a6f96cc551938d61d22a95ba5ecc13060))
+
 ## [0.7.1](https://github.com/felipechavez/somoscotorra/compare/0.7.0...0.7.1) (2026-12-25)
 
 
