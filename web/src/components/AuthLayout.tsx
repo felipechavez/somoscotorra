@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { version } from "../../package.json";
 import { SendIcon, SpeakerIcon } from "./icons";
 
 interface AuthLayoutProps {
@@ -29,7 +30,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
           {children}
           {footer}
         </div>
-        <p className="auth-footer">© {new Date().getFullYear()} Cotorra</p>
+        <p className="auth-footer">© {new Date().getFullYear()} Cotorra<span> · v{version}</span></p>
       </main>
       <AuthPreview />
     </div>

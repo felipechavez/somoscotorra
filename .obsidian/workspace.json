@@ -1,0 +1,223 @@
+{
+  "main": {
+    "id": "d38c530e543bc7ca",
+    "type": "split",
+    "children": [
+      {
+        "id": "858613bdde7f3ee0",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "3a5c9abb20d10dba",
+            "type": "leaf",
+            "state": {
+              "type": "empty",
+              "state": {},
+              "icon": "lucide-file",
+              "title": "Nueva pestaña"
+            }
+          }
+        ]
+      },
+      {
+        "id": "10eff2bd82d4b8d1",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "cbb2219d35cb90c7",
+            "type": "leaf",
+            "state": {
+              "type": "graph",
+              "state": {},
+              "icon": "lucide-git-fork",
+              "title": "Vista gráfica"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "a35b2e52c21a5528",
+    "type": "split",
+    "children": [
+      {
+        "id": "750c277406a60a9d",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "ef67e2fa8b8832fb",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Explorador de archivos"
+            }
+          },
+          {
+            "id": "54c8868581f52ac2",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Buscar"
+            }
+          },
+          {
+            "id": "8a8e81e7f0cfde36",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "Marcadores"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "90723b8de5772522",
+    "type": "split",
+    "children": [
+      {
+        "id": "e69a3cf888e0b831",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "ca73884c9c27c3ad",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "Bienvenido.md",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Enlaces entrantes"
+            }
+          },
+          {
+            "id": "46df4afc107d7b6d",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "Bienvenido.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Enlaces salientes"
+            }
+          },
+          {
+            "id": "6e4cf4c28256dc6b",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Etiquetas"
+            }
+          },
+          {
+            "id": "5daabe3c15faaf64",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "Todas las propiedades"
+            }
+          },
+          {
+            "id": "cfebca90f8409c03",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "Bienvenido.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Esquema"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Abrir selector rápido": false,
+      "graph:Abrir vista gráfica": false,
+      "canvas:Crear nuevo lienzo": false,
+      "daily-notes:Abrir la nota de hoy": false,
+      "templates:Insertar plantilla": false,
+      "command-palette:Abrir paleta de comandos": false,
+      "bases:Crear nueva base": false
+    }
+  },
+  "active": "cbb2219d35cb90c7",
+  "lastOpenFiles": [
+    "AGENTS.md",
+    "web/node_modules/ms/license.md",
+    "web/node_modules/tinybench/README.md",
+    "web/node_modules/estree-walker/README.md",
+    "web/node_modules/jose/README.md",
+    "plan-arquitectura-y-fases.md",
+    "wiki/planes/004-tunit-pruebas-api.md",
+    "web/node_modules/undici/docs/docs/api/Util.md",
+    "web/node_modules/eslint-plugin-react-hooks/README.md",
+    "wiki/planes/008-integracion-keycloak.md",
+    "wiki/planes/007-requisitos-de-contrasena.md",
+    "wiki/planes/006-rebranding-cotorra.md",
+    "wiki/planes/005-api-gateway.md",
+    "wiki/planes/003-vertical-slices-api.md",
+    "wiki/planes/002-perfil-y-cuenta.md",
+    "wiki/planes/001-rediseno-visual.md",
+    "Bienvenido.md"
+  ]
+}

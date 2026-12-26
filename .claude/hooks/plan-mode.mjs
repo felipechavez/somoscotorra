@@ -1,16 +1,16 @@
 // Fuerza que la planificación en modo plan la haga el agente `planificador`. Atiende tres eventos:
 // - UserPromptSubmit: en modo plan, añade un aviso al contexto de Claude.
 // - PreToolUse (ExitPlanMode): bloquea si no se llamó a `planificador` desde la última aprobación.
-// - PostToolUse (ExitPlanMode): recuerda guardar los documentos SDD tras aprobar el plan.
+// - PostToolUse (ExitPlanMode): recuerda guardar la documentación (SDD u ODD) tras aprobar el plan.
 import { readFileSync } from "node:fs";
 
 const AVISO = `Modo plan: la planificación la hace obligatoriamente el agente \`planificador\` (herramienta Agent, subagent_type \`planificador\`). No planifiques tú ni uses el agente \`Plan\`.
 - Pásale la petición del usuario literal.
 - Presenta con ExitPlanMode un resumen que indique la carpeta \`.claude/plans/NNN-slug/\` donde se guardará el plan.
-- En cuanto se apruebe, pide al \`planificador\` que guarde los cuatro archivos SDD (intent, specs, plan y tasks) antes de implementar nada.
+- En cuanto se apruebe, pide al \`planificador\` que guarde la documentación antes de implementar nada: los cuatro archivos SDD (intent, specs, plan y tasks) o la ficha \`odd.md\`, según el modo.
 Si eres un subagente, ignora este aviso.`;
 
-const POST = "Plan aprobado: pide ahora a `planificador` que guarde los cuatro documentos SDD en `.claude/plans/NNN-slug/` antes de implementar.";
+const POST = "Plan aprobado: pide ahora a `planificador` que guarde en `.claude/plans/NNN-slug/`, antes de implementar, los cuatro documentos SDD o la ficha `odd.md`, según el modo.";
 
 // Recorre el transcript (JSONL) y devuelve si hubo una llamada a `planificador`
 // posterior a la última ExitPlanMode aprobada (o desde el inicio si no hubo ninguna).
