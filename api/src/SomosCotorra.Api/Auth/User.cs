@@ -16,6 +16,11 @@ public class User : IdentityUser<Guid>
 
     /// <summary>Cuenta deshabilitada en Keycloak (la marca la reconciliación). No puede abrir sesión ni refrescar.</summary>
     public DateTimeOffset? IdpDisabledAt { get; set; }
+
+    /// <summary>
+    /// <c>createdDate</c> de la última contraseña de Keycloak que la API conoce (RF-06). Null hasta la primera comprobación.
+    /// </summary>
+    public DateTimeOffset? IdpPasswordChangedAt { get; set; }
 }
 
 public class RefreshToken

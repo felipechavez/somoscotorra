@@ -1007,4 +1007,291 @@ public class KeycloakRealTests
         await Assert.That(factory.Logs.Any(l => l.Contains(email) || l.Contains(failedEmail) || l.Contains(password))).IsFalse();
         await admin.DeleteUserAsync(sub, CancellationToken.None);
     }
+
+    // ================= RF-06: la señal del cambio de contraseña =================
+
+    private static async Task<long> PasswordCreatedMsAsync(SharedKeycloak kc, string id) =>
+        (await CredentialsAsync(kc, id)).Single(c => Type(c!) == "password")!["createdDate"]!.GetValue<long>();
+
+    [Test]
+    public async Task La_reconciliacion_con_keycloak_real_no_ve_cambios_donde_no_los_hay_y_cierra_tras_un_reset_por_la_admin_api()
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        await using var provider = await FakeOidcProvider.StartAsync();
+        await using var factory = new ApiFactory();
+        provider.Configure(factory, "oidc");
+        factory.ConfigureTestServices = services =>
+        {
+            services.RemoveAll<IIdpAdminClient>();
+            services.AddSingleton<IIdpAdminClient, KeycloakAdminClient>();
+        };
+        factory.Settings["IdpAdmin:BaseUrl"] = kc.BaseUrl;
+        factory.Settings["IdpAdmin:Realm"] = SharedKeycloak.Realm;
+        factory.Settings["IdpAdmin:ClientId"] = SharedKeycloak.AdminClientId;
+        factory.Settings["IdpAdmin:ClientSecret"] = kc.AdminSecret;
+        factory.Settings["IdpAdmin:RequestTimeoutSeconds"] = "20";
+        await factory.InitializeAsync();
+
+        var email = NewEmail();
+        var password = NewPassword();
+        var (sub, otpSecret) = await CreateOtpUserAsync(kc, email, password);
+        var session = await factory.CreateUserAsync();
+        await factory.WithDbAsync(async db =>
+        {
+            db.UserLogins.Add(new IdentityUserLogin<Guid> { LoginProvider = "keycloak", ProviderKey = sub, UserId = session.UserId });
+            await db.SaveChangesAsync();
+        });
+        using var browser = new KeycloakBrowser(kc);
+        await LoginAsync(browser, email, password, otpSecret, 0);
+        var reconciliation = factory.Services.GetRequiredService<IdpReconciliationService>();
+        Task<(DateTimeOffset? Date, string? Stamp)> StateAsync() => factory.WithDbAsync(async db =>
+        {
+            var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == session.UserId);
+            return (user.IdpPasswordChangedAt, user.SecurityStamp);
+        });
+        var original = await StateAsync();
+
+        await reconciliation.RunOnceAsync(CancellationToken.None);
+        var recorded = await StateAsync();
+        // Lo guardado en PostgreSQL es exactamente el milisegundo de Keycloak: ninguna pasada posterior ve un «cambio».
+        await Assert.That(recorded.Date).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(await PasswordCreatedMsAsync(kc, sub)));
+        await reconciliation.RunOnceAsync(CancellationToken.None);
+        await Assert.That(await StateAsync()).IsEqualTo(recorded);
+        await Assert.That(recorded.Stamp).IsEqualTo(original.Stamp);
+        await Assert.That((await session.Get("/api/me")).StatusCode).IsEqualTo(System.Net.HttpStatusCode.OK);
+
+        await Task.Delay(1200);
+        var (status, _, _) = await kc.AdminAsync(HttpMethod.Put, $"/users/{sub}/reset-password",
+            JsonNode.Parse(JsonSerializer.Serialize(new { type = "password", value = NewPassword(), temporary = false })));
+        await Assert.That(status).IsEqualTo(204);
+        await reconciliation.RunOnceAsync(CancellationToken.None);
+
+        var closed = await StateAsync();
+        await Assert.That(closed.Date).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(await PasswordCreatedMsAsync(kc, sub)));
+        await Assert.That(closed.Stamp).IsNotEqualTo(recorded.Stamp);
+        await Assert.That((await session.Get("/api/me")).StatusCode).IsEqualTo(System.Net.HttpStatusCode.Unauthorized);
+        await Assert.That((await kc.AdminAsync(HttpMethod.Get, $"/users/{sub}/sessions")).Body).IsEqualTo("[]");
+        await reconciliation.RunOnceAsync(CancellationToken.None);
+        await Assert.That(await StateAsync()).IsEqualTo(closed);
+        await Assert.That(factory.Logs.Any(l => l.Contains(email))).IsFalse();
+    }
+
+    /// <summary>La regla del callback: la autenticación, en segundos, no puede ser anterior a la contraseña.</summary>
+    private static async Task AssertAuthTimeCoversPasswordAsync(SharedKeycloak kc, string id, JsonElement token) =>
+        await Assert.That(token.GetProperty("auth_time").GetInt64())
+            .IsGreaterThanOrEqualTo(await PasswordCreatedMsAsync(kc, id) / 1000);
+
+    [Test]
+    [Arguments("temporal")]
+    [Arguments("accion")]
+    public async Task Cambiar_la_contrasena_durante_la_entrada_da_un_auth_time_que_no_es_anterior_a_ella(string how)
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        var email = NewEmail();
+        var password = NewPassword();
+        var (id, otpSecret) = await CreateOtpUserAsync(kc, email, password);
+        if (how == "temporal")
+        {
+            password = NewPassword();
+            await Assert.That((await kc.AdminAsync(HttpMethod.Put, $"/users/{id}/reset-password",
+                JsonNode.Parse(JsonSerializer.Serialize(new { type = "password", value = password, temporary = true })))).Status).IsEqualTo(204);
+        }
+        else
+        {
+            var (_, json, _) = await kc.AdminAsync(HttpMethod.Get, $"/users/{id}");
+            var user = JsonNode.Parse(json)!.AsObject();
+            user["requiredActions"] = new JsonArray("UPDATE_PASSWORD");
+            await Assert.That((await kc.AdminAsync(HttpMethod.Put, $"/users/{id}", user)).Status).IsEqualTo(204);
+        }
+
+        using var browser = new KeycloakBrowser(kc);
+        var page = await browser.StartAsync();
+        page = await browser.SubmitAsync(page, new() { ["username"] = email, ["password"] = password });
+        page = await browser.SubmitAsync(page, new() { ["otp"] = KeycloakBrowser.Totp(otpSecret) });
+        await Assert.That(PageId(page)).IsEqualTo("login-login-update-password");
+        await Task.Delay(2100); // así la contraseña nueva queda en un segundo posterior al del segundo factor
+        var newPassword = NewPassword();
+        page = await browser.SubmitAsync(page, new() { ["password-new"] = newPassword, ["password-confirm"] = newPassword });
+
+        await AssertAuthTimeCoversPasswordAsync(kc, id, await browser.ExchangeAsync(page));
+        // La sesión de SSO que queda tampoco se rechaza al volver a entrar.
+        await Task.Delay(1100);
+        var silent = await browser.StartAsync();
+        await Assert.That(silent.Callback).IsNotNull();
+        await AssertAuthTimeCoversPasswordAsync(kc, id, await browser.ExchangeAsync(silent));
+    }
+
+    [Test]
+    public async Task Tras_update_password_la_sesion_de_sso_conservada_tiene_un_auth_time_que_no_es_anterior_al_cambio()
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        var email = NewEmail();
+        var password = NewPassword();
+        var (id, otpSecret) = await CreateOtpUserAsync(kc, email, password);
+        using var browser = new KeycloakBrowser(kc);
+        var first = await LoginAsync(browser, email, password, otpSecret, 0);
+        await Task.Delay(1200);
+        var page = await browser.StartAsync("max_age=0&kc_action=UPDATE_PASSWORD");
+        page = await browser.SubmitAsync(page, new() { ["username"] = email, ["password"] = password });
+        page = await browser.SubmitAsync(page, new() { ["otp"] = KeycloakBrowser.Totp(otpSecret, DateTimeOffset.UtcNow.AddSeconds(30)) });
+        await Task.Delay(2100);
+        var newPassword = NewPassword();
+        page = await browser.SubmitAsync(page, new() { ["password-new"] = newPassword, ["password-confirm"] = newPassword });
+        await AssertAuthTimeCoversPasswordAsync(kc, id, await browser.ExchangeAsync(page));
+
+        await Task.Delay(1100);
+        var silent = await browser.StartAsync();
+        await Assert.That(silent.Callback).IsNotNull();
+        var token = await browser.ExchangeAsync(silent);
+
+        await Assert.That(token.GetProperty("sid").GetString()).IsEqualTo(first.GetProperty("sid").GetString());
+        await AssertAuthTimeCoversPasswordAsync(kc, id, token);
+    }
+
+    [Test]
+    public async Task Una_sesion_de_sso_anterior_a_un_reset_conserva_el_auth_time_antiguo_y_al_cerrarla_se_vuelven_a_pedir_credenciales()
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        var client = kc.CreateAdminClient();
+        var email = NewEmail();
+        var password = NewPassword();
+        var (id, otpSecret) = await CreateOtpUserAsync(kc, email, password);
+        using var browser = new KeycloakBrowser(kc);
+        var sid = (await LoginAsync(browser, email, password, otpSecret, 0)).GetProperty("sid").GetString()!;
+        await Task.Delay(2100);
+        var newPassword = NewPassword();
+        await client.SetPasswordCredentialAsync(id, newPassword, CancellationToken.None);
+
+        // La sesión sigue viva y entra sin pedir nada, con el auth_time de antes: es lo que rechaza el callback.
+        var silent = await browser.StartAsync();
+        await Assert.That(silent.Callback).IsNotNull();
+        var stale = await browser.ExchangeAsync(silent);
+        await Assert.That(stale.GetProperty("auth_time").GetInt64()).IsLessThan(await PasswordCreatedMsAsync(kc, id) / 1000);
+
+        // Completar una acción en esa sesión, sin volver a dar la contraseña, tampoco refresca auth_time.
+        var action = await browser.StartAsync("kc_action=CONFIGURE_RECOVERY_AUTHN_CODES");
+        action = await browser.SubmitAsync(action, new() { ["kcRecoveryCodesConfirmationCheck"] = "on" });
+        await Assert.That(action.Query("kc_action_status")).IsEqualTo("success");
+        await Assert.That((await browser.ExchangeAsync(action)).GetProperty("auth_time").GetInt64())
+            .IsEqualTo(stale.GetProperty("auth_time").GetInt64());
+
+        await client.LogoutSessionAsync(sid, CancellationToken.None);
+        var again = await browser.StartAsync();
+        await Assert.That(PageId(again)).IsEqualTo("login-login");
+        again = await browser.SubmitAsync(again, new() { ["username"] = email, ["password"] = newPassword });
+        again = await browser.SubmitAsync(again, new() { ["otp"] = KeycloakBrowser.Totp(otpSecret, DateTimeOffset.UtcNow.AddSeconds(30)) });
+        await AssertAuthTimeCoversPasswordAsync(kc, id, await browser.ExchangeAsync(again));
+    }
+
+    /// <summary>La API en modo <c>oidc</c> contra este Keycloak de verdad: inicio de sesión, canje del código y Admin API.</summary>
+    private static async Task<ApiFactory> CreateRealOidcApiAsync(SharedKeycloak kc)
+    {
+        var factory = new ApiFactory();
+        factory.ConfigureTestServices = services =>
+        {
+            services.RemoveAll<IIdpAdminClient>();
+            services.AddSingleton<IIdpAdminClient, KeycloakAdminClient>();
+        };
+        factory.Settings["Auth:Mode"] = "oidc";
+        factory.Settings["Auth:CookieSecure"] = "false";
+        factory.Settings["Oidc:Authority"] = kc.RealmUrl;
+        factory.Settings["Oidc:MetadataAddress"] = $"{kc.RealmUrl}/.well-known/openid-configuration";
+        factory.Settings["Oidc:RedirectUri"] = $"{SharedKeycloak.WebOrigin}/api/auth/oidc/callback";
+        factory.Settings["Oidc:ClientId"] = SharedKeycloak.ApiClientId;
+        factory.Settings["Oidc:ClientSecret"] = kc.ApiSecret;
+        factory.Settings["IdpAdmin:BaseUrl"] = kc.BaseUrl;
+        factory.Settings["IdpAdmin:Realm"] = SharedKeycloak.Realm;
+        factory.Settings["IdpAdmin:ClientId"] = SharedKeycloak.AdminClientId;
+        factory.Settings["IdpAdmin:ClientSecret"] = kc.AdminSecret;
+        factory.Settings["IdpAdmin:RequestTimeoutSeconds"] = "20";
+        await factory.InitializeAsync();
+        return factory;
+    }
+
+    [Test]
+    [Arguments("propio")]
+    [Arguments("con-otra-accion")]
+    [Arguments("falseado")]
+    public async Task Cambiar_la_contrasena_desde_la_app_solo_conserva_la_sesion_si_el_cambio_fue_propio(string how)
+    {
+        var kc = await SharedKeycloak.GetAsync();
+        await using var factory = await CreateRealOidcApiAsync(kc);
+        var email = NewEmail();
+        var password = NewPassword();
+        var (sub, otpSecret) = await CreateOtpUserAsync(kc, email, password);
+        var session = await factory.CreateUserAsync();
+        await factory.WithDbAsync(async db =>
+        {
+            db.UserLogins.Add(new IdentityUserLogin<Guid> { LoginProvider = "keycloak", ProviderKey = sub, UserId = session.UserId });
+            await db.SaveChangesAsync();
+        });
+        var reconciliation = factory.Services.GetRequiredService<IdpReconciliationService>();
+        Task<DateTimeOffset?> StoredAsync() => factory.WithDbAsync(db =>
+            db.Users.Where(u => u.Id == session.UserId).Select(u => u.IdpPasswordChangedAt).SingleAsync());
+        async Task<DateTimeOffset> InKeycloakAsync() => DateTimeOffset.FromUnixTimeMilliseconds(await PasswordCreatedMsAsync(kc, sub));
+        await reconciliation.RunOnceAsync(CancellationToken.None);
+        var original = await InKeycloakAsync();
+        await Assert.That(await StoredAsync()).IsEqualTo(original);
+        if (how == "con-otra-accion")
+        {
+            var (_, json, _) = await kc.AdminAsync(HttpMethod.Get, $"/users/{sub}");
+            var user = JsonNode.Parse(json)!.AsObject();
+            user["requiredActions"] = new JsonArray("CONFIGURE_RECOVERY_AUTHN_CODES");
+            await Assert.That((await kc.AdminAsync(HttpMethod.Put, $"/users/{sub}", user)).Status).IsEqualTo(204);
+        }
+
+        // Inicio real desde la app: la API pide a Keycloak la acción y se guarda sus cookies de correlación.
+        using var http = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            HandleCookies = false, AllowAutoRedirect = false,
+        });
+        var refreshCookie = $"{AuthEndpoints.CookieName}={session.RefreshCookie}";
+        var start = new HttpRequestMessage(HttpMethod.Get, "/api/auth/oidc/start?action=update_password&returnTo=/settings/account");
+        start.Headers.Add("Cookie", refreshCookie);
+        var started = await http.SendAsync(start);
+        using var browser = new KeycloakBrowser(kc);
+        var page = await browser.GetAsync(started.Headers.Location!.AbsoluteUri);
+        page = await browser.SubmitAsync(page, new() { ["username"] = email, ["password"] = password });
+        page = await browser.SubmitAsync(page, new() { ["otp"] = KeycloakBrowser.Totp(otpSecret) });
+        if (how == "con-otra-accion")
+        {
+            await Assert.That(PageId(page)).IsEqualTo("login-login-recovery-authn-code-config");
+            await Task.Delay(3100);
+            page = await browser.SubmitAsync(page, new() { ["kcRecoveryCodesConfirmationCheck"] = "on" });
+        }
+        await Assert.That(PageId(page)).IsEqualTo("login-login-update-password");
+        string callback;
+        if (how == "falseado")
+        {
+            // Restablecimiento ajeno con la página abierta; después se cancela y se cambia el estado en la URL.
+            await kc.CreateAdminClient().SetPasswordCredentialAsync(sub, NewPassword(), CancellationToken.None);
+            await Task.Delay(4100);
+            page = await browser.SubmitAsync(page, new() { ["cancel-aia"] = "true" });
+            await Assert.That(page.Query("kc_action_status")).IsEqualTo("cancelled");
+            callback = page.Callback!.PathAndQuery.Replace("kc_action_status=cancelled", "kc_action_status=success");
+        }
+        else
+        {
+            await Task.Delay(3100); // lo que tarde la persona no cuenta: auth_time se fija al terminar
+            var newPassword = NewPassword();
+            page = await browser.SubmitAsync(page, new() { ["password-new"] = newPassword, ["password-confirm"] = newPassword });
+            await Assert.That(page.Query("kc_action_status")).IsEqualTo("success");
+            callback = page.Callback!.PathAndQuery;
+        }
+        var request = new HttpRequestMessage(HttpMethod.Get, callback);
+        request.Headers.Add("Cookie", $"{OidcFlow.CookiesOf(started)}; {refreshCookie}");
+        var response = await http.SendAsync(request);
+
+        await Assert.That(response.Headers.Location?.OriginalString).IsEqualTo("/settings/account?password=changed");
+        var changed = await InKeycloakAsync();
+        await Assert.That(changed).IsGreaterThan(original);
+        await Assert.That(await StoredAsync()).IsEqualTo(how == "falseado" ? original : changed);
+
+        await reconciliation.RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(await StoredAsync()).IsEqualTo(changed);
+        var refresh = await Session.RefreshWith(factory.CreateAnonymous(), session.RefreshCookie);
+        await Assert.That(refresh.StatusCode)
+            .IsEqualTo(how == "falseado" ? System.Net.HttpStatusCode.Unauthorized : System.Net.HttpStatusCode.OK);
+    }
 }
