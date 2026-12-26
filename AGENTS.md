@@ -82,7 +82,7 @@ Para empezar un sprint o un requerimiento, usa `/crear-sprint <requerimiento>`: 
 | Tamaño | Flujo |
 |---|---|
 | Trivial (docs, textos, una línea) | La sesión principal edita si es `.md`/`.txt` fuera de `.claude/` y `.githooks/`; si es código, `implementador`. Sin `supervisor` salvo que toque seguridad o PII |
-| Pequeño o mediano (un incremento) | `explorador` solo si no se sabe dónde está el código, `implementador` y UNA revisión de `supervisor` |
+| Pequeño o mediano (un incremento) | `explorador` solo si no se sabe dónde está el código, ficha ODD (`odd.md`) de `planificador` antes de `implementador` (si no cumple los criterios de ODD, SDD), UNA revisión de `supervisor` y cierre de la ficha por `planificador` |
 | Grande (varios incrementos o decisiones de diseño) | `planificador` (SDD) y revisión de `supervisor` por incremento |
 
 Reglas:
