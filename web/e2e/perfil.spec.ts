@@ -119,8 +119,8 @@ test("renombrar: el otro cliente ve el nombre nuevo sin recargar y el rail lo re
   await expect(filaDeMiembro(observador.page, usuario.cuenta.displayName)).toHaveCount(0);
 });
 
-test("avatar: se sube un PNG y se ve en el rail y en el otro cliente; quitarlo vuelve a la inicial", async ({ nuevaSesion, request }) => {
-  const { observador, usuario } = await escenario(nuevaSesion, request);
+test("avatar: se sube un PNG y se ve en la tarjeta de perfil y en el otro cliente; quitarlo vuelve a la inicial", async ({ nuevaSesion, request }) => {
+  const { observador, usuario, serverId } = await escenario(nuevaSesion, request);
   await abrirMiembros(observador.page);
   const imagenEnCajon = filaDeMiembro(observador.page, usuario.cuenta.displayName).locator("img.avatar-img");
   await expect(imagenEnCajon).toHaveCount(0);
@@ -131,14 +131,24 @@ test("avatar: se sube un PNG y se ve en el rail y en el otro cliente; quitarlo v
   await usuario.page.getByRole("button", { name: "Guardar avatar" }).click();
   await expect(usuario.page.getByRole("button", { name: "Quitar avatar" })).toBeVisible();
 
-  const imagenEnRail = usuario.page.locator(".rail-profile img.avatar-img");
-  await expect(imagenEnRail).toBeVisible();
-  await expect.poll(() => imagenEnRail.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  // La tarjeta de perfil está en la barra lateral del servidor: se abre desde el rail, sin recargar.
+  const servidorEnRail = usuario.page.locator(`a[href="/servers/${serverId}"]`);
+  const tarjeta = usuario.page.locator(".sidebar-profile");
+  await servidorEnRail.click();
+  const imagenEnTarjeta = tarjeta.locator("img.avatar-img");
+  await expect(imagenEnTarjeta).toBeVisible();
+  await expect.poll(() => imagenEnTarjeta.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   await expect(imagenEnCajon).toBeVisible();
   await expect.poll(() => imagenEnCajon.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
 
+  // La propia tarjeta lleva de vuelta a la configuración.
+  await tarjeta.click();
+  await expect(usuario.page).toHaveURL(/\/settings\/account$/);
   await usuario.page.getByRole("button", { name: "Quitar avatar" }).click();
-  await expect(usuario.page.locator(".rail-profile img.avatar-img")).toHaveCount(0);
+  await expect(usuario.page.getByRole("button", { name: "Quitar avatar" })).toHaveCount(0);
+  await servidorEnRail.click();
+  await expect(tarjeta).toBeVisible();
+  await expect(tarjeta.locator("img.avatar-img")).toHaveCount(0);
   await expect(imagenEnCajon).toHaveCount(0);
 });
 

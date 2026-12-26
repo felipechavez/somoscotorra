@@ -85,6 +85,20 @@ describe("ServerView: UserUpdated", () => {
   });
 });
 
+describe("ServerView: tarjeta de perfil", () => {
+  it("es un enlace a /settings con nombre y rol en su nombre accesible, sin chocar con «Ajustes» ni con la configuración del rail", async () => {
+    renderView();
+    await screen.findByText("chat");
+    const link = screen.getByRole("link", { name: "Ana, Propietario: abrir mi cuenta" });
+    expect(link.getAttribute("href")).toBe("/settings");
+    expect(link.getAttribute("title")).toBe("Abrir mi cuenta");
+    expect(within(link).getByText("Ana")).toBeTruthy();
+    expect(within(link).getByText("Propietario")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Configuración de usuario/i })).toBeNull();
+    expect(screen.getAllByRole("link", { name: /Ajustes/i })).toHaveLength(1);
+  });
+});
+
 describe("ServerView: cabecera", () => {
   it("el título lleva el nombre completo del canal como texto y como tooltip (puede recortarse con elipsis)", async () => {
     renderView();
