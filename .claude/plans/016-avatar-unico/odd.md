@@ -1,8 +1,8 @@
 # Un solo avatar propio en la interfaz: ficha ODD
 
-**Estado:** en revisión (26-12-2026). Implementado y aprobado por `supervisor` en la primera ronda, sin hallazgos bloqueantes. Faltan las pruebas e2e, que no se han ejecutado, y que el usuario vea el resultado. Sin commit. Rama y worktree `feature/avatar-unico`, creados desde `main` en `da6bdf3`.
+**Estado:** hecho (26-12-2026). Aprobado por `supervisor` en la primera ronda, sin hallazgos bloqueantes; el usuario vio el resultado y aceptó cerrar sin ejecutar las e2e. Commit `b0d9263`, sin integrar todavía en `main`. El merge y el despliegue quedan como pasos posteriores. Rama y worktree `feature/avatar-unico`, creados desde `main` en `da6bdf3`.
 
-<!-- tablero: revision -->
+<!-- tablero: hecho -->
 
 ## Petición
 
@@ -23,6 +23,7 @@ Dentro de un servidor, el rail y el pie de la barra lateral ya no repiten el ava
 - La tarjeta del pie de la barra lateral pasa a ser un enlace a `/settings`.
 - Engranaje en vez de icono de persona, sabiendo que dentro de un servidor habrá dos: el de «Ajustes» del servidor, arriba, y este.
 - Descartado: quitar la tarjeta y dejar solo el avatar del rail, porque el nombre y el rol dejarían de estar a la vista.
+- Cerrar la ficha sin ejecutar las e2e. Al preguntarle si le gustaba el resultado y si quería cerrar sin ellas o esperar: «ya lo vi, cierra la ficha sin las e2e».
 
 **Por defecto**
 
@@ -94,7 +95,7 @@ Sin cambios, pero dependen de esto:
 - [x] No quedan referencias a `.rail-profile` en `web/`, y `desktop/README.md` ya no menciona el avatar del rail.
 - [x] Los únicos archivos de código modificados son los tres indicados, sin contar las pruebas.
 - [x] `npm run lint`, `npm test` y `npm run build` pasan.
-- [ ] Las e2e de `perfil.spec.ts` y `sesion.spec.ts` pasan. No se han ejecutado (ver Verificación).
+- [ ] Las e2e de `perfil.spec.ts` y `sesion.spec.ts` pasan. No se han ejecutado: el usuario aceptó cerrar sin ellas.
 
 ## Verificación
 
@@ -130,12 +131,13 @@ Sin cambios, pero dependen de esto:
 
 **No verificado**
 
-- Las pruebas e2e: `perfil`, `sesion`, `flujos`, `pantalla` y `ruido`. El stack local en marcha tenía el límite de peticiones activo y `AUTH_MODE=local`, y no se cambió porque lo usa otra sesión (plan 015).
+- Las pruebas e2e: `perfil`, `sesion`, `flujos`, `pantalla` y `ruido`. El stack local en marcha tenía el límite de peticiones activo y `AUTH_MODE=local`, y no se cambió porque lo usaba otra sesión (plan 015). El usuario aceptó cerrar sin ellas.
 - Firefox, Safari, pantallas táctiles y la app de escritorio.
 
 ## Pasos del usuario
 
-- [ ] Ver el resultado y confirmar el aspecto.
-- [ ] Ejecutar las e2e con el stack preparado (`RATE_LIMITING_ENABLED=false`), o decidir cerrar sin ellas: `npm run test:e2e -- perfil.spec.ts sesion.spec.ts flujos.spec.ts` y, con LiveKit, `pantalla.spec.ts ruido.spec.ts`.
-- [ ] Hacer el commit y el merge.
+- [x] Ver el resultado.
+- [x] Decidir sobre las e2e: se cierra sin ejecutarlas. Si se quieren pasar más adelante, con `RATE_LIMITING_ENABLED=false` en el stack local: `npm run test:e2e -- perfil.spec.ts sesion.spec.ts flujos.spec.ts` y, con LiveKit, `npm run test:e2e -- pantalla.spec.ts ruido.spec.ts`.
+- [x] Hacer el commit: `b0d9263`.
+- [ ] Paso posterior: integrar la rama en `main`.
 - [ ] Paso posterior: desplegar la web.
