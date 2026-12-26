@@ -1,6 +1,6 @@
 # Recuperación de contraseña por correo: intención
 
-Documentos relacionados: [specs.md](specs.md) · [plan.md](plan.md) · [tasks.md](tasks.md)
+Documentos relacionados: [specs.md](specs.md) · [plan.md](plan.md) · [tasks.md](tasks.md) · [poc.md](poc.md)
 
 ## Contexto
 
@@ -19,7 +19,7 @@ Según el plan 008, producción está en modo `oidc` desde el corte del 21-12-20
 - Quien olvida la contraseña depende de un administrador. La guía lo dice así: «No hay recuperación por correo (el sistema no envía correos)» (`infra/PRODUCCION.md:652`).
 - El realm tiene la recuperación apagada (`infra/keycloak/realm-cotorra.json:16`) y no hay ninguna configuración de SMTP en `infra/`.
 - El correo no se verifica: el alta y la migración crean la cuenta con `emailVerified=true` sin comprobarlo (`api/src/SomosCotorra.Api/Auth/Idp/KeycloakAdminClient.cs:63-64` y `:82`). El usuario lo aceptó en el plan 008 porque «nada se fía del correo» (`.claude/plans/008-integracion-keycloak/intent.md:109`). La recuperación por correo cambia esa premisa si no se diseña con cuidado.
-- La API no se entera de un cambio de contraseña hecho fuera de su propio flujo. Solo cierra sesiones cuando el cambio vuelve por su callback (`api/src/SomosCotorra.Api/Auth/Oidc/OidcCallback.cs:174-202`). Hoy ya pasa con un restablecimiento desde la consola: las sesiones antiguas de la app siguen vivas.
+- La API no se entera de un cambio de contraseña hecho fuera de su propio flujo. Solo cierra sesiones cuando el cambio vuelve por su callback (`api/src/SomosCotorra.Api/Auth/Oidc/OidcCallback.cs:174-202`, en `da6bdf3`). Pasa también con un restablecimiento desde la consola: las sesiones antiguas de la app siguen vivas. Lo corrige el incremento 1.
 
 ## Objetivo
 
@@ -45,9 +45,9 @@ Con esa respuesta quedan aceptadas:
 - **D-02 El correo solo no basta: el enlace pide además el segundo factor antes de cambiar la contraseña.** Quien solo controle el buzón no puede cambiar nada. Así se mantiene la idea del plan 008 («nada se fía del correo») sin tener que verificar los correos existentes.
 - **D-03 Una cuenta sin segundo factor no puede recuperarse por correo; lo resuelve un administrador.** Son las cuentas que nunca completaron la primera entrada en Keycloak. Si el enlace bastara, el dueño de un buzón equivocado podría cambiar la contraseña, dar de alta su propio segundo factor y quedarse con la cuenta. Puede ser el caso que originó la petición: si el colega aún no había activado su app de autenticación, esta función no le habría servido.
 - **D-05 No se verifican los correos existentes.** Con D-02 y D-03, un correo ajeno o mal escrito no da acceso: lo peor es que esa persona reciba un correo que no esperaba y que el titular no pueda recuperarse solo. `emailVerified` se queda como está y nada nuevo se fía de él.
-- **D-07 Las sesiones antiguas de la app se cierran en 5 minutos como máximo.** La API detecta el cambio por la fecha de la credencial (`createdDate`), en la siguiente entrada o, a más tardar, en la siguiente reconciliación. Rota el sello, revoca los refresh y desconecta SignalR, igual que «cerrar todas las sesiones». También cubre los cambios hechos desde la consola.
+- **D-07 Las sesiones antiguas de la app se cierran en 5 minutos como máximo.** La API detecta el cambio por la fecha de la credencial (`createdDate`), en la siguiente entrada o, a más tardar, en la siguiente reconciliación. Rota el sello, revoca los refresh y desconecta SignalR, igual que «cerrar todas las sesiones». También cubre los cambios hechos desde la consola. El plazo se alarga si Keycloak no responde, y tiene las excepciones de D-23 y D-24.
 - **D-08 Enlace válido 15 minutos.**
-- **D-09 Límite por IP en el gateway: 10 envíos cada 15 minutos** en la ruta de recuperación, aparte del límite actual de formularios (20 por 60 s).
+- **D-09 Límite por IP en el gateway: 10 cada 15 minutos** en la ruta de recuperación, aparte del límite actual de formularios (20 por 60 s). Qué peticiones cuentan se decidió el 26-12-2026 (más abajo).
 - **D-13 La función se publica apagada y se activa a mano con un script.** `resetPasswordAllowed` sigue en `false` en el JSON; el script la enciende y la apaga. Publicar la versión no cambia nada visible.
 - **D-14 Activación en producción después del 28-12-2026.** Cada contraseña restablecida en Keycloak es una cuenta más que no podría entrar si se volviera a `local` (`infra/PRODUCCION.md:664-682`).
 - **D-16 «¿La olvidaste?» va solo en la pantalla de Keycloak**, no en `/login` de la app, que en `oidc` solo tiene el botón «Entrar» (`web/src/pages/AuthPages.tsx:45-66`). Por eso no cambian las pruebas de la app que comprueban su ausencia (`web/src/components/AuthLayout.test.tsx:26`, `web/src/pages/AuthPages.test.tsx:36`).
@@ -56,9 +56,53 @@ Con esa respuesta quedan aceptadas:
 
 Riesgos residuales que se le expusieron antes de responder:
 
-- no hay límite de envíos por cuenta, solo por IP: el correo va en el cuerpo de la petición y el gateway no lo ve, y se cree que Keycloak no trae ese límite (sin verificar);
-- el tiempo de respuesta podría delatar si una cuenta existe;
+- no hay límite de envíos por cuenta, solo por IP: el correo va en el cuerpo de la petición y el gateway no lo ve. La prueba de concepto lo confirmó: Keycloak envió 40 correos seguidos a la misma cuenta ([poc.md](poc.md), Q10);
+- el tiempo de respuesta podría delatar si una cuenta existe (medido en Q7; ver D-22);
 - cerrar las sesiones no expulsa de las salas de voz.
+
+### Tras la prueba de concepto (26-12-2026)
+
+Con los resultados de [poc.md](poc.md) se le preguntó:
+
+> «¿Das el visto bueno a los resultados y aceptas las tres recomendaciones: contar también las recargas en el límite, quitar las trazas de excepción de los logs de Keycloak y asumir los riesgos residuales?»
+
+Respondió:
+
+> «acepto las tres recomendaciones, actualiza el plan y cierra T-02»
+
+Con esa respuesta da el visto bueno a los resultados (T-02) y quedan aceptadas:
+
+- **D-09, ampliada: el límite cuenta todos los métodos, también los `GET`**, con el mismo tope de 10 cada 15 minutos por IP. Recargar la página de recuperación reenvía el correo sin otro `POST`. Se le explicó que:
+  - permite 2 o 3 recuperaciones completas por IP en ese plazo;
+  - aun así pueden salir unos 9 correos cada 15 minutos por IP;
+  - el tope diario del proveedor sigue siendo necesario.
+- **D-21 Los logs de Keycloak salen sin trazas de excepción**, con `QUARKUS_LOG_CONSOLE_JSON_EXCLUDED_KEYS=exception`. La dirección va dentro de la excepción cuando el servidor SMTP la repite al rechazarla. Se conserva el aviso de que el envío ha fallado y se pierden las trazas de **todas** las excepciones. Como es una propiedad de Quarkus y no una opción de Keycloak, la prueba de fuga se repite al actualizar Keycloak.
+- **D-22 Riesgos residuales asumidos, sin relé local por ahora:**
+  - un enlace anterior sin usar sigue valiendo hasta caducar, aunque se cambie la contraseña con otro, y pide segundo factor;
+  - si el correo de la cuenta cambia con el enlace ya abierto, ese enlace sigue sirviendo, y pide segundo factor;
+  - quien controle el buzón puede bloquear la cuenta 15 minutos con cinco códigos erróneos;
+  - con el servidor SMTP colgado, la respuesta tarda unos 10 s solo si la cuenta existe.
+
+### Tras el incremento 1 (26-12-2026)
+
+Con el incremento 1 implementado y aprobado por el `supervisor`, se le preguntó:
+
+> «¿Aceptas las tres recomendaciones: asumir los dos riesgos y bajar el plazo de entrada a 10 minutos, dejar la renovación simultánea para una tarea aparte y conservar las sesiones de Keycloak posteriores al cambio?»
+
+Respondió:
+
+> «acepto las tres recomendaciones, actualiza el plan y cierra T-05»
+
+Con esa respuesta quedan aceptadas:
+
+- **D-23 Dos riesgos asumidos en el cierre de sesiones, y plazo de entrada de 10 minutos.** Los dos exigen la contraseña antigua **y** el segundo factor:
+  - **Entrada a medias.** Keycloak fija `auth_time` al terminar la entrada. Si se empieza con la contraseña antigua y se termina después del cambio, se admite, y ninguna pasada posterior la cierra. La ventana es de 30 minutos desde el inicio (`accessCodeLifespanLogin`, 1800 s por defecto). La sesión que se abre dura 30 días y se renueva.
+  - **URL manipulada en `update_password`.** Quien ya tiene una sesión abierta puede cancelar el cambio y sustituir `cancelled` por `success` en la URL de vuelta. Si lo hace hasta 2 s después de un restablecimiento ajeno, conserva su sesión. No depende del azar: sondeando la contraseña antigua se acertó 3 de 3 veces en las pruebas, sin pasar por el límite del gateway.
+  - **Mitigación:** el script de T-07 baja `accessCodeLifespanLogin` a 600 s. Solo acorta la entrada a medias. Se le explicó que:
+    - toda la entrada, incluida el alta del segundo factor, tendrá que caber en 10 minutos;
+    - si se sospecha que alguien tiene también el segundo factor, hay que restablecerlo además de la contraseña.
+- **D-24 La renovación simultánea va en una tarea aparte, fuera de este plan.** Un refresh que rota mientras se revocan todos sobrevive (`api/src/SomosCotorra.Api/Auth/TokenService.cs:90` y `:218`). Es anterior a este plan y afecta también a «cerrar todas las sesiones», a la MFA y al cambio de contraseña.
+- **D-25 Se conservan las sesiones de Keycloak iniciadas desde el segundo del cambio**, para no cerrar la recién abierta. Las de la app se revocan todas.
 
 **Sin decidir:** el proveedor concreto, el dominio y la dirección del remitente. Solo bloquea la activación (T-15 y T-16 de [tasks.md](tasks.md)).
 
@@ -67,14 +111,15 @@ Riesgos residuales que se le expusieron antes de responder:
 Propuestas por el plan que **no** se le plantearon expresamente al usuario. Se cambian si no encajan. Conservan la numeración original.
 
 - **D-04 La recuperación nunca borra ni cambia segundos factores.** Quien pierde la contraseña y también el dispositivo usa un código de recuperación o pide `idp-admin mfa-reset` (`infra/PRODUCCION.md:650-662`).
-- **D-06 Tras restablecer hay que volver a entrar** con la contraseña nueva y el segundo factor. No se abre sesión desde el enlace. La API ya rechaza cualquier entrada sin `acr` de nivel 2 (`OidcCallback.cs:81-87`). Coste: Keycloak rechaza un código TOTP repetido, así que quizá haya que esperar al siguiente (hasta 30 s).
+- **D-06 Tras restablecer hay que volver a entrar** con la contraseña nueva y el segundo factor. No se abre sesión desde el enlace: el paso de envío lleva `force-login=true` (Q3). La API ya rechaza cualquier entrada sin `acr` de nivel 2 (`OidcCallback.cs:85-91`). Coste: Keycloak rechaza un código TOTP repetido, así que quizá haya que esperar al siguiente (hasta 30 s).
 - **D-10 Misma respuesta exista o no la cuenta:** «Si hay una cuenta con ese correo, recibirás un enlace». El enlace, además, es de un solo uso.
-- **D-11 SMTP solo por entorno** (`SMTP_*` en `infra/.env`). La contraseña se lee del almacén (*vault*) de Keycloak, para que no acabe en su base ni en las copias, que no van cifradas. Si la prueba de concepto lo descarta, se guardará en el realm y se documentará.
+- **D-11 SMTP solo por entorno** (`SMTP_*` en `infra/.env`). La contraseña se lee del almacén (*vault*) de Keycloak, para que no acabe en su base ni en las copias, que no van cifradas. La prueba de concepto lo confirmó (Q8). Coste: cambiarla obliga a recrear Keycloak con `--force-recreate`.
 - **D-12 El script es idempotente y la única definición del flujo**, `infra/keycloak/apply-recovery.sh`, tanto en local como en producción. Cambiar el JSON no cambia un realm ya importado (`infra/PRODUCCION.md:444-445`).
 - **D-15 Solo modo `oidc`.** En `local` y `dual` no aparece y no se crea ninguna alternativa.
 - **D-18 El correo no lleva el nombre visible, la dirección ni imágenes.** El nombre lo elige el usuario y podría usarse para colar texto engañoso.
 - **D-19 Los correos nuevos tampoco se verifican**, ni en el registro ni al cambiar el correo de la cuenta. Vale el mismo razonamiento de D-05. Consecuencia: quien escriba mal su correo no podrá recuperarse solo.
 - **D-20 Sin avisos por correo** del tipo «tu contraseña ha cambiado».
+- **D-26 `--off` no devuelve el plazo de entrada a 30 minutos.** Solo apaga la recuperación: los 600 s protegen la entrada normal, que sigue en uso.
 
 Este plan sustituye, solo en lo que afecta a la recuperación, a las decisiones D-20 y D-24 **del plan 008** («He olvidado mi contraseña» desactivado y «¿La olvidaste?» omitido) y a los criterios de `.claude/plans/008-integracion-keycloak/specs.md:62` y `:79`. El resto de la D-20 del 008 (sin `jboss-logging` y con los `WARN` silenciados) sigue vigente. Los documentos del 008 no se reescriben.
 
@@ -97,12 +142,15 @@ Este plan sustituye, solo en lo que afecta a la recuperación, a las decisiones 
 - Recuperación en los modos `local` y `dual`.
 - Retirar el modo `local` (incremento 7 del plan 008).
 - Expulsar de LiveKit a quien esté en una sala de voz al cerrar sus sesiones: hoy tampoco lo hacen «cerrar todas las sesiones» ni el cambio de contraseña (`AccountEndpoints.cs:167` y `:182`).
-- Servidor de correo propio en el VPS.
+- Corregir la renovación simultánea del refresh durante una revocación (D-24): tarea aparte.
+- Servidor de correo propio en el VPS, tampoco un relé local (D-22).
+- Dar el diseño de la app a la respuesta 429 del gateway: hoy es un JSON, también en el límite de formularios.
 - Cambios en `desktop/`.
 
 ## Referencias
 
-- Integración de Keycloak: `.claude/plans/008-integracion-keycloak/` (sus decisiones D-03, D-09, D-11, D-19, D-20, D-24, D-37, D-39 y la decisión 20; `poc.md`, P4, P9, P11 y P12).
+- Prueba de concepto de este plan: [poc.md](poc.md).
+- Integración de Keycloak: `.claude/plans/008-integracion-keycloak/` (sus decisiones D-03, D-09, D-11, D-19, D-20, D-24, D-37, D-39 y la decisión 20; su `poc.md`, P4, P9, P11 y P12).
 - Plan 007, política e indicador de fortaleza: `.claude/plans/007-requisitos-de-contrasena/`.
 - Gateway: `.claude/plans/005-api-gateway/`.
 - Producción: `infra/PRODUCCION.md`. Local: `infra/DESARROLLO-LOCAL.md`. Contrato: `docs/referencia.md`.

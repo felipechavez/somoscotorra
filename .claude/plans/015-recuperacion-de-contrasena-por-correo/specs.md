@@ -1,6 +1,6 @@
 # Recuperación de contraseña por correo: requisitos
 
-Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.md](tasks.md)
+Documentos relacionados: [intent.md](intent.md) · [plan.md](plan.md) · [tasks.md](tasks.md) · [poc.md](poc.md)
 
 Todo se aplica al modo `oidc`. «Cuenta con segundo factor» es la que tiene app de autenticación (TOTP), passkey o códigos de recuperación en Keycloak. Datos de ejemplo ficticios (`usuario@example.com`).
 
@@ -8,7 +8,7 @@ Todo se aplica al modo `oidc`. «Cuenta con segundo factor» es la que tiene app
 
 ### RF-01 Prueba de concepto y puerta
 
-Antes de implementar los incrementos 2 a 5 se comprueba en local, contra Keycloak 26.8.2 y con datos ficticios, lo que el diseño supone y no está verificado (preguntas Q1 a Q10 de [plan.md](plan.md)).
+Antes de implementar los incrementos 2 a 5 se comprueba en local, contra Keycloak 26.8.2 y con datos ficticios, lo que el diseño supone (preguntas Q1 a Q10 de [plan.md](plan.md)). Hecho el 26-12-2026: Q1, Q2 y Q3 pasan.
 
 Criterios de aceptación:
 
@@ -33,10 +33,14 @@ Criterios de aceptación:
 Criterios de aceptación:
 
 - El enlace apunta al origen público de la app, bajo `/idp/realms/cotorra/`.
-- Dado un enlace con más de 15 minutos, cuando se abre, entonces no permite cambiar la contraseña y ofrece pedir otro.
+- Dado un enlace con más de 15 minutos, cuando se abre, entonces no permite cambiar la contraseña. Si se abrió antes y se termina después, la contraseña tampoco cambia.
 - Dado un enlace con el que ya se cambió la contraseña, cuando se vuelve a abrir, entonces no permite cambiarla otra vez.
-- Dada una petición `GET` previa de un analizador de correo, entonces el enlace sigue sirviendo a la persona (sin verificar: Q5).
-- Dado un cambio de correo posterior al envío, entonces el enlace enviado al buzón antiguo deja de servir (sin verificar: Q5). Si Keycloak no lo hace, se documenta como riesgo acotado por los 15 minutos y el segundo factor.
+- Dado un enlace de menos de 15 minutos abierto en el mismo navegador que lo pidió, pasados los 10 minutos del plazo de entrada (D-23), entonces sigue sirviendo (sin verificar: T-07).
+- Dado un enlace caducado o ya usado, entonces la página ofrece volver a la entrada para pedir otro. Las de Keycloak no traen ningún enlace: lo añade el tema.
+- Dada una petición `GET` o `HEAD` previa de un analizador de correo, entonces el enlace sigue sirviendo a la persona.
+- Dado un cambio de correo posterior al envío y anterior a abrir el enlace, entonces el enlace enviado al buzón antiguo no sirve.
+
+Riesgos asumidos (D-22), acotados por los 15 minutos y el segundo factor: un enlace anterior sin usar sigue valiendo aunque la contraseña se cambie con otro, y cambiar el correo no anula un enlace ya abierto.
 
 ### RF-04 El segundo factor es obligatorio y no se toca
 
@@ -46,7 +50,8 @@ Criterios de aceptación:
 
 - Dada una cuenta con segundo factor, cuando se abre el enlace, entonces no se llega a la página de contraseña nueva sin superar el segundo factor.
 - Dado un código erróneo, entonces la contraseña no cambia.
-- Dada una cuenta sin segundo factor, cuando se abre el enlace, entonces se muestra «Esta cuenta aún no tiene un segundo factor y no se puede recuperar por correo. Pide ayuda a un administrador.» y la contraseña no cambia. El aviso solo aparece tras abrir el enlace, nunca al pedirlo.
+- Dada una cuenta sin segundo factor, cuando se abre el enlace, entonces se muestra «Esta cuenta aún no tiene un segundo factor y no se puede recuperar por correo. Pide ayuda a un administrador.» y la contraseña no cambia. El aviso solo aparece tras abrir el enlace, nunca al pedirlo, y su página permite volver a Cotorra.
+- Dados cinco códigos erróneos, entonces la cuenta queda bloqueada 15 minutos por la protección de fuerza bruta del realm, también para la entrada normal (riesgo asumido, D-22).
 - Cuando se completa la recuperación, entonces las credenciales `otp`, `webauthn` y `recovery-authn-codes` son las mismas que antes, salvo el código de recuperación gastado.
 - El flujo de recuperación del realm no contiene ningún paso que restablezca el OTP.
 
@@ -57,7 +62,7 @@ Se usa la página «Elige una contraseña nueva.» del tema, con los requisitos 
 Criterios de aceptación:
 
 - La política es la del realm (`infra/keycloak/realm-cotorra.json:19`), con los mismos mensajes que en la app.
-- Cuando se guarda la contraseña, entonces **no** se abre sesión en la app: se muestra «Contraseña cambiada» y un enlace para entrar.
+- Cuando se guarda la contraseña, entonces **no** se abre sesión en la app ni en Keycloak (`force-login=true` en el paso de envío): se muestra «Contraseña cambiada» y un enlace para entrar.
 - Dada la contraseña nueva, cuando se entra con ella y el segundo factor, entonces se abre la sesión. Con la anterior, se rechaza.
 - Aunque Keycloak devolviera al callback una entrada sin `acr` de nivel 2, la API no abre sesión (ya implementado; no debe cambiar).
 
@@ -67,14 +72,24 @@ Cuando la contraseña de Keycloak cambia fuera del flujo «Cambiar contraseña»
 
 Criterios de aceptación:
 
-- Dada una cuenta con sesiones abiertas, cuando la reconciliación ve una fecha posterior a la guardada, entonces rota el sello, revoca todos los refresh, cierra las sesiones de Keycloak (mejor esfuerzo), desconecta SignalR y guarda la fecha nueva. Un JWT anterior deja de valer en el acto (`sst`).
+- Dada una cuenta con sesiones abiertas, cuando la reconciliación ve una fecha posterior a la guardada, entonces rota el sello, revoca todos los refresh de la app, desconecta SignalR y guarda la fecha nueva. Un JWT anterior deja de valer en el acto (`sst`).
+- En ese cierre se cierran también las sesiones de Keycloak (mejor esfuerzo), salvo las iniciadas desde el segundo del cambio (D-25).
 - Dada una cuenta sin fecha guardada, entonces se guarda la actual y **no** se cierra nada (primera pasada tras desplegar).
 - Dada una segunda pasada sin cambios, entonces no hace nada.
+- Dada una fecha más antigua que la guardada (copia de Keycloak restaurada), entonces ni se cierra nada ni se reescribe la fecha.
 - Dada una entrada cuya autenticación (`auth_time`) es anterior al último cambio de contraseña, o sin `auth_time`, entonces no se abre sesión, se cierra esa sesión de Keycloak y se vuelve a `/login?error=oidc`. La comparación se hace en segundos enteros, para no rechazar una entrada hecha en el mismo segundo.
 - Dada una entrada posterior al cambio, entonces primero se cierran las sesiones antiguas y después se abre la nueva, que no se cierra en la siguiente pasada.
-- Dado el cambio desde la app (`action=update_password`), entonces la sesión actual se conserva, como hoy, también tras la siguiente pasada.
-- Dado un fallo al leer la credencial en una entrada, entonces la entrada sigue adelante y lo corrige la reconciliación. En la reconciliación, el fallo de un usuario no impide revisar a los demás.
+- Dada una contraseña temporal o la acción obligatoria `UPDATE_PASSWORD`, cuando la persona la cambia durante la entrada, entonces la entrada no se rechaza.
+- Dado el cambio desde la app (`action=update_password`), entonces la sesión actual se conserva, también tras la siguiente pasada, solo si se cumple todo esto: `auth_time` es entre 0 y 2 s posterior a la fecha de la credencial, esa fecha se pudo leer y el sello se rotó. Si no, la siguiente pasada la cierra, que es el lado seguro. También se cierra si la reconciliación pasa entre el cambio y el callback.
+- Dado un fallo al leer la credencial en una entrada, entonces la entrada sigue adelante y lo corrige la reconciliación, salvo que ya haya una fecha guardada posterior a `auth_time`: entonces se rechaza. En la reconciliación, el fallo de un usuario no impide revisar a los demás.
 - Dada una cuenta borrada o deshabilitada, entonces no se consulta. En `local` y `dual` no se hace nada.
+
+Lo que **no** queda garantizado:
+
+- **Renovación simultánea (D-24):** un refresh que rota justo durante la revocación sobrevive. «Revoca todos los refresh» no se cumple en esa carrera, que se corrige fuera de este plan.
+- **Entrada a medias (D-23):** una entrada empezada con la contraseña antigua y terminada después del cambio se admite y no se cierra. Exige también el segundo factor. La ventana es de 30 minutos, y de 10 desde que se ejecuta el script de T-07.
+- **URL manipulada (D-23):** quien tenga la contraseña antigua, el segundo factor y una sesión abierta puede conservarla si falsea el resultado de `update_password` hasta 2 s después de un restablecimiento ajeno.
+- **Cambios anteriores a la primera pasada:** un restablecimiento hecho antes de ella no cierra las sesiones que ya estaban abiertas, porque aún no hay fecha con la que comparar.
 
 ### RF-07 Correo de recuperación
 
@@ -90,12 +105,13 @@ Criterios de aceptación:
 Criterios de aceptación:
 
 - Las variables son `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls`, `ssl` o `none`), `SMTP_FROM`, `SMTP_USER` y `SMTP_PASSWORD`, vacías en los archivos de ejemplo.
-- `infra/keycloak/apply-recovery.sh` deja en el realm el SMTP, el tema de correo, la duración del enlace, el flujo de recuperación y `resetPasswordAllowed=true`.
+- `infra/keycloak/apply-recovery.sh` deja en el realm el SMTP, el tema de correo, la duración del enlace (solo la de recuperación), el flujo de recuperación con `force-login=true`, el plazo de entrada (`accessCodeLifespanLogin=600`, D-23) y `resetPasswordAllowed=true`.
 - Dado un realm ya configurado, cuando se vuelve a ejecutar, entonces termina con 0 y no duplica nada.
-- `--check` no escribe: sale con 0 si todo coincide y con 1 si falta algo, diciendo qué. `--off` solo apaga `resetPasswordAllowed`.
+- `--check` no escribe: sale con 0 si todo coincide y con 1 si falta algo, diciendo qué. Comprueba también `force-login=true`, `accessCodeLifespanLogin=600` y que la contraseña exista si el realm la referencia. `--off` solo apaga `resetPasswordAllowed`: el plazo de entrada sigue en 600 s (D-26).
 - Dado `SMTP_SECURITY=none` con un servidor que no sea el de pruebas local, o una variable obligatoria vacía, entonces falla sin tocar el realm.
+- Dado `SMTP_USER` sin contraseña, entonces falla sin tocar el realm. El script nunca deja `${vault.smtp-password}` en el realm si no hay contraseña: Keycloak arrancaría, pero todos los envíos fallarían.
 - El script no imprime contraseñas ni las pasa como argumento, y borra su configuración temporal también si falla.
-- Los usuarios, sus credenciales y el resto del realm no cambian.
+- Los usuarios, sus credenciales y todo lo del realm que no figura en el segundo criterio no cambian.
 
 ### RF-09 Entorno local
 
@@ -118,35 +134,41 @@ Criterios de aceptación:
 
 Criterios de aceptación:
 
-- Dada la versión nueva desplegada sin variables `SMTP_*` y sin ejecutar el script, entonces todo arranca igual que antes y no aparece «¿La olvidaste?».
-- Cuando se ejecuta `--off`, entonces el enlace desaparece sin desplegar ni reiniciar, y pedir la recuperación por URL directa no envía correos.
+- Dada la versión nueva desplegada sin variables `SMTP_*` y sin ejecutar el script, entonces todo arranca igual que antes y no aparece «¿La olvidaste?». El plazo de entrada sigue siendo de 30 minutos hasta que se ejecuta el script.
+- Cuando se ejecuta `--off`, entonces el enlace desaparece sin desplegar ni reiniciar, y pedir la recuperación por URL directa, con `GET` o con `POST`, no envía correos.
+- Dada una contraseña SMTP nueva en `infra/.env`, cuando se ejecuta `docker compose up -d --force-recreate keycloak`, entonces Keycloak usa la nueva. Un `up -d` normal no la aplica.
 
 ## Requisitos no funcionales
 
 ### RNF-01 Sin enumeración de cuentas
 
 - Dados un correo con cuenta, otro sin ella y uno de una cuenta deshabilitada, entonces el código de estado, la página y el texto son iguales.
-- Se mide la diferencia de tiempo entre los dos primeros casos y se anota (Q7).
-- Se comprueba qué responde Keycloak cuando el SMTP falla (Q7). Si solo falla para las cuentas que existen, se anota como riesgo residual y se minimiza con el texto del tema.
+- Dado un SMTP que falla, entonces la respuesta también es la misma en los tres casos. Quien pide el enlace no se entera del fallo: solo consta en el log de Keycloak.
+- Riesgo asumido (D-22): el tiempo de respuesta sí varía. En la prueba de concepto (Q7) fueron 7 ms de mediana con el SMTP sano y unos 10 s con el SMTP colgado, solo si la cuenta existe.
 
 ### RNF-02 Límites y abuso
 
-- Dada una IP con 10 envíos a la ruta de recuperación en 15 minutos, entonces el siguiente recibe 429 y no llega a Keycloak. Los `GET` y el resto de rutas no se ven afectados.
-- Variar mayúsculas o añadir parámetros a la ruta no permite saltarse los límites: como mínimo se aplica el actual de formularios (20 por 60 s).
+- Dada una IP con 10 peticiones a `login-actions/reset-credentials` en 15 minutos, **con cualquier método**, entonces la siguiente recibe 429 y no llega a Keycloak. El resto de rutas no se ve afectado.
+- Las variantes que Keycloak acepta como la misma ruta (`/` final, `reset%2Dcredentials`, `login%2Dactions`) comparten ese cupo.
+- Los `POST` con otras variantes que Keycloak rechaza (`;x=1`, `//`) siguen sujetos, como mínimo, al límite actual de formularios (20 por 60 s). Cambiar mayúsculas tampoco da un cupo aparte.
+- Un recorrido completo cabe en el cupo: gasta 3 peticiones con TOTP, 4 con un código erróneo y 5 con código de recuperación.
 - El límite sigue desactivándose solo con `RATE_LIMITING_ENABLED=false`, en local.
-- La guía indica fijar un tope diario en el proveedor de correo.
+- No hay límite por cuenta: pueden salir unos 9 correos cada 15 minutos por IP. La guía exige fijar un tope diario en el proveedor de correo.
 
 ### RNF-03 Privacidad y logs
 
-- Dado un recorrido completo, una petición con un correo inexistente, un SMTP caído y un destinatario rechazado, entonces los logs de Keycloak, gateway y API no contienen ninguna dirección de correo ni el valor del enlace.
-- Dado Keycloak o el gateway caídos, cuando se abre un enlace, entonces el log de Caddy no contiene el valor de `key`.
-- No se añade `jboss-logging` ni se activan eventos. El `KC_LOG_LEVEL` actual se conserva; si hace falta silenciar algo más, se añade solo la categoría necesaria.
+- Dado un recorrido completo, una petición con un correo inexistente, un SMTP caído y un destinatario rechazado cuya dirección repite el servidor en su respuesta, entonces los logs de Keycloak, gateway y API no contienen ninguna dirección de correo ni el valor del enlace.
+- Dado un fallo de envío, entonces el log de Keycloak conserva el aviso con su código (`KC-SERVICES0029` y `KC-SERVICES0026`), sin la traza de la excepción (D-21).
+- Dado el gateway o Keycloak caídos, cuando se abre un enlace, entonces el log de Caddy no contiene el valor de `key`, ni en la URL ni en `Referer`.
+- No se añade `jboss-logging` ni se activan eventos. El `KC_LOG_LEVEL` actual no cambia: a `keycloak` se le añade `QUARKUS_LOG_CONSOLE_JSON_EXCLUDED_KEYS=exception` en los dos compose.
+- La prueba de fuga se repite al actualizar Keycloak, y la guía lo dice.
 - La API registra el cierre de sesiones solo con IDs.
 - El proveedor tiene desactivado el seguimiento de clics y aperturas: con él, los enlaces apuntarían a su dominio y cada clic, con el valor secreto, pasaría por sus servidores de seguimiento. El proveedor ve de todos modos el contenido del correo que transporta; por eso el enlace caduca pronto y no basta sin el segundo factor.
 
 ### RNF-04 Secretos
 
-- `SMTP_PASSWORD` no aparece en el repositorio, en el realm exportado, en `keycloak.dump`, en los logs ni en la lista de procesos. Si Q8 lo descarta, se acepta en la base de Keycloak y la guía lo dice.
+- `SMTP_PASSWORD` no aparece en el repositorio, en el realm exportado, en `keycloak.dump`, en los logs, en el entorno del contenedor (`docker inspect`) ni en la lista de procesos. En el realm solo queda la referencia `${vault.smtp-password}`.
+- El secreto del administrador temporal de producción va solo por entorno, y esa cuenta se borra al terminar.
 - `node .githooks/scan-leaks.mjs --all` termina en verde.
 
 ### RNF-05 Pruebas
@@ -162,5 +184,5 @@ Criterios de aceptación:
 ### RNF-07 Despliegue y documentación
 
 - La migración de la base es aditiva: la versión anterior de la API funciona con ella.
-- `infra/PRODUCCION.md` explica requisitos de DNS (SPF, DKIM y DMARC), activación, comprobaciones, apagado, soporte a personas sin segundo factor y efecto en la vuelta atrás.
+- `infra/PRODUCCION.md` explica requisitos de DNS (SPF, DKIM y DMARC), activación, comprobaciones, apagado, cambio de la contraseña SMTP, soporte a personas sin segundo factor, efecto en la vuelta atrás y qué detecta y qué no el cierre de sesiones de RF-06.
 - `infra/DESARROLLO-LOCAL.md`, `docs/referencia.md`, `README.md` y `AGENTS.md` quedan al día.
