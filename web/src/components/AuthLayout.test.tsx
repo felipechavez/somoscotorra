@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { version } from "../../package.json";
 import { AuthLayout } from "./AuthLayout";
 
 afterEach(cleanup);
@@ -24,6 +25,11 @@ describe("AuthLayout", () => {
     expect(screen.queryByRole("link")).toBeNull();
     expect(container.textContent).not.toMatch(/¿La olvidaste\?|Privacidad|Términos/);
     expect(container.querySelector("[style]")).toBeNull();
+  });
+
+  it("el pie muestra la versión de package.json", () => {
+    const { container } = renderLayout();
+    expect(container.querySelector(".auth-footer")?.textContent).toBe(`© ${new Date().getFullYear()} Cotorra · v${version}`);
   });
 
   it("el panel es decorativo: oculto a los lectores, sin enfocables ni temporizadores", () => {

@@ -1,0 +1,13 @@
+filters:
+  and:
+    - file.inFolder("wiki")
+    - 'file.ext == "md"'
+    - 'file.name != "Inicio"'
+
+views:
+  - type: table
+    name: "Recientes"
+    order:
+      - file.name
+      - file.folder
+      - file.mtime

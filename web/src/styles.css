@@ -377,6 +377,7 @@ button.select-trigger svg { flex: none; color: var(--muted); }
   border-radius: var(--r-md); background: var(--bg-main); color: var(--muted);
 }
 .rail-logout:hover:not(:disabled) { background: var(--bg-main); color: var(--danger); }
+.rail-version { font-family: var(--font-mono); font-size: 10px; color: var(--dim); }
 .avatar {
   display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%;
   background: var(--accent); color: var(--accent-contrast); font-weight: 700;

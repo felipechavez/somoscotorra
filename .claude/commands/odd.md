@@ -1,5 +1,5 @@
 ---
-description: Ejecuta un cambio muy sencillo en un paso, sin documentos de plan (ODD)
+description: Ejecuta un cambio muy sencillo en un paso, con una sola ficha versionada (ODD)
 argument-hint: "<requerimiento>"
 allowed-tools: Bash(git branch --show-current), Bash(git rev-parse:*)
 disable-model-invocation: true

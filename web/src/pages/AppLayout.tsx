@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { version } from "../../package.json";
 import { serversApi } from "../api/client";
 import type { Server } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -135,6 +136,7 @@ function Shell() {
                     <LogoutIcon />
                   </button>
                   <Alert message={logoutError} />
+                  <span className="rail-version">v{version}</span>
                 </div>
               </nav>
               <div className="app-main">

@@ -1,0 +1,47 @@
+filters:
+  and:
+    - file.inFolder("wiki/planes")
+    - 'file.ext == "md"'
+
+formulas:
+  sprint: 'file.name.slice(0, 3)'
+
+properties:
+  estado:
+    displayName: "Estado"
+  modo:
+    displayName: "Modo"
+  rama:
+    displayName: "Rama"
+  formula.sprint:
+    displayName: "N.º"
+
+views:
+  - type: table
+    name: "Todos los planes"
+    order:
+      - formula.sprint
+      - file.name
+      - estado
+      - modo
+      - rama
+      - file.mtime
+  - type: cards
+    name: "Tarjetas"
+    order:
+      - file.name
+      - estado
+  - type: kanban
+    name: "Por estado"
+    groupBy:
+      property: note.estado
+      direction: ASC
+    groupOrder:
+      - pendiente
+      - en-curso
+      - revision
+      - hecho
+      - null
+    order:
+      - file.name
+      - modo

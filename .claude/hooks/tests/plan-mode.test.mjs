@@ -35,6 +35,16 @@ test("UserPromptSubmit en modo plan imprime el aviso", () => {
   assert.match(r.out, /planificador/);
 });
 
+test("el aviso y el recordatorio admiten SDD u ODD", () => {
+  const aviso = run("plan-mode.mjs", { hook_event_name: "UserPromptSubmit", permission_mode: "plan" }).out;
+  const post = JSON.parse(run("plan-mode.mjs", { hook_event_name: "PostToolUse", tool_name: "ExitPlanMode" }).out)
+    .hookSpecificOutput.additionalContext;
+  for (const text of [aviso, post]) {
+    assert.match(text, /SDD/);
+    assert.match(text, /odd\.md/);
+  }
+});
+
 test("UserPromptSubmit fuera de modo plan no imprime nada", () => {
   const r = run("plan-mode.mjs", { hook_event_name: "UserPromptSubmit", permission_mode: "default" });
   assert.equal(r.code, 0);
