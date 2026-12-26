@@ -33,9 +33,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderLayout() {
+function renderLayout(path = "/") {
   return render(
-    <MemoryRouter initialEntries={["/"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route element={<AppLayout />}>
           <Route index element={<p>Inicio</p>} />
@@ -47,12 +47,22 @@ function renderLayout() {
 }
 
 describe("AppLayout (rail del usuario)", () => {
-  it("el avatar es un enlace a /settings con nombre accesible «Configuración de usuario»", async () => {
-    renderLayout();
+  it("el engranaje es un enlace a /settings con nombre accesible «Configuración de usuario», sin avatar en el rail", async () => {
+    const { container } = renderLayout();
     const link = await screen.findByRole("link", { name: "Configuración de usuario" });
+    expect(link.querySelector("svg")).not.toBeNull();
+    expect(container.querySelector(".rail-user .avatar")).toBeNull();
+    expect(link.getAttribute("aria-current")).toBeNull();
     expect(link.getAttribute("href")).toBe("/settings");
     expect(link.getAttribute("title")).toBe("Configuración de usuario");
     expect(screen.queryByRole("link", { name: /Ajustes/ })).toBeNull();
+  });
+
+  it("en una sección de /settings el engranaje queda marcado como página actual", async () => {
+    renderLayout("/settings/account");
+    const link = await screen.findByRole("link", { name: "Configuración de usuario" });
+    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(link.classList.contains("active")).toBe(true);
   });
 
   it("el logotipo del rail es el isotipo decorativo (alt vacío) y la etiqueta dice COTORRA", async () => {
