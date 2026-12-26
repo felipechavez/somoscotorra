@@ -29,7 +29,7 @@ test("registro con invitación en la app: la cuenta se crea, la primera entrada 
     await expect(page.getByRole("heading", { level: 1, name: "Te han invitado a Cotorra." })).toBeVisible();
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     // El formulario de la app trae el código relleno, con el indicador, el ojo y la repetición del sprint 007.
-    await expect(page.getByLabel("Código de invitación (opcional)")).toHaveValue(invitacion.code);
+    await expect(page.getByLabel("Código de invitación")).toHaveValue(invitacion.code);
     await expect(requisitos(page).getByRole("listitem")).toHaveCount(5);
     const invitado = nuevaCuenta("invitado");
     await enviarRegistroDeLaApp(page, invitado);

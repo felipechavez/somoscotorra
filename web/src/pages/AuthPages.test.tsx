@@ -128,7 +128,11 @@ describe("registro", () => {
     expectNoUnbackedContent();
     expect(screen.getByLabelText("Repite la contraseña")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mostrar contraseña" })).toBeTruthy();
-    expect((screen.getByLabelText("Código de invitación (opcional)") as HTMLInputElement).value).toBe("codigo-ficticio");
+    const code = screen.getByLabelText("Código de invitación") as HTMLInputElement;
+    expect(code.value).toBe("codigo-ficticio");
+    // El texto explica cuándo se puede dejar vacío; el campo no es obligatorio (primera cuenta).
+    expect(document.getElementById(code.getAttribute("aria-describedby")!)?.textContent).toMatch(/Solo la primera cuenta/);
+    expect(code.required).toBe(false);
   });
 });
 
@@ -260,7 +264,7 @@ describe("modo oidc", () => {
     type("Nombre visible", "Usuario Ficticio");
     type("Contraseña", VALIDA);
     type("Repite la contraseña", VALIDA);
-    if (code !== undefined) type("Código de invitación (opcional)", code);
+    if (code !== undefined) type("Código de invitación", code);
   };
 
   it("el registro usa el formulario completo con indicador, ojo y repetición", () => {
@@ -359,7 +363,7 @@ describe("modo oidc", () => {
 
     // «Crear cuenta» abre el formulario completo con el código relleno y, al terminar, vuelve a la invitación.
     fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
-    expect((screen.getByLabelText("Código de invitación (opcional)") as HTMLInputElement).value).toBe("codigo raro");
+    expect((screen.getByLabelText("Código de invitación") as HTMLInputElement).value).toBe("codigo raro");
     expect(screen.getByLabelText("Repite la contraseña")).toBeTruthy();
     fill();
     submit();

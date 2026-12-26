@@ -83,24 +83,16 @@ describe("códigos de recuperación", () => {
     expect(submitted(button("Continuar"))).toMatchObject({ generatedRecoveryAuthnCodes: "AAAABBBBCCCC,DDDDEEEEFFFF", generatedAt: "1" });
   });
 
-  it("copia, descarga e imprime sin recursos externos", async () => {
+  it("solo ofrece copiar, y copia todos los códigos", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const createObjectURL = vi.fn(() => "blob:ficticio");
-    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    const print = vi.spyOn(window, "print").mockImplementation(() => {});
 
     await renderPage("login-recovery-authn-code-config.ftl", { url, recoveryAuthnCodesConfigBean });
+    expect(screen.queryByRole("button", { name: /Descargar|Imprimir/ })).toBeNull();
     fireEvent.click(button("Copiar"));
-    fireEvent.click(button("Descargar"));
-    fireEvent.click(button("Imprimir"));
 
     expect(writeText.mock.calls[0]?.[0]).toContain("2: DDDD-EEEE-FFFF");
     await waitFor(() => expect(screen.getByText("Códigos copiados.")).toBeTruthy());
-    expect(createObjectURL).toHaveBeenCalled();
-    expect(click).toHaveBeenCalled();
-    expect(print).toHaveBeenCalled();
   });
 
   it("avisa si no se puede copiar", async () => {

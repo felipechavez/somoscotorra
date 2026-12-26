@@ -5,6 +5,12 @@ import { errorText } from "../hooks";
 import { Alert } from "./Alert";
 import { Field } from "./Field";
 import { Modal } from "./Modal";
+import { Select, type SelectOption } from "./Select";
+
+const CHANNEL_TYPES: SelectOption<ChannelType>[] = [
+  { value: "Text", label: "Texto" },
+  { value: "Voice", label: "Voz" },
+];
 
 interface ConfirmProps {
   title: string;
@@ -87,11 +93,7 @@ export function NameDialog({ title, label, submitLabel, initialName = "", withTy
         <Field label={label} value={name} onChange={(e) => setName(e.target.value)} error={apiError?.field("name")} maxLength={100} autoComplete="off" />
         {withType && (
           <div className="field">
-            <label htmlFor="channel-type">Tipo</label>
-            <select id="channel-type" value={type} onChange={(e) => setType(e.target.value as ChannelType)}>
-              <option value="Text">Texto</option>
-              <option value="Voice">Voz</option>
-            </select>
+            <Select label="Tipo" value={type} options={CHANNEL_TYPES} onChange={setType} />
             {apiError?.field("type") && <p className="field-error">{apiError.field("type")}</p>}
           </div>
         )}
