@@ -153,6 +153,18 @@ Con el incremento 3 aprobado por el `supervisor`, se le hicieron dos recomendaci
 
 También se le contó, sin que objetara, que **«Contraseña cambiada» solo sale al terminar una recuperación** y no al acabar otras acciones que envíe un administrador, que siguen diciendo «Cuenta actualizada». Queda un límite conocido, que se deja como está: también saldría si alguien llamara a mano a la Admin API (`send-verify-email` o `execute-actions-email`) con `client_id=cotorra-api`. Ni la consola ni el repositorio lo hacen.
 
+### Al cerrar el incremento 4 (27-12-2026)
+
+T-12 exigía la suite e2e completa en verde. En la pasada del implementador falló una prueba de voz ajena a la recuperación, así que se le preguntó:
+
+> «¿Aceptas cerrar T-12 y el incremento 4, dejando la prueba intermitente de voz («el indicador de quién habla») para una tarea aparte?»
+
+Respondió:
+
+> «acepto, cierra T-12 y dame los comandos de commit»
+
+- **D-36 La prueba intermitente de voz va en una tarea aparte y no impide cerrar T-12 ni el incremento 4.** No la causa este plan: falla igual con el cliente web de `da6bdf3`. No se conoce la causa ni si afecta a usuarios reales (detalle en T-12 de [tasks.md](tasks.md)).
+
 **Sin decidir:** el proveedor concreto, el dominio y la dirección del remitente. Solo bloquea la activación (T-15 y T-16 de [tasks.md](tasks.md)).
 
 ## Decisiones por defecto
@@ -196,6 +208,7 @@ Este plan sustituye, solo en lo que afecta a la recuperación, a las decisiones 
 - Expulsar de LiveKit a quien esté en una sala de voz al cerrar sus sesiones: hoy tampoco lo hacen «cerrar todas las sesiones» ni el cambio de contraseña (`AccountEndpoints.cs:167` y `:182`).
 - Corregir la renovación simultánea del refresh durante una revocación (D-24): tarea aparte.
 - Buscar la causa de los fallos intermitentes `NpgsqlException` de la suite de la API (D-32 y D-33): tarea aparte.
+- Buscar la causa de la prueba intermitente de voz «el indicador de quién habla» (D-36): tarea aparte.
 - Dar más permisos a la cuenta de servicio `cotorra-admin` de la API: el comando usa un administrador temporal.
 - Servidor de correo propio en el VPS, tampoco un relé local (D-22).
 - Dar el diseño de la app a la respuesta 429 del gateway: hoy es un JSON, también en el límite de formularios.

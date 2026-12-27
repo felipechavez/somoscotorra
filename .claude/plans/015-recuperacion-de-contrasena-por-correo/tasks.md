@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md) · [poc.md](poc.md)
 
-Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): incrementos 0 (T-01 y T-02), 1 (T-03 a T-05), 2 (T-06 a T-09) y 3 (T-10 y T-11) hechos entre el 26 y el 27-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Lo siguiente es el incremento 4 (T-12 a T-14). Sigue pendiente elegir proveedor, dominio y remitente del correo (solo bloquea T-15 y T-16). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
+Estado: plan aprobado por el usuario el 25-12-2026, en curso (14 de 16): incrementos 0 (T-01 y T-02), 1 (T-03 a T-05), 2 (T-06 a T-09), 3 (T-10 y T-11) y 4 (T-12 a T-14) hechos entre el 26 y el 27-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Solo queda el incremento 5 (T-15 y T-16), la activación en producción: la hace el usuario, después del 28-12-2026 y tras elegir proveedor, dominio y remitente del correo. La versión de Compose del VPS se comprueba antes, en cuanto se vaya a desplegar esta rama (T-15). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
 
 <!-- tablero: en-curso -->
 
@@ -126,7 +126,7 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): increme
   - Resultado (27-12-2026), aprobado por el `supervisor`:
     - `run --rm --no-deps` usa la red del Keycloak en marcha sin recrearlo ni reiniciarlo, y `-e VARIABLE` sin valor toma la de la shell. `apply-recovery.sh` está borrado y no queda ninguna referencia fuera de esta carpeta.
     - Pruebas: 59 con doble HTTP y 3 con Keycloak real. Detectan estas mutaciones: sin prioridad, apagar solo si no existe el flujo, rehacer sin el flujo que deniega, activar antes de terminar y no comprobar la acción de usuario.
-    - Manual, sobre PostgreSQL: todo lo de «Comprobación manual». El bloque del paso 4 del incremento 5 se ensayó en producción aislada, con el borrado de la cuenta y también con `frontendUrl` puesto en `master`; el último `--check` da «estado 401».
+    - Manual, sobre PostgreSQL: todo lo de «Comprobación manual». El bloque del paso 4 del incremento 5 se ensayó en producción aislada, con el borrado de la cuenta y también con `frontendUrl` puesto en `master`; el último `--check` da «estado 401». Ese ensayo no incluyó una cuenta temporal de un intento anterior, caso en que el 401 no prueba el borrado: lo corrige T-13.
     - `levantar-local.ps1`: dos veces seguidas sin errores en una copia aislada, y una tercera con `SMTP_USER`.
   - Duración de la suite de la API (27-12-2026, `--no-build`, pasadas alternadas del árbol y de `HEAD`, `07c4bc9`). El equipo estaba sin uso, con el stack local en marcha: entre 1,4 y 4,1 GB de RAM libre y la CPU del 15 al 26 % al empezar.
 
@@ -199,7 +199,7 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): increme
 
 ## 4. E2e, documentación y revisión final
 
-- [ ] **T-12** E2e de la recuperación.
+- [x] **T-12** E2e de la recuperación.
   - Requisitos: RF-02 a RF-07, RF-10, RNF-01, RNF-05.
   - Archivos: `web/e2e/recuperacion.spec.ts` (nuevo), `web/e2e/keycloak.ts`.
   - Dependencias: T-05, T-09, T-11.
@@ -211,7 +211,14 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): increme
     - en un navegador real, «Cambiar contraseña» desde la app conserva la sesión actual tras la siguiente pasada de reconciliación, con TOTP y con passkey (autenticador virtual) como segundo factor. El incremento 1 no lo comprobó.
   - Sin comprobar en el incremento 3; se comprueba aquí o se anota que sigue pendiente (T-16 recoge lo que exige dispositivos o correo reales): la passkey en las páginas de recuperación, la vuelta completa desde `/login` con la API, Firefox, Safari, la app de escritorio, un lector de pantalla y clientes de correo reales.
   - Hecho cuando: pasan los siete, la suite e2e completa sigue en verde en `oidc`, la comprobación manual está anotada y, tras ejecutarlo todo, los logs no contienen correos ni enlaces.
-- [ ] **T-13** Documentación.
+  - Resultado (27-12-2026): los siete escenarios pasan (21 de 21 en tres repeticiones en Chromium, y 7 de 7 en Firefox y en WebKit de Playwright, que no equivale a Safari).
+    - Suite completa en `oidc`: la del implementador, 115 pasadas, 3 saltadas (propias de `local`) y **1 fallada**, `voz.spec.ts:261` «el indicador de quién habla»; la del `supervisor`, 116 pasadas, 3 saltadas y 0 falladas.
+    - Esa prueba es intermitente: en la suite completa del `supervisor` pasa, y sola en un navegador nuevo falla, igual con el cliente web de `da6bdf3`. No la causa este plan. No se conoce la causa ni si afecta a usuarios reales. El usuario aceptó cerrar T-12 y dejarla para una tarea aparte: «acepto, cierra T-12 y dame los comandos de commit» ([intent.md](intent.md), D-36).
+    - Hecho a mano con autenticador virtual: passkey cancelada (la contraseña no cambia), recuperación con passkey, «Cambiar contraseña» con TOTP y con passkey conservando la sesión tras la reconciliación (acortada a 1 min en la pila de pruebas), enlace abierto a los 926 s (rechazado) y vuelta completa desde `/login`.
+    - Sin direcciones ni `key=ey` en los logs de Keycloak, gateway y API (el de la API, solo desde su última recreación en la pila de desarrollo).
+    - Corrección en las pruebas: `escribirCredenciales` espera al formulario (en WebKit se saltaba el correo).
+    - Siguen pendientes (T-16): escritorio, lector de pantalla, Safari, una passkey real y clientes de correo reales.
+- [x] **T-13** Documentación.
   - Requisitos: RF-06, RF-11, RNF-02, RNF-03, RNF-04, RNF-06, RNF-07.
   - Archivos: `infra/PRODUCCION.md`, `infra/DESARROLLO-LOCAL.md`, `docs/referencia.md`, `README.md`, `AGENTS.md`. Los comentarios «no hay SMTP» de `KeycloakAdminClient.cs` e `IIdpAdminClient.cs` ya se corrigieron en el incremento 2.
   - Dependencias: T-12.
@@ -223,9 +230,9 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): increme
     - la guía explica el servicio `keycloak-recovery`: `--check`, `--apply`, `--off`, sus códigos de salida, el indicador de contraseña y por qué hacen falta `--build` y `--no-deps`;
     - la guía dice que `--off` necesita el permiso temporal, cómo apagar la función por la consola en una urgencia, y que hay que apagarla antes de volver a una imagen de la API sin el comando;
     - la guía dice que el indicador de contraseña se exporta siempre antes de `keycloak-recovery`: sin él, con `SMTP_PASSWORD` pero sin `SMTP_USER`, el comando no avisa y configura el correo sin autenticación;
-    - la guía da los comandos del paso 4 del incremento 5 de [plan.md](plan.md) para crear y borrar el administrador temporal, y advierte de que:
+    - la guía da los comandos para crear y borrar el administrador temporal, y advierte de que:
       - **nunca** se ejecute `bootstrap-admin` dentro del contenedor en marcha;
-      - la cuenta se borra aunque el bloque se interrumpa, porque tiene rol de administrador en `master`, y se confirma con «estado 401»;
+      - la cuenta se borra aunque el bloque se interrumpa, porque tiene rol de administrador en `master`, y se confirma con dos señales, «Cuenta temporal borrada.» y «estado 401»: el 401 solo no basta;
       - antes hay que mirar la memoria libre: en local, Keycloak llegó a 668 MiB de 1 GiB durante el borrado (por muestreo y sin usuarios), y en el VPS está sin medir;
     - la guía explica el límite (2 o 3 recuperaciones cada 15 minutos por IP), el tope diario del proveedor, los riesgos asumidos (D-22 y D-23) y cómo buscar un fallo de envío en el log, que ya no lleva trazas;
     - la guía pide repetir la prueba de fuga en los logs al actualizar Keycloak;
@@ -241,13 +248,21 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): increme
     - la frase «No hay recuperación por correo» queda corregida;
     - cada comando de la guía se ha ensayado en local o se marca como no ensayado;
     - en una pila de producción local, con Caddy, el recorrido no da violaciones de CSP y, con el gateway parado y después con Keycloak parado, el log de Caddy no contiene el valor de `key`.
-- [ ] **T-14** Revisión final del `supervisor`.
+  - Resultado (27-12-2026): comandos ensayados en una pila de producción local; `free -h` y la prueba de puerto contra un servidor real quedan marcados como no ensayados. Recorrido con Caddy sin violaciones de CSP (28 cargas) y sin `key` en su log con el gateway parado ni con Keycloak parado. El ensayo descubrió un fallo en los comandos que daba [plan.md](plan.md), que ahora remite a la guía: el borrado de la cuenta temporal imprime «Cuenta temporal borrada.», porque el «estado 401» solo no lo prueba. Con una cuenta de un intento anterior, `bootstrap-admin` sale con 0 sin cambiarla, el borrado falla y el 401 sale igual.
+  - Retoques posteriores a la revisión final (T-14), solo en `infra/PRODUCCION.md` e `infra/DESARROLLO-LOCAL.md`: avisos previos en las secciones de despliegue, `< /dev/null` en los bloques de activar y apagar, las dos señales de borrado en los comentarios, `--off` en un bloque aparte y referencias corregidas.
+    - El implementador ensayó los dos bloques en una pila aislada, como script y por tubería: se ejecutan todas las órdenes y la cuenta temporal se borra. Sin `< /dev/null`, por tubería, el bloque se paraba a medias con salida 0 y dejaba viva la cuenta.
+    - Los revisó la sesión principal, no el `supervisor`.
+- [x] **T-14** Revisión final del `supervisor`.
   - Requisitos: todos.
   - Archivos: ninguno.
   - Dependencias: T-12, T-13.
   - Pruebas unitarias: No aplica: es una revisión.
   - Pruebas e2e: No aplica: es una revisión.
   - Hecho cuando: el `supervisor` aprueba el conjunto.
+  - Resultado (27-12-2026): **aprobado**, sin hallazgos obligatorios.
+    - E2e completa en `oidc`: 116 pasadas, 3 saltadas, 0 falladas. Web: 791 de 791, `lint` y `build` limpios. Siete mutaciones, todas detectadas. Escáner sin hallazgos.
+    - API: 1288 de 1290. Las dos que fallan pasan solas: una es `NpgsqlException` (D-32) y la otra, `Borrados_simultaneos_del_mismo_mensaje_con_adjuntos_no_dan_error`, probablemente por la misma causa, sin demostrar.
+  - Sin comprobar: el VPS, un proveedor real y SMTP con TLS, Safari, la app de escritorio, un lector de pantalla, una passkey física, clientes de correo reales y el resultado unido con `main` (`git merge-tree` no da conflictos, pero no se ha compilado ni probado).
 
 ## 5. Activación en producción (la hace el usuario)
 
@@ -261,11 +276,11 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): increme
 - [ ] **T-16** Despliegue, activación y comprobación real.
   - Requisitos: RF-08, RF-10, RF-11, RNF-03, RNF-04, RNF-07.
   - Archivos: el resultado se anota en este `tasks.md`.
-  - Pasos: los del incremento 5 de [plan.md](plan.md): Keycloak se recrea con `--force-recreate`, y el administrador temporal se crea en un contenedor aparte, tras comprobar la memoria libre del VPS, y la activación se hace con `keycloak-recovery` (`--check`, `--apply` y `--check`). Se anota la memoria del contenedor de Keycloak durante el borrado de la cuenta: en local llegó a 668 MiB de 1 GiB, y en el VPS está sin medir.
+  - Pasos: los del incremento 5 de [plan.md](plan.md), con los comandos de `infra/PRODUCCION.md` («Activar»): Keycloak se recrea con `--force-recreate`, y el administrador temporal se crea en un contenedor aparte, tras comprobar la memoria libre del VPS, y la activación se hace con `keycloak-recovery` (`--check`, `--apply` y `--check`). Se anota la memoria del contenedor de Keycloak durante el borrado de la cuenta: en local llegó a 668 MiB de 1 GiB, y en el VPS está sin medir.
   - Dependencias: T-14, T-15 y el fin de la ventana de reversión (28-12-2026, D-14).
   - Pruebas unitarias: No aplica: es una operación en producción.
-  - Pruebas e2e: No aplica en producción; el recorrido se hace a mano, también desde la app de escritorio. Se anota qué se probó de Firefox, Safari y una passkey en un dispositivo real, que nadie ha comprobado aún.
-  - Hecho cuando: el usuario recupera su propia contraseña con un correo real enviado por TLS, SPF, DKIM y DMARC pasan, los logs no contienen correos ni enlaces, el permiso temporal de administrador está borrado (el último `--check` da «estado 401») y los usuarios están avisados.
+  - Pruebas e2e: No aplica en producción; el recorrido se hace a mano, también desde la app de escritorio. Se anota qué se probó de Safari, un lector de pantalla y una passkey en un dispositivo real, que nadie ha comprobado aún. Firefox solo se ha probado con Playwright (T-12).
+  - Hecho cuando: el usuario recupera su propia contraseña con un correo real enviado por TLS, SPF, DKIM y DMARC pasan, los logs no contienen correos ni enlaces, el permiso temporal de administrador está borrado (se vieron «Cuenta temporal borrada.» y, en el último `--check`, «estado 401») y los usuarios están avisados.
 
 ## Trazabilidad requisito a tareas
 

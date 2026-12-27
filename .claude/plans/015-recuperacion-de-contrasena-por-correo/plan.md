@@ -87,12 +87,10 @@ La puerta (T-02) se cerró el 26-12-2026: el `supervisor` aprobó `poc.md` en la
 
 | Pendiente | Tarea |
 |---|---|
-| RF-06 en un navegador real, y un cambio propio con passkey como segundo factor | T-12 |
-| Cancelar o fallar la passkey, y la espera real de 15 minutos | T-12 |
 | Versión de Compose del VPS y salida SMTP desde él | T-15 |
-| SMTP con TLS y proveedor real; memoria del contenedor temporal en el VPS; passkey en un dispositivo real; escritorio, Firefox y Safari | T-16 |
+| SMTP con TLS y proveedor real; memoria del contenedor temporal en el VPS; passkey en un dispositivo real; escritorio, Safari, lector de pantalla y clientes de correo reales | T-16 |
 
-Ya comprobado en el incremento 2: el límite definitivo del gateway (T-08); el comando de la API, su contenedor en la red de Keycloak y el orden del flujo en PostgreSQL (T-07); y que el enlace de 900 s sigue sirviendo pasados los 600 s del plazo de entrada (a los 615, 640, 862 y 870 s).
+Ya comprobado en el incremento 2: el límite definitivo del gateway (T-08); el comando de la API, su contenedor en la red de Keycloak y el orden del flujo en PostgreSQL (T-07); y que el enlace de 900 s sigue sirviendo pasados los 600 s del plazo de entrada (a los 615, 640, 862 y 870 s). En el incremento 4 (T-12), con autenticador virtual: RF-06 y el cambio propio con passkey en un navegador, la passkey cancelada y el enlace rechazado tras 15 minutos reales.
 
 ## Incremento 1: la API cierra sesiones al cambiar la contraseña (T-03 a T-05)
 
@@ -141,7 +139,7 @@ Coste: una consulta más a Keycloak por entrada y una por usuario cada 5 minutos
 - **Credencial del administrador**, siempre por entorno:
   - Producción: `Recovery__AdminClientId` y `Recovery__AdminClientSecret: ${RECOVERY_ADMIN_SECRET-}`, de una cuenta de servicio creada con `bootstrap-admin` en un contenedor aparte y borrada después. Una cuenta creada a mano necesita además el ámbito `kc-admin-api`.
   - Desarrollo: `Recovery__AdminUsername` y `Recovery__AdminPassword`, del administrador local que `infra/.env` ya define (`KEYCLOAK_ADMIN_BOOTSTRAP_PASSWORD`). Solo en este servicio, nunca en `api`.
-- **Indicador de contraseña SMTP** (D-30): `Recovery__SmtpPasswordReady: ${RECOVERY_SMTP_PASSWORD_READY-}`. Quien ejecuta el comando lo lee antes del Keycloak en marcha: vale `true` si la ruta del almacén es un archivo y no está vacío. Hay que mirar las dos cosas: con la contraseña vacía, Docker crea ahí un directorio (Q8). El comando está en el paso 4 del incremento 5. Alternativas descartadas:
+- **Indicador de contraseña SMTP** (D-30): `Recovery__SmtpPasswordReady: ${RECOVERY_SMTP_PASSWORD_READY-}`. Quien ejecuta el comando lo lee antes del Keycloak en marcha: vale `true` si la ruta del almacén es un archivo y no está vacío. Hay que mirar las dos cosas: con la contraseña vacía, Docker crea ahí un directorio (Q8). El comando está en `infra/PRODUCCION.md`, «Activar». Alternativas descartadas:
 
   | Alternativa | Por qué no |
   |---|---|
@@ -207,31 +205,13 @@ La hace el usuario, después del 28-12-2026 (D-14):
 1. Elegir proveedor, verificar el dominio con SPF, DKIM y DMARC, desactivar el seguimiento de clics y aperturas y fijar un tope diario. Comprobar que el VPS puede salir por el puerto elegido (587 o 465). Aparte, y **antes de desplegar cualquier versión que incluya T-06**, comprobar que la versión de Compose del VPS admite `configs.content`, `network_mode: service:` y `run --build` (la prueba de concepto usó la 5.8.1): si no admite lo primero, fallaría el despliegue entero, no solo esta función.
 2. Copia de seguridad y despliegue de la versión, con la función apagada. Entrar una vez justo después, porque si Keycloak no enviara `auth_time` se rechazarían todas las entradas. Esperar la primera pasada de reconciliación completa (5 min desde el arranque, más si Keycloak falla) para que se anoten las fechas de las contraseñas. Estos dos pasos valen también si el incremento 1 se despliega antes.
 3. Rellenar `SMTP_*` en `infra/.env` y recrear Keycloak con `docker compose -f infra/docker-compose.prod.yml up -d --force-recreate keycloak`. Sin `--force-recreate`, un cambio de contraseña no se aplica. Mientras reinicia no se puede entrar; las sesiones abiertas siguen.
-4. Obtener el permiso temporal de administrador, ejecutar `--check`, `--apply` y `--check` de nuevo, y borrar ese permiso. Es lo mismo que se aprobó, pero la activación corre en un contenedor de un solo uso de la imagen de la API y no dentro del de Keycloak. Los comandos, ensayados en una pila de producción aislada (T-07), no en el VPS:
-
-   ```
-   DC="docker compose -f infra/docker-compose.prod.yml"
-   export RECOVERY_ADMIN_SECRET="$(openssl rand -hex 32)"
-   $DC run --rm --no-deps -T -e RECOVERY_ADMIN_SECRET \
-     -e KC_DB=postgres -e KC_HEALTH_ENABLED=true -e KC_HTTP_RELATIVE_PATH=/idp -e KC_VAULT=file \
-     keycloak bootstrap-admin service --optimized --client-id=cotorra-recovery-tmp \
-     --client-secret:env=RECOVERY_ADMIN_SECRET --no-prompt
-   export RECOVERY_SMTP_PASSWORD_READY="$($DC exec -T keycloak bash -c 'f="$KC_VAULT_DIR/cotorra_smtp-password"; [ -f "$f" ] && [ -s "$f" ] && echo true')"
-   $DC run --rm --build --no-deps -T keycloak-recovery --check
-   $DC run --rm --no-deps -T keycloak-recovery --apply
-   $DC run --rm --no-deps -T keycloak-recovery --check
-   # Borra la cuenta temporal. El último --check tiene que decir «estado 401».
-   $DC exec -T -e RECOVERY_ADMIN_SECRET keycloak bash -c 'set -e; K=/opt/keycloak/bin/kcadm.sh; C="--config /tmp/recovery-kcadm.config"; trap "rm -f /tmp/recovery-kcadm.config" EXIT; KC_CLI_CLIENT_SECRET="$RECOVERY_ADMIN_SECRET" $K config credentials --server http://localhost:8080/idp --realm master --client cotorra-recovery-tmp $C; ID=$($K get clients -r master -q clientId=cotorra-recovery-tmp --fields id --format csv --noquotes $C); $K delete clients/$ID -r master $C'
-   $DC run --rm --no-deps -T keycloak-recovery --check
-   unset RECOVERY_ADMIN_SECRET RECOVERY_SMTP_PASSWORD_READY
-   ```
-
+4. Obtener el permiso temporal de administrador, ejecutar `--check`, `--apply` y `--check` de nuevo, y borrar ese permiso. Es lo mismo que se aprobó, pero la activación corre en un contenedor de un solo uso de la imagen de la API y no dentro del de Keycloak. **Los comandos están solo en `infra/PRODUCCION.md`**, sección «Recuperación de contraseña por correo», apartado «Activar» (y «Apagar» para `--off`), ensayados en una pila de producción local, no en el VPS. El porqué de cada parte:
    - El primer `--check` sale con 1 porque aún falta todo: es lo esperado.
    - La cuenta temporal se crea en un **contenedor aparte**, con las mismas opciones con que se construyó la imagen y el secreto solo por entorno ([poc.md](poc.md), Q9). `-e` sin valor toma la variable de la shell.
    - El indicador se exporta siempre antes del primer `keycloak-recovery`. Sin él, con `SMTP_USER`, el comando falla. Sin él y sin `SMTP_USER`, aunque haya `SMTP_PASSWORD`, no avisa y configura el correo sin autenticación.
    - **Nunca** se ejecuta `kc.sh bootstrap-admin` dentro del contenedor en marcha: reconstruye la imagen por dentro y `/idp` da 404 al reiniciarlo.
    - **La cuenta temporal se borra siempre, también si el bloque se interrumpe:** tiene rol de administrador en `master`. El borrado va antes del `unset`, porque usa ese secreto. Si el secreto se ha perdido, se borra el cliente `cotorra-recovery-tmp` del realm `master` por la consola.
-   - El borrado se confirma con «estado 401» en el último `--check`. No basta con que salga con 2: sin la variable del secreto también sale con 2, con otro mensaje.
+   - **El borrado se confirma con dos señales, y hacen falta las dos:** el propio borrado imprime «Cuenta temporal borrada.» y el último `--check` dice «estado 401». El 401 solo no lo prueba: si ya había una cuenta `cotorra-recovery-tmp` de un intento anterior, `bootstrap-admin` no la cambia, sale con 0 y solo escribe `KC-SERVICES0109`; el borrado falla, el 401 sale igual y la cuenta de administrador sigue viva. Se descubrió al ensayar la guía (T-13). En ese caso se borra por la consola y se repite todo.
    - Memoria: el contenedor aparte es una segunda JVM, y el borrado arranca `kcadm.sh` dentro del de Keycloak, que en local llegó a 668 MiB de su límite de 1 GiB (por muestreo y sin usuarios). En el VPS está sin medir: antes hay que comprobar la memoria libre.
 5. Probar con la cuenta propia, revisar en las cabeceras del correo que SPF, DKIM y DMARC pasan, y buscar `@` y `key=ey` en los logs.
 6. Avisar a los usuarios: la recuperación exige el segundo factor, así que deben guardar sus códigos, y la entrada tiene que completarse en 10 minutos.
@@ -265,7 +245,7 @@ La hace el usuario, después del 28-12-2026 (D-14):
 | Los pasos del flujo quedan sin orden fijo en PostgreSQL, y el segundo factor podría ir después de la contraseña | Prioridades explícitas que `--apply` y `--check` exigen; pruebas que las leen y comprobación a mano en PostgreSQL (T-07) |
 | `run --no-deps` no funciona con la red de Keycloak | Funciona sin recrear Keycloak (T-07, Compose 5.8.1). En el VPS se comprueba la versión (T-15) |
 | Se olvida el indicador de contraseña al activar | Con `SMTP_USER`, el comando falla sin tocar el realm. Sin `SMTP_USER` no avisa: la guía lo exporta siempre antes (T-13) |
-| La cuenta temporal de administrador queda sin borrar | Comando de borrado en el mismo bloque, confirmación con «estado 401» y aviso de borrarla también si se interrumpe |
+| La cuenta temporal de administrador queda sin borrar | Comando de borrado en el mismo bloque, confirmación con «Cuenta temporal borrada.» y «estado 401» (el 401 solo no basta) y aviso de borrarla también si se interrumpe |
 | Al pasar de Bash a C# se pierde alguna garantía ya revisada | T-07 lista los casos que debe conservar; el `supervisor` aprobó el resultado (T-09) |
 | Un atacante con sesión abierta la conserva tras el cambio | Cierre en la entrada o en 5 min y comprobación de `auth_time` (RF-06) |
 | Una entrada empezada con la contraseña antigua termina después del cambio | Exige el segundo factor. El comando baja la ventana de 30 a 10 min; hasta entonces rige la de 30. Asumido (D-23) |
@@ -319,5 +299,5 @@ Cada incremento se revisa con `supervisor`, con un máximo de dos vueltas de cor
 2. Incremento 1: cierre de sesiones en la API. Hecho el 26-12-2026; puede desplegarse antes que el resto.
 3. Incremento 2: SMTP, realm, local y gateway. Hecho el 27-12-2026.
 4. Incremento 3: páginas y correo. Hecho el 27-12-2026.
-5. Incremento 4: e2e, documentación y revisión final.
+5. Incremento 4: e2e, documentación y revisión final. Hecho el 27-12-2026.
 6. Incremento 5: activación en producción, por el usuario.
