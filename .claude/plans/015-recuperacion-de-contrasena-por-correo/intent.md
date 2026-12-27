@@ -142,6 +142,17 @@ Respondió:
 
 Las decisiones de diseño del comando (D-29 a D-31) se le describieron en un resumen y no ha objetado, pero **no** se le preguntaron: siguen en «Decisiones por defecto».
 
+### Tras el incremento 3 (27-12-2026)
+
+Con el incremento 3 aprobado por el `supervisor`, se le hicieron dos recomendaciones y respondió:
+
+> «acepto las dos recomendaciones, aplícalas y cierra T-11»
+
+- **D-34 El aviso de correo enviado va en un recuadro**, como el de los errores pero sin rojo, y solo en las páginas de acceso. Se aplica a los mensajes `success` del tema; las confirmaciones de la app no cambian.
+- **D-35 Los textos del enlace caducado y del usado dicen cómo pedir otro:** «Para pedir otro, entra en Cotorra y pulsa «¿La olvidaste?».». «Volver a Cotorra» lleva a `/login`, que en `oidc` solo tiene el botón «Entrar».
+
+También se le contó, sin que objetara, que **«Contraseña cambiada» solo sale al terminar una recuperación** y no al acabar otras acciones que envíe un administrador, que siguen diciendo «Cuenta actualizada». Queda un límite conocido, que se deja como está: también saldría si alguien llamara a mano a la Admin API (`send-verify-email` o `execute-actions-email`) con `client_id=cotorra-api`. Ni la consola ni el repositorio lo hacen.
+
 **Sin decidir:** el proveedor concreto, el dominio y la dirección del remitente. Solo bloquea la activación (T-15 y T-16 de [tasks.md](tasks.md)).
 
 ## Decisiones por defecto

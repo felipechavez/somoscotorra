@@ -190,8 +190,10 @@ Coste: una consulta más a Keycloak por entrada y una por usuario cada 5 minutos
 - `Login.tsx`: «¿La olvidaste?» si `realm.resetPasswordAllowed` y el correo no está oculto.
 - Página propia `LoginResetPassword.tsx` y su titular en `Template.tsx`.
 - `Info.tsx`: si Keycloak no da ninguna URL, enlace «Volver a Cotorra» a `/login` y el texto para la app de escritorio. Al terminar, Keycloak muestra «Cuenta actualizada» sin ningún enlace (Q3): el tema lo cambia por «Contraseña cambiada».
+  - No es un mensaje global del tema: lo decide `Info.tsx`, con el encabezado `accountUpdatedTitle` y el cliente `cotorra-api`. Como texto global también salía al terminar las acciones que envía un administrador, que llegan con el cliente `_system` y conservan «Cuenta actualizada».
+  - Límite conocido: también sale si alguien llama a mano a la Admin API (`send-verify-email` o `execute-actions-email`) con `client_id=cotorra-api`. Ni la consola ni el repositorio lo hacen.
 - `Error.tsx`: el mismo enlace cuando Keycloak no da ninguna URL. Es la página del enlace caducado, usado o denegado; desde `/login` se vuelve a la entrada y se pide otro.
-- `i18n.ts`: mensajes propios para el correo enviado, el enlace caducado y el usado. No hay mensaje de fallo de envío: Keycloak responde lo mismo aunque falle (Q7).
+- `i18n.ts`: mensajes propios para el correo enviado, el enlace caducado y el usado, estos dos con cómo pedir otro (D-35). Los mensajes `success` van en un recuadro, clase `kc-notice` (D-34). No hay mensaje de fallo de envío: Keycloak responde lo mismo aunque falle (Q7).
 - `web/idp-theme/src/email/`: `theme.properties` (`parent=base`), `html/password-reset.ftl`, `text/password-reset.ftl` y `messages/messages_es.properties`, la estructura que funcionó en Q10. Marca solo con texto y colores en línea, que los clientes de correo sí admiten.
 
 ## Incremento 4: e2e, documentación y revisión final (T-12 a T-14)
@@ -248,7 +250,7 @@ La hace el usuario, después del 28-12-2026 (D-14):
 | Pruebas de la API | `IdpReconciliationTests.cs`, `OidcTests.cs`, `OidcAccountTests.cs`, `KeycloakRealTests.cs`, `Support/SharedKeycloak.cs`, `Support/TestExecution.cs` y una clase nueva para el comando |
 | Gateway | `appsettings.json`, `GatewayOptions.cs`, `Program.cs`; `RateLimitingTests.cs`, `RoutingTests.cs`, `LogPrivacyTests.cs`, `ConfigurationTests.cs` |
 | Infraestructura | `infra/docker-compose.yml`, `infra/docker-compose.prod.yml`, `infra/.env.example`, `infra/env.prod.example`, `infra/keycloak.Dockerfile` y su `.dockerignore`, `infra/keycloak/apply-recovery.sh` (se borra; nunca se confirmó), `infra/levantar-local.ps1`, `infra/Caddyfile` |
-| Tema | `web/idp-theme/src/login/` (`KcPage.tsx`, `Template.tsx`, `i18n.ts`, `pages/Login.tsx`, `pages/Info.tsx`, `pages/Error.tsx`, `pages/LoginResetPassword.tsx` nuevo, `pages/access.test.tsx`), `web/idp-theme/src/email/` (nuevo), `web/idp-theme/src/emailTheme.test.ts` (nuevo) |
+| Tema | `web/idp-theme/src/login/` (`KcPage.tsx`, `Template.tsx`, `i18n.ts`, `pages/Login.tsx`, `pages/Info.tsx`, `pages/Error.tsx`, `pages/LoginResetPassword.tsx` nuevo, `pages/access.test.tsx`, `theme.css`), `web/idp-theme/src/email/` (nuevo), `web/idp-theme/src/emailTheme.test.ts` (nuevo) |
 | E2e | `web/e2e/recuperacion.spec.ts` (nuevo), `web/e2e/keycloak.ts` |
 | Documentación | `infra/PRODUCCION.md`, `infra/DESARROLLO-LOCAL.md`, `docs/referencia.md`, `README.md`, `AGENTS.md` |
 
@@ -316,6 +318,6 @@ Cada incremento se revisa con `supervisor`, con un máximo de dos vueltas de cor
 1. Incremento 0: prueba de concepto y puerta. Hecho el 26-12-2026.
 2. Incremento 1: cierre de sesiones en la API. Hecho el 26-12-2026; puede desplegarse antes que el resto.
 3. Incremento 2: SMTP, realm, local y gateway. Hecho el 27-12-2026.
-4. Incremento 3: páginas y correo.
+4. Incremento 3: páginas y correo. Hecho el 27-12-2026.
 5. Incremento 4: e2e, documentación y revisión final.
 6. Incremento 5: activación en producción, por el usuario.

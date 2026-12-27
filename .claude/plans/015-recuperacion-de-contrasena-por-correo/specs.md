@@ -36,7 +36,7 @@ Criterios de aceptación:
 - Dado un enlace con más de 15 minutos, cuando se abre, entonces no permite cambiar la contraseña. Si se abrió antes y se termina después, la contraseña tampoco cambia.
 - Dado un enlace con el que ya se cambió la contraseña, cuando se vuelve a abrir, entonces no permite cambiarla otra vez.
 - Dado un enlace de menos de 15 minutos abierto en el mismo navegador que lo pidió, pasados los 10 minutos del plazo de entrada (D-23), entonces sigue sirviendo (comprobado a los 615, 640, 862 y 870 s). Vale mientras `accessCodeLifespanUserAction` no supere a `accessCodeLifespanLogin` (D-28).
-- Dado un enlace caducado o ya usado, entonces la página ofrece volver a la entrada para pedir otro. Las de Keycloak no traen ningún enlace: lo añade el tema.
+- Dado un enlace caducado o ya usado, entonces la página ofrece volver a la entrada y dice cómo pedir otro (D-35). Las de Keycloak no traen ningún enlace: lo añade el tema.
 - Dada una petición `GET` o `HEAD` previa de un analizador de correo, entonces el enlace sigue sirviendo a la persona.
 - Dado un cambio de correo posterior al envío y anterior a abrir el enlace, entonces el enlace enviado al buzón antiguo no sirve.
 
@@ -62,7 +62,7 @@ Se usa la página «Elige una contraseña nueva.» del tema, con los requisitos 
 Criterios de aceptación:
 
 - La política es la del realm (`infra/keycloak/realm-cotorra.json:19`), con los mismos mensajes que en la app.
-- Cuando se guarda la contraseña, entonces **no** se abre sesión en la app ni en Keycloak (`force-login=true` en el paso de envío): se muestra «Contraseña cambiada» y un enlace para entrar.
+- Cuando se guarda la contraseña, entonces **no** se abre sesión en la app ni en Keycloak (`force-login=true` en el paso de envío): se muestra «Contraseña cambiada» y un enlace para entrar. Las acciones que envía un administrador siguen terminando en «Cuenta actualizada».
 - Dada la contraseña nueva, cuando se entra con ella y el segundo factor, entonces se abre la sesión. Con la anterior, se rechaza.
 - Aunque Keycloak devolviera al callback una entrada sin `acr` de nivel 2, la API no abre sesión (ya implementado; no debe cambiar).
 

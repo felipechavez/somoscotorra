@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md) · [poc.md](poc.md)
 
-Estado: plan aprobado por el usuario el 25-12-2026, en curso (9 de 16): incrementos 0 (T-01 y T-02), 1 (T-03 a T-05) y 2 (T-06 a T-09) hechos entre el 26 y el 27-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Lo siguiente es el incremento 3 (T-10 y T-11). Sigue pendiente elegir proveedor, dominio y remitente del correo (solo bloquea T-15 y T-16). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
+Estado: plan aprobado por el usuario el 25-12-2026, en curso (11 de 16): incrementos 0 (T-01 y T-02), 1 (T-03 a T-05), 2 (T-06 a T-09) y 3 (T-10 y T-11) hechos entre el 26 y el 27-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Lo siguiente es el incremento 4 (T-12 a T-14). Sigue pendiente elegir proveedor, dominio y remitente del correo (solo bloquea T-15 y T-16). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
 
 <!-- tablero: en-curso -->
 
@@ -169,9 +169,9 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (9 de 16): incremen
 
 ## 3. Páginas y correo
 
-- [ ] **T-10** Páginas del tema.
+- [x] **T-10** Páginas del tema.
   - Requisitos: RF-02, RF-03, RF-04, RF-05, RF-10, RNF-01, RNF-06.
-  - Archivos: en `web/idp-theme/src/login/`: `KcPage.tsx`, `Template.tsx`, `i18n.ts`, `pages/Login.tsx`, `pages/Info.tsx`, `pages/Error.tsx`, `pages/LoginResetPassword.tsx` (nuevo), `pages/access.test.tsx`.
+  - Archivos: en `web/idp-theme/src/login/`: `KcPage.tsx`, `Template.tsx`, `i18n.ts`, `pages/Login.tsx`, `pages/Info.tsx`, `pages/Error.tsx`, `pages/LoginResetPassword.tsx` (nuevo), `pages/access.test.tsx`, `theme.css`.
   - Dependencias: T-02.
   - Pruebas unitarias (Vitest):
     - «¿La olvidaste?» con la función activa, ausente con ella apagada y al reautenticar;
@@ -182,13 +182,20 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (9 de 16): incremen
     - un solo `h1`, sin estilos en línea y todos los controles alcanzables con el teclado.
   - Pruebas e2e: se cubre en T-12.
   - Hecho cuando: las pruebas pasan, las de la app que comprueban la ausencia de «¿La olvidaste?» no han cambiado, y la imagen de Keycloak se construye.
-- [ ] **T-11** Plantilla del correo y revisión del `supervisor` del incremento 3.
+  - Resultado (27-12-2026): `npm test` 791 de 791 (787 en la revisión), `lint` y `build` en verde, imagen construida y recorrido contra Keycloak 26.8.2 y Mailpit en una pila aislada, sin violaciones de CSP. Las pruebas de la app no cambian. «Contraseña cambiada» y su texto están en `Info.tsx`, no en `i18n.ts`, y solo salen con el cliente `cotorra-api`: como mensaje global, una acción enviada por un administrador (dar de alta el TOTP) terminaba diciendo «Contraseña cambiada». El enlace caducado abierto en el navegador que lo pidió no da error, sino la entrada con el aviso.
+  - Cambios posteriores a la revisión, aceptados por el usuario ([intent.md](intent.md), D-34 y D-35): recuadro para el aviso de correo enviado (`kc-notice`), textos del enlace caducado y del usado, y cuatro casos de prueba: dos de `cotorra-api` con otro encabezado y dos de los mensajes `info` y `warning`. Los comprobaron el implementador y la sesión principal, no el `supervisor`.
+- [x] **T-11** Plantilla del correo y revisión del `supervisor` del incremento 3.
   - Requisitos: RF-07, RNF-03.
   - Archivos: `web/idp-theme/src/email/` (nuevo), `web/idp-theme/src/emailTheme.test.ts` (nuevo).
   - Dependencias: T-07, T-10.
   - Pruebas unitarias (Vitest, sobre los archivos): existen la versión HTML y la de texto; ninguna tiene URL externas, imágenes ni datos del usuario; todas las claves de texto existen en español.
   - Pruebas e2e: el contenido real se comprueba en T-12.
   - Hecho cuando: Mailpit muestra el correo con las dos versiones, el asunto correcto y la duración de 15 minutos, y el `supervisor` aprueba el incremento.
+  - Resultado (27-12-2026): el `supervisor` aprobó el incremento a la primera, sin hallazgos obligatorios, y el usuario respondió «acepto las dos recomendaciones, aplícalas y cierra T-11». Mailpit muestra HTML y texto, asunto «Restablece tu contraseña de Cotorra», remitente «Cotorra», «15 minutos» (`exp-iat` = 900) y una sola URL. Los correos de verificación y de acción obligatoria siguen saliendo con la plantilla de Keycloak.
+  - Comprobado además por el `supervisor`:
+    - respuesta idéntica para una cuenta existente, inexistente, sin segundo factor, deshabilitada y bloqueada, con 9 a 12 ms de diferencia (del orden asumido en D-22);
+    - guardar con el enlace ya caducado no cambia la contraseña, y un `Host` falsificado no cambia el enlace;
+    - uso con teclado en Chromium sin ventana, y 0 violaciones de CSP.
 
 ## 4. E2e, documentación y revisión final
 
@@ -202,6 +209,7 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (9 de 16): incremen
     - cancelar la passkey (autenticador virtual) no cambia la contraseña;
     - un enlace abierto pasados 15 minutos reales se rechaza;
     - en un navegador real, «Cambiar contraseña» desde la app conserva la sesión actual tras la siguiente pasada de reconciliación, con TOTP y con passkey (autenticador virtual) como segundo factor. El incremento 1 no lo comprobó.
+  - Sin comprobar en el incremento 3; se comprueba aquí o se anota que sigue pendiente (T-16 recoge lo que exige dispositivos o correo reales): la passkey en las páginas de recuperación, la vuelta completa desde `/login` con la API, Firefox, Safari, la app de escritorio, un lector de pantalla y clientes de correo reales.
   - Hecho cuando: pasan los siete, la suite e2e completa sigue en verde en `oidc`, la comprobación manual está anotada y, tras ejecutarlo todo, los logs no contienen correos ni enlaces.
 - [ ] **T-13** Documentación.
   - Requisitos: RF-06, RF-11, RNF-02, RNF-03, RNF-04, RNF-06, RNF-07.
@@ -229,6 +237,7 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (9 de 16): incremen
       - `idp-migrate --sync` cambia la fecha de las contraseñas: tras una vuelta a `local`, la primera comparación al regresar a `oidc` cerraría sesiones;
       - si se sospecha que alguien tiene también el segundo factor, se restablece además de la contraseña (`idp-admin mfa-reset`);
     - la guía dice que, tras ejecutar `--apply`, la entrada completa tiene que caber en 10 minutos, y que `--off` no lo cambia;
+    - la guía avisa de que los correos que un administrador envíe desde Keycloak dicen «12 horas minutos»: es un error de la traducción de Keycloak, igual con todos los temas;
     - la frase «No hay recuperación por correo» queda corregida;
     - cada comando de la guía se ha ensayado en local o se marca como no ensayado;
     - en una pila de producción local, con Caddy, el recorrido no da violaciones de CSP y, con el gateway parado y después con Keycloak parado, el log de Caddy no contiene el valor de `key`.
