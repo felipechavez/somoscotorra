@@ -1294,4 +1294,304 @@ public class KeycloakRealTests
         await Assert.That(refresh.StatusCode)
             .IsEqualTo(how == "falseado" ? System.Net.HttpStatusCode.Unauthorized : System.Net.HttpStatusCode.OK);
     }
+
+    // ---- idp-admin recovery (plan 015, T-07): recuperación de contraseña por correo ------------------------------------------
+    // Aquí solo lo que el doble de IdpRecoveryCommandTests no puede asegurar. Cada prueba usa un realm propio, importado con
+    // otro nombre: el realm cotorra del resto de la clase no se toca.
+
+    private const string RecoveryFlow = "cotorra reset credentials";
+    private static readonly string[] RecoveryKeys =
+        ["smtpServer", "emailTheme", "accessCodeLifespanLogin", "resetCredentialsFlow", "resetPasswordAllowed"];
+    private const string LinkAttribute = "actionTokenGeneratedByUserLifespan.reset-credentials";
+
+    private static Dictionary<string, string?> RecoveryEnv(SharedKeycloak kc, string realm, params (string Name, string Value)[] changes)
+    {
+        var env = new Dictionary<string, string?>
+        {
+            ["IdpAdmin:BaseUrl"] = kc.BaseUrl, ["IdpAdmin:Realm"] = realm,
+            ["Recovery:AdminUsername"] = "bootstrap", ["Recovery:AdminPassword"] = kc.BootstrapPassword,
+            ["Recovery:AdminClientId"] = "", ["Recovery:AdminClientSecret"] = "", ["Recovery:SmtpPasswordReady"] = "",
+            ["SMTP_HOST"] = "mailpit", ["SMTP_PORT"] = "1025", ["SMTP_SECURITY"] = "none",
+            ["SMTP_FROM"] = "cotorra@example.com", ["SMTP_USER"] = "",
+        };
+        foreach (var (name, value) in changes) env[name] = value;
+        return env;
+    }
+
+    private static async Task<string> RecoveryAsync(Dictionary<string, string?> env, int exitCode, string action)
+    {
+        var output = new StringWriter();
+        var code = await SomosCotorra.Api.Auth.Idp.IdpCommandHost.RunAsync(["idp-admin", "recovery", action], output,
+            builder => Microsoft.Extensions.Configuration.MemoryConfigurationBuilderExtensions
+                .AddInMemoryCollection(builder.Configuration, env));
+        var text = output.ToString();
+        await Assert.That(code).IsEqualTo(exitCode).Because(text);
+        foreach (var secret in new[] { env["Recovery:AdminPassword"], env["Recovery:AdminClientSecret"] })
+            if (!string.IsNullOrEmpty(secret)) await Assert.That(text).DoesNotContain(secret);
+        await Assert.That(text).DoesNotContain("@example.com");
+        return text;
+    }
+
+    private static async Task<JsonObject> RealmAsync(SharedKeycloak kc, string realm) =>
+        (await kc.MasterAsync(HttpMethod.Get, $"/{realm}")).Body!.AsObject();
+
+    private static string Differences(JsonObject before, JsonObject after) => string.Join(" | ",
+        before.Select(p => p.Key).Union(after.Select(p => p.Key))
+            .Where(k => !JsonNode.DeepEquals(before[k], after[k]))
+            .Select(k => $"{k}: {before[k]?.ToJsonString()} -> {after[k]?.ToJsonString()}"));
+
+    private static async Task<JsonArray> FlowStepsAsync(SharedKeycloak kc, string realm) =>
+        (await kc.MasterAsync(HttpMethod.Get, $"/{realm}/authentication/flows/{Uri.EscapeDataString(RecoveryFlow)}/executions"))
+            .Body!.AsArray();
+
+    private static async Task<string[]> TopFlowsAsync(SharedKeycloak kc, string realm) =>
+        [.. (await kc.MasterAsync(HttpMethod.Get, $"/{realm}/authentication/flows")).Body!.AsArray()
+            .Select(f => f!["alias"]!.GetValue<string>()).Order()];
+
+    private static string Text(JsonNode? node) => node?.ToString() ?? "";
+
+    /// <summary>Prioridad explícita y estrictamente creciente entre los pasos de cada (sub)flujo.</summary>
+    private static async Task AssertPrioritiesIncreaseAsync(JsonArray steps)
+    {
+        var last = new Dictionary<int, int>();
+        foreach (var step in steps)
+        {
+            var level = step!["level"]!.GetValue<int>();
+            var priority = step["priority"]!.GetValue<int>();
+            if (last.TryGetValue(level, out var previous)) await Assert.That(priority).IsGreaterThan(previous);
+            foreach (var deeper in last.Keys.Where(k => k > level).ToList()) last.Remove(deeper);
+            last[level] = priority;
+        }
+    }
+
+    private static async Task<JsonObject> StepConfigAsync(SharedKeycloak kc, string realm, JsonArray steps, string provider)
+    {
+        var id = steps.Single(s => Text(s!["providerId"]) == provider)!["authenticationConfig"]!.GetValue<string>();
+        return (await kc.MasterAsync(HttpMethod.Get, $"/{realm}/authentication/config/{id}")).Body!["config"]!.AsObject();
+    }
+
+    [Test]
+    public async Task Recovery_recorrido_completo_aplica_la_tabla_repite_sin_cambios_detecta_desvios_y_apaga()
+    {
+        const string name = "cotorra-recorrido";
+        var kc = await SharedKeycloak.GetAsync();
+        await kc.ImportRealmAsync(name);
+        var email = NewEmail();
+        var user = await kc.MasterAsync(HttpMethod.Post, $"/{name}/users", JsonNode.Parse(JsonSerializer.Serialize(new
+        {
+            username = email, email, enabled = true, emailVerified = true,
+            attributes = new Dictionary<string, string[]> { ["displayName"] = ["Ana"], ["cotorra_user_id"] = [Guid.NewGuid().ToString()] },
+            credentials = new object[]
+            {
+                new { type = "password", value = NewPassword(), temporary = false },
+                new
+                {
+                    type = "otp", secretData = JsonSerializer.Serialize(new { value = Secret() + Secret() }),
+                    credentialData = JsonSerializer.Serialize(new { subType = "totp", digits = 6, counter = 0, period = 30, algorithm = "HmacSHA1" }),
+                },
+            },
+        })));
+        await Assert.That(user.Status).IsEqualTo(201);
+        // Un atributo puesto a mano: tiene que sobrevivir.
+        var custom = await RealmAsync(kc, name);
+        custom["attributes"]!["cotorra.prueba"] = "se conserva";
+        await kc.MasterAsync(HttpMethod.Put, $"/{name}", custom);
+        var usersBefore = (await kc.MasterAsync(HttpMethod.Get, $"/{name}/users")).Body!;
+        var userId = usersBefore.AsArray().Single()!["id"]!.GetValue<string>();
+        var credentialsBefore = (await kc.MasterAsync(HttpMethod.Get, $"/{name}/users/{userId}/credentials")).Body!;
+        var realmBefore = await RealmAsync(kc, name);
+        var flowsBefore = await TopFlowsAsync(kc, name);
+        var env = RecoveryEnv(kc, name);
+
+        // Primera aplicación: --check antes y después.
+        var before = await RecoveryAsync(env, 1, "--check");
+        await Assert.That(before).Contains("resetPasswordAllowed");
+        await Assert.That(before).Contains("accessCodeLifespanLogin");
+        await RecoveryAsync(env, 0, "--apply");
+        await Assert.That(await RecoveryAsync(env, 0, "--check")).Contains("Todo coincide.");
+
+        var steps = await FlowStepsAsync(kc, name);
+        var shape = steps.Select(s => $"{s!["level"]},{s["requirement"]},{Text(s["providerId"] ?? s["displayName"])}").ToArray();
+        await Assert.That(string.Join('\n', shape)).IsEqualTo(string.Join('\n',
+            "0,REQUIRED,reset-credentials-choose-user",
+            "0,REQUIRED,reset-credential-email",
+            "0,CONDITIONAL,cotorra reset second factor",
+            "1,REQUIRED,conditional-user-configured",
+            "1,ALTERNATIVE,auth-otp-form",
+            "1,ALTERNATIVE,webauthn-authenticator",
+            "1,ALTERNATIVE,auth-recovery-authn-code-form",
+            "0,CONDITIONAL,cotorra reset no second factor",
+            "1,REQUIRED,conditional-credential",
+            "1,REQUIRED,deny-access-authenticator",
+            "0,REQUIRED,reset-password"));
+        await AssertPrioritiesIncreaseAsync(steps);
+        await Assert.That(Text((await StepConfigAsync(kc, name, steps, "reset-credential-email"))["force-login"])).IsEqualTo("true");
+        var condition = await StepConfigAsync(kc, name, steps, "conditional-credential");
+        await Assert.That(Text(condition["credentials"])).IsEqualTo("otp##webauthn##recovery-authn-codes");
+        await Assert.That(Text(condition["included"])).IsEqualTo("false");
+        await Assert.That(Text((await StepConfigAsync(kc, name, steps, "deny-access-authenticator"))["denyErrorMessage"]))
+            .IsEqualTo("Esta cuenta aún no tiene un segundo factor y no se puede recuperar por correo. Pide ayuda a un administrador.");
+
+        // Repetirlo no duplica ni cambia nada.
+        var first = await RealmAsync(kc, name);
+        await Assert.That(Text(first["resetCredentialsFlow"])).IsEqualTo(RecoveryFlow);
+        await Assert.That(Text(first["resetPasswordAllowed"])).IsEqualTo("true");
+        await Assert.That(Text(first["emailTheme"])).IsEqualTo("cotorra");
+        await Assert.That(Text(first["accessCodeLifespanLogin"])).IsEqualTo("600");
+        await Assert.That(Text(first["attributes"]![LinkAttribute])).IsEqualTo("900");
+        await RecoveryAsync(env, 0, "--apply");
+        var after = await RealmAsync(kc, name);
+        await Assert.That((await FlowStepsAsync(kc, name)).ToJsonString()).IsEqualTo(steps.ToJsonString());
+        await Assert.That(JsonNode.DeepEquals(after, first)).IsTrue().Because(Differences(first, after));
+        await Assert.That(await TopFlowsAsync(kc, name)).IsEquivalentTo([.. flowsBefore, RecoveryFlow]);
+
+        // Todo lo que el comando no fija, igual que antes; en particular, la duración general de los enlaces.
+        foreach (var realm in new[] { realmBefore, after })
+        {
+            foreach (var key in RecoveryKeys) realm.Remove(key);
+            realm["attributes"]!.AsObject().Remove(LinkAttribute);
+        }
+        var attributesBefore = realmBefore["attributes"]!.AsObject();
+        var attributesAfter = after["attributes"]!.AsObject();
+        await Assert.That(Text(attributesAfter["cotorra.prueba"])).IsEqualTo("se conserva");
+        foreach (var (key, value) in attributesBefore)
+            await Assert.That(Text(attributesAfter[key])).IsEqualTo(Text(value)).Because(key);
+        // Al guardar el realm, Keycloak añade como atributos algunos de sus valores por defecto: solo eso es nuevo.
+        foreach (var (key, value) in attributesAfter.Where(p => !attributesBefore.ContainsKey(p.Key)))
+            await Assert.That(Text(value)).IsIn("0", "false").Because(key);
+        realmBefore.Remove("attributes");
+        after.Remove("attributes");
+        await Assert.That(JsonNode.DeepEquals(after, realmBefore)).IsTrue().Because(Differences(realmBefore, after));
+        await Assert.That(JsonNode.DeepEquals((await kc.MasterAsync(HttpMethod.Get, $"/{name}/users")).Body, usersBefore)).IsTrue();
+        await Assert.That(JsonNode.DeepEquals(
+            (await kc.MasterAsync(HttpMethod.Get, $"/{name}/users/{userId}/credentials")).Body, credentialsBefore)).IsTrue();
+
+        // Desvíos puestos a mano: --check los dice y no escribe.
+        await kc.MasterAsync(HttpMethod.Put, $"/{name}", new JsonObject { ["accessCodeLifespanLogin"] = 1800 });
+        var id = steps.Single(s => Text(s!["providerId"]) == "reset-credential-email")!["authenticationConfig"]!.GetValue<string>();
+        await kc.MasterAsync(HttpMethod.Put, $"/{name}/authentication/config/{id}",
+            new JsonObject { ["id"] = id, ["alias"] = "cambiado a mano", ["config"] = new JsonObject { ["force-login"] = "only-federated" } });
+        var drift = await RecoveryAsync(env, 1, "--check");
+        await Assert.That(drift).Contains("accessCodeLifespanLogin");
+        await Assert.That(drift).Contains("force-login");
+        await Assert.That(Text((await RealmAsync(kc, name))["accessCodeLifespanLogin"])).IsEqualTo("1800");
+
+        // Volver a aplicar rehace el flujo ya asignado (sin dejar el provisional), ahora con un SMTP autenticado por TLS.
+        var authenticated = RecoveryEnv(kc, name, ("SMTP_HOST", "smtp.example.com"), ("SMTP_PORT", "587"), ("SMTP_SECURITY", "ssl"),
+            ("SMTP_USER", "usuario \"raro\"\\@example.com"), ("Recovery:SmtpPasswordReady", "true"));
+        await RecoveryAsync(authenticated, 0, "--apply");
+        await RecoveryAsync(authenticated, 0, "--check");
+        await Assert.That(await TopFlowsAsync(kc, name)).IsEquivalentTo([.. flowsBefore, RecoveryFlow]);
+        var rebuilt = await FlowStepsAsync(kc, name);
+        await AssertPrioritiesIncreaseAsync(rebuilt);
+        await Assert.That(Text((await StepConfigAsync(kc, name, rebuilt, "reset-credential-email"))["force-login"])).IsEqualTo("true");
+        var smtp = (await RealmAsync(kc, name))["smtpServer"]!;
+        await Assert.That(Text(smtp["password"])).IsEqualTo("${vault.smtp-password}");
+        await Assert.That(Text(smtp["user"])).IsEqualTo("usuario \"raro\"\\@example.com");
+
+        // La referencia al almacén sin contraseña (el envío fallaría).
+        await Assert.That(await RecoveryAsync(env, 1, "--check")).Contains("no hay contraseña");
+
+        // Con STARTTLS y sin usuario, Keycloak no conserva ni la referencia ni el usuario.
+        await RecoveryAsync(RecoveryEnv(kc, name, ("SMTP_HOST", "smtp.example.com"), ("SMTP_SECURITY", "starttls")), 0, "--apply");
+        var without = (await RealmAsync(kc, name))["smtpServer"]!.AsObject();
+        await Assert.That(without.ContainsKey("password")).IsFalse();
+        await Assert.That(without.ContainsKey("user")).IsFalse();
+
+        // --off solo apaga, sin depender de las variables SMTP; el plazo de entrada se queda.
+        var on = await RealmAsync(kc, name);
+        await RecoveryAsync(RecoveryEnv(kc, name, ("SMTP_HOST", ""), ("SMTP_PORT", ""), ("SMTP_SECURITY", ""), ("SMTP_FROM", "")), 0, "--off");
+        var off = await RealmAsync(kc, name);
+        await Assert.That(Text(off["resetPasswordAllowed"])).IsEqualTo("false");
+        await Assert.That(Text(off["accessCodeLifespanLogin"])).IsEqualTo("600");
+        on["resetPasswordAllowed"] = false;
+        await Assert.That(JsonNode.DeepEquals(off, on)).IsTrue().Because(Differences(on, off));
+    }
+
+    [Test]
+    public async Task Recovery_que_falla_a_mitad_deja_la_funcion_apagada_y_al_repetirlo_se_completa()
+    {
+        const string name = "cotorra-a-medias";
+        const string missing = "cotorra reset no second factor";
+        var kc = await SharedKeycloak.GetAsync();
+        await kc.ImportRealmAsync(name);
+        var env = RecoveryEnv(kc, name);
+
+        async Task CreateForeignFlowAsync() => await Assert.That((await kc.MasterAsync(HttpMethod.Post, $"/{name}/authentication/flows",
+            new JsonObject { ["alias"] = missing, ["providerId"] = "basic-flow", ["topLevel"] = true, ["builtIn"] = false })).Status)
+            .IsEqualTo(201);
+        async Task DeleteForeignFlowAsync()
+        {
+            var flows = (await kc.MasterAsync(HttpMethod.Get, $"/{name}/authentication/flows")).Body!.AsArray();
+            var id = flows.Single(f => Text(f!["alias"]) == missing)!["id"]!.GetValue<string>();
+            await kc.MasterAsync(HttpMethod.Delete, $"/{name}/authentication/flows/{id}");
+        }
+
+        // Activada a mano con el flujo de fábrica, y un flujo ajeno con el alias de un subflujo hace fallar la creación.
+        await kc.MasterAsync(HttpMethod.Put, $"/{name}", new JsonObject { ["resetPasswordAllowed"] = true });
+        await CreateForeignFlowAsync();
+
+        await RecoveryAsync(env, 2, "--apply");
+
+        var realm = await RealmAsync(kc, name);
+        await Assert.That(Text(realm["resetPasswordAllowed"])).IsEqualTo("false");
+        await Assert.That(Text(realm["resetCredentialsFlow"])).IsEqualTo("reset credentials");
+        await DeleteForeignFlowAsync();
+        await RecoveryAsync(env, 0, "--apply");
+
+        // Con la función activa sobre nuestro flujo, este se estropea y rehacerlo falla: queda apagada y denegando todo.
+        var subflow = (await FlowStepsAsync(kc, name)).Single(s => Text(s!["displayName"]) == missing)!["id"]!.GetValue<string>();
+        await kc.MasterAsync(HttpMethod.Delete, $"/{name}/authentication/executions/{subflow}");
+        await CreateForeignFlowAsync();
+
+        await RecoveryAsync(env, 2, "--apply");
+
+        realm = await RealmAsync(kc, name);
+        await Assert.That(Text(realm["resetPasswordAllowed"])).IsEqualTo("false");
+        await Assert.That(Text(realm["resetCredentialsFlow"])).IsEqualTo("cotorra reset closed");
+
+        await DeleteForeignFlowAsync();
+        await RecoveryAsync(env, 0, "--apply");
+        await RecoveryAsync(env, 0, "--check");
+        await Assert.That(await TopFlowsAsync(kc, name)).DoesNotContain("cotorra reset closed");
+        await AssertPrioritiesIncreaseAsync(await FlowStepsAsync(kc, name));
+    }
+
+    [Test]
+    public async Task Recovery_funciona_con_una_cuenta_de_servicio_temporal_del_realm_master_y_rechaza_un_secreto_erroneo()
+    {
+        const string name = "cotorra-servicio";
+        var kc = await SharedKeycloak.GetAsync();
+        await kc.ImportRealmAsync(name);
+        var secret = Secret() + Secret();
+        var client = $"cotorra-recovery-{Secret().ToLowerInvariant()}";
+        // Lo mismo que deja `kc.sh bootstrap-admin service` (poc.md, Q9): el rol admin y el ámbito kc-admin-api.
+        var created = await kc.MasterAsync(HttpMethod.Post, "/master/clients", new JsonObject
+        {
+            ["clientId"] = client, ["secret"] = secret, ["serviceAccountsEnabled"] = true, ["publicClient"] = false,
+            ["standardFlowEnabled"] = false,
+            ["attributes"] = new JsonObject { ["client.use.lightweight.access.token.enabled"] = "true" },
+        });
+        await Assert.That(created.Status).IsEqualTo(201);
+        var id = (await kc.MasterAsync(HttpMethod.Get, $"/master/clients?clientId={client}")).Body![0]!["id"]!.GetValue<string>();
+        var account = (await kc.MasterAsync(HttpMethod.Get, $"/master/clients/{id}/service-account-user")).Body!["id"]!.GetValue<string>();
+        var role = (await kc.MasterAsync(HttpMethod.Get, "/master/roles/admin")).Body!;
+        await kc.MasterAsync(HttpMethod.Post, $"/master/users/{account}/role-mappings/realm", new JsonArray(role.DeepClone()));
+        var scope = (await kc.MasterAsync(HttpMethod.Get, "/master/client-scopes")).Body!.AsArray()
+            .Single(s => Text(s!["name"]) == "kc-admin-api")!["id"]!.GetValue<string>();
+        var assigned = await kc.MasterAsync(HttpMethod.Put, $"/master/clients/{id}/default-client-scopes/{scope}");
+        await Assert.That(assigned.Status).IsEqualTo(204);
+
+        var env = RecoveryEnv(kc, name, ("Recovery:AdminClientId", client), ("Recovery:AdminClientSecret", secret),
+            ("Recovery:AdminUsername", ""), ("Recovery:AdminPassword", ""));
+        await RecoveryAsync(env, 0, "--apply");
+        await RecoveryAsync(env, 0, "--check");
+        await RecoveryAsync(env, 0, "--off");
+        await Assert.That(Text((await RealmAsync(kc, name))["resetPasswordAllowed"])).IsEqualTo("false");
+
+        await kc.MasterAsync(HttpMethod.Put, $"/{name}", new JsonObject { ["resetPasswordAllowed"] = true });
+        env["Recovery:AdminClientSecret"] = Secret();
+        await Assert.That(await RecoveryAsync(env, 2, "--off")).Contains("no se pudo entrar");
+        await Assert.That(Text((await RealmAsync(kc, name))["resetPasswordAllowed"])).IsEqualTo("true");
+    }
 }

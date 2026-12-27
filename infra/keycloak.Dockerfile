@@ -11,7 +11,8 @@ RUN npm run build:idp-theme
 FROM quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43 AS builder
 ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_HTTP_RELATIVE_PATH=/idp
 COPY --from=theme /web/idp-theme/dist/jar/cotorra-theme.jar /opt/keycloak/providers/
-RUN /opt/keycloak/bin/kc.sh build
+# --vault=file es opción de construcción: la contraseña SMTP se lee de un archivo de KC_VAULT_DIR (${vault.smtp-password}).
+RUN /opt/keycloak/bin/kc.sh build --vault=file
 
 FROM quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
 COPY --from=builder /opt/keycloak/ /opt/keycloak/

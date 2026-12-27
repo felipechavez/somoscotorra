@@ -186,6 +186,26 @@ try {
     Write-Warning ('No se pudo ajustar frontendUrl del realm master: ' + $_.Exception.Message)
 }
 
+# 5c. Recuperacion de contrasena por correo (plan 015). Contenedor de un solo uso en la red de Keycloak, con el
+# administrador local; el correo va a Mailpit salvo que infra\.env defina SMTP_*. Repetirlo no cambia nada.
+Escribir-Paso 'Activando la recuperacion de contrasena por correo'
+# El indicador dice si el Keycloak en marcha tiene la contrasena SMTP (archivo no vacio en su almacen).
+$indicadorPrevio = $env:RECOVERY_SMTP_PASSWORD_READY
+try {
+    # La orden va como argumento, sin comillas dobles (PowerShell 5.1 las pierde). Por la entrada estandar no: en una consola
+    # UTF-8 llega con BOM y bash no la entiende.
+    $comprobacion = '[ -f $KC_VAULT_DIR/cotorra_smtp-password ] && [ -s $KC_VAULT_DIR/cotorra_smtp-password ] && echo true'
+    $previo = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $listoSmtp = docker compose -f $compose exec -T keycloak bash -c $comprobacion } finally { $ErrorActionPreference = $previo }
+    $env:RECOVERY_SMTP_PASSWORD_READY = [string]$listoSmtp
+    Invocar-Nativo 'idp-admin recovery --apply' { docker compose -f $compose run --rm --build --no-deps -T keycloak-recovery --apply }
+} catch {
+    Write-Warning ('La recuperacion por correo no quedo configurada (el resto funciona): ' + $_.Exception.Message)
+} finally {
+    $env:RECOVERY_SMTP_PASSWORD_READY = $indicadorPrevio
+}
+
 # 6. Cliente web
 if (-not $SinWeb) {
     Escribir-Paso 'Cliente web'
@@ -216,3 +236,4 @@ Escribir-Paso 'Listo'
 Write-Host 'App:                       http://localhost:5173'
 Write-Host 'Keycloak (por el gateway): http://localhost:8080/idp'
 Write-Host 'Keycloak (directo, local): http://127.0.0.1:8090 (consola de administracion solo local)'
+Write-Host 'Correo de prueba (Mailpit): http://127.0.0.1:8025'
