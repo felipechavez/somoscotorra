@@ -113,3 +113,57 @@ describe("playVoiceSound", () => {
     expect(() => playVoiceSound("leave")).not.toThrow();
   });
 });
+
+describe("playVoiceSound: sonidos de silencio", () => {
+  interface Fake { src: string; volume: number; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; setSinkId: (id: string) => Promise<void> }
+  const stubAudio = () => {
+    const made: Fake[] = [];
+    const sinks: (() => void)[] = [];
+    vi.stubGlobal("Audio", vi.fn(function (src: string) {
+      const audio: Fake = {
+        src, volume: 0, play: vi.fn(() => Promise.resolve()), pause: vi.fn(),
+        setSinkId: () => new Promise<void>((resolve) => sinks.push(resolve)),
+      };
+      made.push(audio);
+      return audio;
+    }));
+    return { made, sinks };
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("usa cada archivo con su volumen; entrada y salida siguen a 0,5", () => {
+    const { made } = stubAudio();
+    for (const sound of ["mute", "unmute", "join", "leave"] as const) playVoiceSound(sound);
+    expect(made.map((a) => [a.src, a.volume])).toEqual([
+      ["/sounds/sonido-off.mp3", 1], ["/sounds/sonido-on.mp3", 1], ["/sounds/entrada.wav", 0.5], ["/sounds/salida.wav", 0.5],
+    ]);
+    expect(made.every((a) => a.play.mock.calls.length === 1)).toBe(true);
+  });
+
+  it("uno nuevo de silencio corta el anterior, sin cortar ni ser cortado por entrada y salida", () => {
+    const { made } = stubAudio();
+    playVoiceSound("mute");
+    playVoiceSound("join");
+    playVoiceSound("leave");
+    expect(made[0]!.pause).not.toHaveBeenCalled();
+    playVoiceSound("unmute");
+    expect(made[0]!.pause).toHaveBeenCalledTimes(1);
+    playVoiceSound("mute");
+    expect(made[3]!.pause).toHaveBeenCalledTimes(1);
+    expect(made[1]!.pause).not.toHaveBeenCalled();
+    expect(made[2]!.pause).not.toHaveBeenCalled();
+  });
+
+  it("uno cortado mientras esperaba a setSinkId no arranca después", async () => {
+    const { made, sinks } = stubAudio();
+    playVoiceSound("mute", "altavoz1");
+    playVoiceSound("join", "altavoz1");
+    playVoiceSound("unmute", "altavoz1");
+    sinks.forEach((resolve) => resolve());
+    await flush();
+    expect(made[0]!.play).not.toHaveBeenCalled();
+    expect(made[1]!.play).toHaveBeenCalledTimes(1);
+    expect(made[2]!.play).toHaveBeenCalledTimes(1);
+  });
+});

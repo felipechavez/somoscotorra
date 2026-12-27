@@ -156,6 +156,7 @@ export class VoiceController {
   private stages = 0;
   private screenBusy = false;
   private readonly listeners = new Set<() => void>();
+  private readonly muteListeners = new Set<(muted: boolean) => void>();
   /** Cola de las operaciones del micrófono: dos `setMicrophoneEnabled` de una sala nunca se solapan. */
   private queue: Promise<void> = Promise.resolve();
   /**
@@ -213,6 +214,12 @@ export class VoiceController {
   };
 
   getSnapshot = (): VoiceSession | null => this.session;
+
+  /** Avisa cuando silenciarse o volver a hablar con `toggleMute` ya se ha aplicado. Devuelve la función que da de baja. */
+  onMuteToggled = (listener: (muted: boolean) => void): (() => void) => {
+    this.muteListeners.add(listener);
+    return () => this.muteListeners.delete(listener);
+  };
 
   /** Nivel de la puerta de ruido, unas 20 veces por segundo. Suscripción aparte: no pasa por `getSnapshot`. */
   subscribeLevel = (listener: () => void): (() => void) => {
@@ -484,10 +491,25 @@ export class VoiceController {
       async (s) => {
         // Se pulsó antes de saberse que no hay micrófono: ya está silenciado, no se intenta abrir otra vez.
         if (s.micBlocked || (s.listenOnly && !wasListenOnly)) return;
-        if (s.deafened) await this.applyLocal(false, false);
-        else await this.applyLocal(!s.muted, false);
+        const muted = s.deafened ? false : !s.muted;
+        const generation = this.generation;
+        await this.applyLocal(muted, false);
+        this.notifyMuteToggled(generation, muted);
       },
     );
+  }
+
+  /** Solo si lo pedido es lo que ha quedado, en la misma sesión y sin silencio de un moderador (ni a mitad del cambio). */
+  private notifyMuteToggled(generation: number, muted: boolean): void {
+    const s = this.session;
+    if (generation !== this.generation || !s || s.status === "disconnected" || s.micBlocked || s.deafened || s.muted !== muted) return;
+    for (const listener of [...this.muteListeners]) {
+      try {
+        listener(muted);
+      } catch {
+        // Un aviso que falla no afecta al micrófono ni al resto.
+      }
+    }
   }
 
   toggleDeafen(): void {
