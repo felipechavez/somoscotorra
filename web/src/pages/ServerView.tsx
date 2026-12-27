@@ -103,7 +103,7 @@ function VoiceChannelButton({ channel, serverName, joined, onJoin, moderation, p
 /** Perfil al pie de la barra lateral: avatar con presencia, nombre y rol en este servidor. */
 function SidebarProfile({ userId, avatarId, name, role }: { userId: string; avatarId: string | null; name: string; role: Role }) {
   return (
-    <div className="sidebar-profile">
+    <Link to="/settings" className="sidebar-profile" aria-label={`${name}, ${ROLE_LABEL[role]}: abrir mi cuenta`} title="Abrir mi cuenta">
       <Avatar className="profile-avatar" userId={userId} avatarId={avatarId} name={name}>
         <span className="profile-presence" />
       </Avatar>
@@ -111,7 +111,7 @@ function SidebarProfile({ userId, avatarId, name, role }: { userId: string; avat
         <span className="profile-name">{name}</span>
         <span className={`profile-role${role === "Owner" ? " role-owner" : ""}`}>{ROLE_LABEL[role]}</span>
       </span>
-    </div>
+    </Link>
   );
 }
 

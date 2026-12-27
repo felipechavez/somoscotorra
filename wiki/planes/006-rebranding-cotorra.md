@@ -1,5 +1,5 @@
 ---
-estado: pendiente
+estado: hecho
 modo: SDD
 rama: 
 ---

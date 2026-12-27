@@ -180,7 +180,7 @@ de `icon.ico` y `web/public/images/cotorra-isotipo-128.png` es copia de `128x128
     `--show` y termina; `--show` gana a `--minimized` para que tras pulsar «Actualizar» la ventana quede visible aunque la app
     hubiera arrancado oculta con el inicio de Windows. A los pocos segundos del siguiente arranque borra el `.old`, sin que un
     fallo afecte a la app.
-- **Ajustes de escritorio** (se cambian en Configuración de usuario > Escritorio; el avatar del rail abre esa página) en
+- **Ajustes de escritorio** (se cambian en Configuración de usuario > Escritorio; el engranaje del rail abre esa página) en
   `%APPDATA%\app.somoscotorra.desktop\settings.json`. El WebView2 guarda su perfil (cookie de sesión incluida) en
   `%LOCALAPPDATA%\app.somoscotorra.desktop`.
 

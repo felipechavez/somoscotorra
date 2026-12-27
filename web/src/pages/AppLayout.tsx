@@ -7,9 +7,8 @@ import { useAuth } from "../auth/AuthContext";
 import { UnreadProvider, useUnread } from "../chat/UnreadContext";
 import { formatCount, serverTotals } from "../chat/unread";
 import { Alert } from "../components/Alert";
-import { Avatar } from "../components/Avatar";
 import { NameDialog } from "../components/Dialogs";
-import { LogoutIcon } from "../components/icons";
+import { LogoutIcon, SettingsIcon } from "../components/icons";
 import { useLoad } from "../hooks";
 import { RealtimeProvider, useRealtime, useRealtimeEvent } from "../realtime/RealtimeContext";
 import { VoicePanel } from "../voice/VoicePanel";
@@ -119,8 +118,8 @@ function Shell() {
                 </ul>
                 <button type="button" className="rail-item add" aria-label="Crear servidor" title="Crear servidor" onClick={() => setCreating(true)}>+</button>
                 <div className="rail-user">
-                  <NavLink to="/settings" className="rail-profile" aria-label="Configuración de usuario" title="Configuración de usuario">
-                    {user && <Avatar className="avatar" userId={user.id} avatarId={user.avatarId} name={user.displayName} />}
+                  <NavLink to="/settings" className="rail-settings" aria-label="Configuración de usuario" title="Configuración de usuario">
+                    <SettingsIcon />
                   </NavLink>
                   <span className="visually-hidden">Sesión de {user?.displayName}</span>
                   <button
