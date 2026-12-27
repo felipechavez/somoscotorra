@@ -1,20 +1,36 @@
 import type { VoiceParticipant } from "../api/types";
 import type { VoiceStatus } from "./controller";
 
-export type VoiceSound = "join" | "leave";
+export type VoiceSound = "join" | "leave" | "mute" | "unmute";
 
-const SOURCES: Record<VoiceSound, string> = { join: "/sounds/entrada.wav", leave: "/sounds/salida.wav" };
-const VOLUME = 0.5;
+const SOURCES: Record<VoiceSound, string> = {
+  join: "/sounds/entrada.wav", leave: "/sounds/salida.wav", mute: "/sounds/sonido-off.mp3", unmute: "/sounds/sonido-on.mp3",
+};
+// Los de silencio están grabados mucho más bajo que los de entrada y salida.
+const VOLUMES: Record<VoiceSound, number> = { join: 0.5, leave: 0.5, mute: 1, unmute: 1 };
+
+/** Último sonido de silenciarse o volver a hablar: el siguiente lo corta. */
+let lastMuteAudio: HTMLAudioElement | null = null;
 
 /**
- * Reproduce un sonido de entrada o salida por el altavoz elegido en el panel de voz (`outputId`; vacío o
- * `default` = el del sistema). Nunca lanza: un autoplay bloqueado, un fallo de `setSinkId` o de audio se ignoran.
+ * Reproduce un sonido de la llamada por el altavoz elegido en el panel de voz (`outputId`; vacío o `default` = el del
+ * sistema). Los de silencio se cortan entre sí. Nunca lanza: un autoplay bloqueado, un fallo de `setSinkId` o de audio
+ * se ignoran.
  */
 export function playVoiceSound(sound: VoiceSound, outputId?: string): void {
   try {
     const audio = new Audio(SOURCES[sound]);
-    audio.volume = VOLUME;
-    const start = () => void audio.play().catch(() => undefined);
+    audio.volume = VOLUMES[sound];
+    const toggle = sound === "mute" || sound === "unmute";
+    if (toggle) {
+      lastMuteAudio?.pause();
+      lastMuteAudio = audio;
+    }
+    const start = () => {
+      // Cortado mientras esperaba a `setSinkId`: ya no debe arrancar.
+      if (toggle && lastMuteAudio !== audio) return;
+      void audio.play().catch(() => undefined);
+    };
     const sink = (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId;
     if (outputId && outputId !== "default" && typeof sink === "function") {
       sink.call(audio, outputId).then(start, start);

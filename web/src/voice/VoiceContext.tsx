@@ -121,12 +121,16 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
   }, [inCall, mutedForTray]);
   useEffect(() => () => setTrayMuteState({ inCall: false, muted: false }), []);
 
-  // Sonidos de entrada y salida (propios y de los demás en el canal de la llamada).
+  // Sonidos de la llamada: entradas y salidas del canal, y silenciarse o volver a hablar.
   const { user } = useAuth();
   const selfId = user?.id;
   const lastDeafened = useRef(false);
   const outputIdRef = useRef("");
   const soundTracker = useRef<ReturnType<typeof createVoiceSoundTracker> | null>(null);
+  useEffect(
+    () => controller.onMuteToggled((muted) => playVoiceSound(muted ? "mute" : "unmute", outputIdRef.current)),
+    [controller],
+  );
   const sessionChannelId = session?.channelId;
   const sessionStatus = session?.status;
   const sessionParticipants = sessionChannelId ? states[sessionChannelId]?.participants : undefined;

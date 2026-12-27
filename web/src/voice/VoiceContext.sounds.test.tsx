@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   listeners: new Map<string, (e: unknown) => void>(),
   played: [] as unknown[][],
   tracker: vi.fn(),
+  muteListener: null as ((muted: boolean) => void) | null,
 }));
 
 vi.mock("./controller", () => ({
@@ -19,6 +20,10 @@ vi.mock("./controller", () => ({
     updateChannelMode() {}
     terminate() {}
     hasPassword() { return true; }
+    onMuteToggled(listener: (muted: boolean) => void) {
+      h.muteListener = listener;
+      return () => { h.muteListener = null; };
+    }
   },
 }));
 vi.mock("./sounds", () => ({
@@ -36,13 +41,14 @@ vi.mock("../realtime/RealtimeContext", () => ({
   useRealtimeEvent: (name: string, fn: (e: unknown) => void) => { h.listeners.set(name, fn); },
 }));
 
+import { playVoiceSound } from "./sounds";
 import { VoiceProvider } from "./VoiceContext";
 
 const baseSession = {
   serverId: "s1", channelId: "c1", status: "connected", deafened: false, outputId: "", muted: false,
 };
 
-beforeEach(() => { h.tracker.mockReset(); h.listeners.clear(); });
+beforeEach(() => { h.tracker.mockReset(); h.listeners.clear(); vi.mocked(playVoiceSound).mockClear(); });
 afterEach(cleanup);
 
 describe("VoiceProvider alimenta el tracker de sonidos", () => {
@@ -66,5 +72,19 @@ describe("VoiceProvider alimenta el tracker de sonidos", () => {
     rerender(<VoiceProvider servers={[{ id: "s1" } as never]} loaded><span /></VoiceProvider>);
     // El controlador es el mismo y useSyncExternalStore relee el snapshot en el siguiente render.
     expect(h.tracker).toHaveBeenLastCalledWith(null, null, "u1", true);
+  });
+});
+
+describe("VoiceProvider y los sonidos de silencio", () => {
+  it("reproduce el que toca por el altavoz elegido y se da de baja al desmontar", () => {
+    h.session = { ...baseSession, outputId: "altavoz1" };
+    const { unmount } = render(<VoiceProvider servers={[{ id: "s1" } as never]} loaded><div /></VoiceProvider>);
+    expect(playVoiceSound).not.toHaveBeenCalled();
+    act(() => h.muteListener!(true));
+    expect(playVoiceSound).toHaveBeenLastCalledWith("mute", "altavoz1");
+    act(() => h.muteListener!(false));
+    expect(playVoiceSound).toHaveBeenLastCalledWith("unmute", "altavoz1");
+    unmount();
+    expect(h.muteListener).toBeNull();
   });
 });
