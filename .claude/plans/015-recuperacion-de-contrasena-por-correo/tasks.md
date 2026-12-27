@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md) · [poc.md](poc.md)
 
-Estado: plan aprobado por el usuario el 25-12-2026, en curso (5 de 16): incrementos 0 (T-01 y T-02) y 1 (T-03 a T-05) hechos el 26-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Lo siguiente es el incremento 2. Sigue pendiente elegir proveedor, dominio y remitente del correo (solo bloquea T-15 y T-16). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
+Estado: plan aprobado por el usuario el 25-12-2026, en curso (9 de 16): incrementos 0 (T-01 y T-02), 1 (T-03 a T-05) y 2 (T-06 a T-09) hechos entre el 26 y el 27-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Lo siguiente es el incremento 3 (T-10 y T-11). Sigue pendiente elegir proveedor, dominio y remitente del correo (solo bloquea T-15 y T-16). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
 
 <!-- tablero: en-curso -->
 
@@ -66,7 +66,7 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (5 de 16): incremen
 
 ## 2. SMTP, realm, entorno local y gateway
 
-- [ ] **T-06** Variables SMTP, contraseña fuera del realm, Mailpit en local y logs sin correos ni enlaces.
+- [x] **T-06** Variables SMTP, contraseña fuera del realm, Mailpit en local y logs sin correos ni enlaces.
   - Requisitos: RF-08, RF-09, RF-11, RNF-03, RNF-04.
   - Archivos: `infra/docker-compose.yml`, `infra/docker-compose.prod.yml`, `infra/.env.example`, `infra/env.prod.example`, `infra/keycloak.Dockerfile` (`--vault=file`), `infra/Caddyfile` (filtro de `key`).
   - Dependencias: T-02.
@@ -83,26 +83,62 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (5 de 16): incremen
     - con un SMTP autenticado, el correo llega y `SMTP_PASSWORD` no aparece en `keycloak.dump`, en los logs ni en `docker inspect` (el realm se configura a mano para esta prueba, antes de T-07);
     - al cambiar la contraseña, `up -d --force-recreate keycloak` aplica la nueva;
     - las comprobaciones de logs de arriba pasan.
-- [ ] **T-07** Script `apply-recovery.sh` y su uso en local.
-  - Requisitos: RF-03, RF-04, RF-05, RF-06, RF-08, RF-09, RF-11, RNF-04.
-  - Archivos: `infra/keycloak/apply-recovery.sh` (nuevo), `infra/keycloak.Dockerfile` y su `.dockerignore`, `infra/levantar-local.ps1`; `KeycloakRealTests.cs`, `Support/SharedKeycloak.cs`.
+  - Resultado (26-12-2026): comprobado en pilas aisladas con los dos compose, con y sin `SMTP_*`. Sin ellas todo arranca; Mailpit solo en desarrollo y en `127.0.0.1:8025`. Con SMTP autenticado sin TLS el correo llega y la contraseña aparece 0 veces en el volcado de la base `keycloak` (`pg_dump` en texto), logs, `docker inspect` y procesos; `up -d` conserva la anterior y `--force-recreate` aplica la nueva. Con un SMTP falso que repite la dirección: 0 líneas con ella y los códigos `KC-SERVICES0029` y `0026` (2 líneas con la dirección sin el ajuste). Caddy con el gateway parado: `key=REDACTED` en la URL y en `Referer`, 0 apariciones del valor. El realm se configuró con el script de Bash que tenía entonces T-07, no a mano.
+  - Nota (27-12-2026): con el cambio de T-07 a C# (D-27), las `SMTP_*` no secretas salen del servicio `keycloak`. Lo hace T-07, que repite las comprobaciones afectadas: el arranque con y sin `SMTP_*` y la contraseña fuera de `docker inspect`.
+- [x] **T-07** Comando `idp-admin recovery` y su uso en local (D-27; sustituye a `apply-recovery.sh`).
+  - Requisitos: RF-03, RF-04, RF-05, RF-06, RF-08, RF-09, RF-11, RNF-04, RNF-05.
+  - Archivos:
+    - `api/src/SomosCotorra.Api/`: `Auth/Idp/IdpRecoveryCommand.cs` y `RecoveryAdminApi.cs` (nuevos), `Auth/Idp/IdpAdminCommand.cs`, `Auth/Idp/IdpCommandHost.cs`, `Common/Options.cs`;
+    - `api/tests/SomosCotorra.Api.Tests/`: `IdpRecoveryCommandTests.cs` (nuevo), `KeycloakRealTests.cs`, `Support/SharedKeycloak.cs`;
+    - `infra/docker-compose.yml`, `infra/docker-compose.prod.yml` (servicio `keycloak-recovery`), `infra/.env.example`, `infra/env.prod.example`, `infra/levantar-local.ps1`, `infra/keycloak.Dockerfile`.
   - Dependencias: T-06.
-  - Primer paso: comprobar que `kcadm.sh` crea el flujo con la estructura y la configuración de la tabla de [plan.md](plan.md). La prueba de concepto lo hizo con la Admin API REST. Si no puede, se para y se consulta.
-  - Pruebas unitarias: en `KeycloakRealTests`, con el script ejecutado en el contenedor:
-    - aplica todo en un realm recién importado; repetirlo no duplica nada;
-    - el flujo leído después coincide con la tabla de [plan.md](plan.md), sin `reset-otp`;
-    - `--check` antes y después; `--off`;
-    - `--check` sale con 1 si `force-login` no es `true` o si el realm referencia `${vault.smtp-password}` y no hay contraseña;
-    - una variable vacía o `SMTP_SECURITY=none` fuera de local falla sin tocar el realm;
-    - `SMTP_USER` sin contraseña falla sin tocar el realm; sin ninguno de los dos no queda la referencia al almacén;
-    - la duración del enlace de recuperación es de 900 s y el valor general no cambia;
-    - `accessCodeLifespanLogin` queda en 600 (D-23); `--check` sale con 1 si tiene otro valor, y `--off` no lo cambia (D-26);
-    - los usuarios y sus credenciales no cambian;
-    - la salida no contiene secretos.
-  - Comprobación manual, con plazos cortos para no esperar: un enlace todavía vigente, abierto en el mismo navegador cuando el plazo de entrada ya ha vencido, permite completar la recuperación. Si no, se para y se consulta, porque 600 s no sería compatible con un enlace de 15 minutos.
+  - Pruebas unitarias. Conservan todos los casos de las pruebas del script. Con un doble HTTP, sin Docker:
+    - éxito: `--apply` sobre un realm sin configurar escribe lo de RF-08, apagar es la primera escritura y activar la última; `--check` no escribe; `--off` solo apaga, sin `SMTP_*`;
+    - reglas: el flujo correcto no se toca ni se apaga la función; el flujo vinculado que hay que reconstruir pasa antes por `cotorra reset closed`; `none` solo con `mailpit`;
+    - límites: prioridades repetidas o desordenadas dan 1 en `--check` y reconstrucción en `--apply`; `accessCodeLifespanUserAction` igual y mayor que el plazo de entrada (D-28);
+    - errores: 401 con una sola renovación, 403, 500, tiempo agotado y respuesta ilegible salen con 2; un fallo en cada escritura no llega a activar;
+    - negativos: cada variable vacía o no válida (servidor, puerto, seguridad, remitente, caracteres de control), `SMTP_USER` sin indicador o al revés, y sin credencial de administrador, con 0 peticiones enviadas; sin acción, con dos o con otra distinta, 64; ni la salida ni los errores contienen secretos o direcciones;
+    - interacciones: el token se pide en `master` y el cuerpo del `PUT` del realm conserva los atributos y ajustes ajenos.
+  - Con Keycloak real, las menos posibles:
+    - recorrido completo: aplicar, repetir sin duplicar, `--check` antes y después, desvíos (`force-login`, plazo de entrada, referencia al almacén sin contraseña) y `--off`. El flujo leído coincide con la tabla de [plan.md](plan.md), con sus prioridades y sin `reset-otp`; el valor general de duración, los usuarios, sus credenciales y los atributos puestos a mano no cambian;
+    - fallo a mitad: queda apagada y al repetir se completa;
+    - cuenta de servicio temporal del realm `master`, y secreto erróneo.
+  - Comprobación manual, en pilas aisladas con los dos compose, sobre **PostgreSQL** (H2 no muestra el fallo de prioridades):
+    - cinco reconstrucciones seguidas, borrado de los flujos y nueva aplicación, y `UPDATE` de una fila con reinicio: el orden no cambia;
+    - una recuperación completa con TOTP y su correo;
+    - los comandos del paso 4 del incremento 5 de [plan.md](plan.md), tal como están escritos, incluida la cuenta temporal y su borrado;
+    - el indicador de contraseña, con contraseña y sin ella (sin ella hay un directorio en lugar del archivo);
+    - `up -d` no arranca `keycloak-recovery`; `docker inspect` de `api` no muestra la credencial del administrador, y el de `keycloak-recovery` no muestra la contraseña SMTP ni secretos de la API;
+    - arranque con y sin `SMTP_*`, porque esas variables cambian de servicio.
   - Pruebas e2e: se cubre en T-12.
-  - Hecho cuando: se cumplen los criterios de RF-08, la comprobación manual está anotada, `levantar-local.ps1` se ejecuta dos veces seguidas sin errores y el script funciona también con el administrador temporal de un contenedor aparte ([poc.md](poc.md), Q9), como se usará en producción.
-- [ ] **T-08** Límite de la recuperación en el gateway.
+  - Hecho cuando:
+    - se cumplen los criterios de RF-08 y la comprobación manual está anotada;
+    - `levantar-local.ps1` se ejecuta dos veces seguidas sin errores, con el comando;
+    - la suite de `api/SomosCotorra.slnx` se ha medido sin carga y tarda 213 s o menos. Si no, se mide qué lo causa y se explica aquí;
+    - no queda ninguna referencia a `apply-recovery.sh` fuera de esta carpeta.
+  - Aprendido con la versión en Bash (26 y 27-12-2026), que el comando conserva:
+    - Actualizar un paso sin `priority` la deja en 0, y en PostgreSQL el orden del flujo queda a merced de la base.
+    - Una escritura parcial del realm borra atributos: se escribe entero. Al guardarlo, Keycloak añade como atributos algunos valores por defecto (`0` o `false`); los existentes no cambian.
+    - Un enlace de 900 s abierto pasados los 600 s del plazo de entrada funciona (a los 615, 640, 862 y 870 s).
+    - Una cuenta de servicio creada a mano, y no con `bootstrap-admin service`, necesita además el ámbito `kc-admin-api`.
+    - Sin las tandas de pruebas aparecen tiempos agotados en Keycloak.
+    - Las pruebas del script tardaban 356 s: 358 arranques de `kcadm.sh`, 280 s (el 79 %).
+  - Resultado (27-12-2026), aprobado por el `supervisor`:
+    - `run --rm --no-deps` usa la red del Keycloak en marcha sin recrearlo ni reiniciarlo, y `-e VARIABLE` sin valor toma la de la shell. `apply-recovery.sh` está borrado y no queda ninguna referencia fuera de esta carpeta.
+    - Pruebas: 59 con doble HTTP y 3 con Keycloak real. Detectan estas mutaciones: sin prioridad, apagar solo si no existe el flujo, rehacer sin el flujo que deniega, activar antes de terminar y no comprobar la acción de usuario.
+    - Manual, sobre PostgreSQL: todo lo de «Comprobación manual». El bloque del paso 4 del incremento 5 se ensayó en producción aislada, con el borrado de la cuenta y también con `frontendUrl` puesto en `master`; el último `--check` da «estado 401».
+    - `levantar-local.ps1`: dos veces seguidas sin errores en una copia aislada, y una tercera con `SMTP_USER`.
+  - Duración de la suite de la API (27-12-2026, `--no-build`, pasadas alternadas del árbol y de `HEAD`, `07c4bc9`). El equipo estaba sin uso, con el stack local en marcha: entre 1,4 y 4,1 GB de RAM libre y la CPU del 15 al 26 % al empezar.
+
+    | Versión | Pasadas (fallos) | Media |
+    |---|---|---|
+    | Árbol, 1290 pruebas | 241 s (8), 225 s (1), 235 s (0) | 234 s |
+    | `HEAD`, 1203 pruebas | 240 s (2), 228 s (2), 229 s (0) | 232 s |
+    | Script en Bash, con el equipo en uso | 428, 522 y 584 s | 511 s |
+
+    - Aparte, una pasada del `supervisor` sobre el árbol: 212 s, 1290 de 1290. Otra de `HEAD` no vale para la duración, porque el equipo se suspendió 17 min; tuvo 1 fallo.
+    - **No se llega a 213 s de media, y la causa no es este incremento:** `HEAD` tampoco llega en las mismas condiciones. Las 59 pruebas con doble tardan 4 s y las 3 con Keycloak real suman 7 s dentro de la suite. Los 213 s eran una medición anterior de `HEAD`.
+- [x] **T-08** Límite de la recuperación en el gateway.
   - Requisitos: RNF-02, RNF-03, RNF-05.
   - Archivos: `api/src/SomosCotorra.Gateway/appsettings.json`, `GatewayOptions.cs`, `Program.cs`; `api/tests/SomosCotorra.Gateway.Tests/RateLimitingTests.cs`, `RoutingTests.cs`, `LogPrivacyTests.cs`, `ConfigurationTests.cs`.
   - Dependencias: T-02 (rutas de Q10).
@@ -115,13 +151,21 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (5 de 16): incremen
     - interacciones: el valor de `key` no aparece en ningún log.
   - Pruebas e2e: No aplica: las e2e corren con el límite desactivado.
   - Hecho cuando: se cumplen los criterios de RNF-02 que dependen del gateway, sus pruebas están en verde y, contra un Keycloak real con el límite activo, una recuperación con TOTP se completa y 1 `POST` más 40 `GET` no envían más de 10 correos. El 429 sale como JSON, sin el diseño de la app: es lo previsto.
-- [ ] **T-09** Revisión del `supervisor` del incremento 2.
-  - Requisitos: RF-08, RNF-02, RNF-03, RNF-04.
+  - Resultado (26-12-2026): 171 de 171 pruebas del gateway en verde. Contra Keycloak 26.8.2 con el límite activo: recuperación con TOTP completa (3 peticiones); 1 `POST` y 40 `GET` dan 9 correos en total y 32 respuestas 429. Con el cupo agotado, ninguna variante de la ruta (`/` final, `%2D`, `;x=1`, `//`, mayúsculas, `%2F`) envía.
+- [x] **T-09** Revisión del `supervisor` del incremento 2.
+  - Requisitos: RF-08, RNF-02, RNF-03, RNF-04, RNF-05.
   - Archivos: ninguno.
   - Dependencias: T-06, T-07, T-08.
   - Pruebas unitarias: No aplica: es una revisión.
   - Pruebas e2e: No aplica: es una revisión.
-  - Hecho cuando: el `supervisor` aprueba el incremento, con atención a secretos y logs.
+  - Hecho cuando: el `supervisor` aprueba el incremento, con atención a secretos y logs, y comprueba que el comando conserva todas las garantías del script.
+  - Suite de la API (D-32, aceptada por el usuario el 27-12-2026): tres pasadas completas, con 0 fallos en las pruebas de T-06 a T-08. Solo se admiten los fallos intermitentes `NpgsqlException`, que ya ocurren en `HEAD` y cuya causa no se conoce, si no son más que en la versión anterior. Para compararlo, tres pasadas de `HEAD` en las mismas condiciones y sin carga (detalle del plan). Se anotan todos. Buscar su causa va en una tarea aparte, fuera de este plan.
+  - Primera revisión (26-12-2026): cambios requeridos en T-07 (prioridades de los pasos en PostgreSQL).
+  - Segunda revisión (27-12-2026), sobre el comando: el `supervisor` **aprueba** el código y la infraestructura, sin hallazgos obligatorios.
+  - Resultado (27-12-2026): cerrada. El criterio de D-32 **no se cumplió** al pie de la letra, y el usuario lo aceptó sabiéndolo: «acepto, cierra T-09 y dame los comandos de commit» ([intent.md](intent.md), D-33). La causa queda para la tarea aparte. Los datos:
+    - 9 fallos `NpgsqlException` en las tres pasadas del árbol, frente a 4 en las tres válidas de `HEAD`. Ninguno en pruebas de T-06 a T-08.
+    - 8 de los 9 son de una sola pasada, y en ambas versiones fallaron 2 de las 3.
+    - El `supervisor` no encontró razón para atribuirlos a las pruebas nuevas, pero no lo descarta del todo.
 
 ## 3. Páginas y correo
 
@@ -161,14 +205,20 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (5 de 16): incremen
   - Hecho cuando: pasan los siete, la suite e2e completa sigue en verde en `oidc`, la comprobación manual está anotada y, tras ejecutarlo todo, los logs no contienen correos ni enlaces.
 - [ ] **T-13** Documentación.
   - Requisitos: RF-06, RF-11, RNF-02, RNF-03, RNF-04, RNF-06, RNF-07.
-  - Archivos: `infra/PRODUCCION.md`, `infra/DESARROLLO-LOCAL.md`, `docs/referencia.md`, `README.md`, `AGENTS.md`; comentarios «no hay SMTP» de `KeycloakAdminClient.cs:63` e `IIdpAdminClient.cs:42`.
+  - Archivos: `infra/PRODUCCION.md`, `infra/DESARROLLO-LOCAL.md`, `docs/referencia.md`, `README.md`, `AGENTS.md`. Los comentarios «no hay SMTP» de `KeycloakAdminClient.cs` e `IIdpAdminClient.cs` ya se corrigieron en el incremento 2.
   - Dependencias: T-12.
   - Pruebas unitarias: No aplica: son textos; se ejecuta el escáner de fugas.
   - Pruebas e2e: No aplica: son textos.
   - Hecho cuando:
     - la guía cubre proveedor, DNS, activación, comprobaciones, `--off`, ayuda a quien no tiene segundo factor y efecto en la vuelta atrás;
     - la guía dice que cambiar la contraseña SMTP exige `up -d --force-recreate keycloak` y un correo de prueba, porque un despliegue no la aplica;
-    - la guía da el comando del administrador temporal en un contenedor aparte, ensayado tal como quedará escrito (en la prueba de concepto, la variable del secreto se declaró en un archivo de override), cómo borrarlo, y advierte de que **nunca** se ejecute `bootstrap-admin` dentro del contenedor en marcha;
+    - la guía explica el servicio `keycloak-recovery`: `--check`, `--apply`, `--off`, sus códigos de salida, el indicador de contraseña y por qué hacen falta `--build` y `--no-deps`;
+    - la guía dice que `--off` necesita el permiso temporal, cómo apagar la función por la consola en una urgencia, y que hay que apagarla antes de volver a una imagen de la API sin el comando;
+    - la guía dice que el indicador de contraseña se exporta siempre antes de `keycloak-recovery`: sin él, con `SMTP_PASSWORD` pero sin `SMTP_USER`, el comando no avisa y configura el correo sin autenticación;
+    - la guía da los comandos del paso 4 del incremento 5 de [plan.md](plan.md) para crear y borrar el administrador temporal, y advierte de que:
+      - **nunca** se ejecute `bootstrap-admin` dentro del contenedor en marcha;
+      - la cuenta se borra aunque el bloque se interrumpa, porque tiene rol de administrador en `master`, y se confirma con «estado 401»;
+      - antes hay que mirar la memoria libre: en local, Keycloak llegó a 668 MiB de 1 GiB durante el borrado (por muestreo y sin usuarios), y en el VPS está sin medir;
     - la guía explica el límite (2 o 3 recuperaciones cada 15 minutos por IP), el tope diario del proveedor, los riesgos asumidos (D-22 y D-23) y cómo buscar un fallo de envío en el log, que ya no lleva trazas;
     - la guía pide repetir la prueba de fuga en los logs al actualizar Keycloak;
     - la guía explica el cierre de sesiones de RF-06, que puede desplegarse antes que el resto:
@@ -178,7 +228,7 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (5 de 16): incremen
       - restaurar una copia de Keycloak devuelve la contraseña anterior sin cerrar sesiones;
       - `idp-migrate --sync` cambia la fecha de las contraseñas: tras una vuelta a `local`, la primera comparación al regresar a `oidc` cerraría sesiones;
       - si se sospecha que alguien tiene también el segundo factor, se restablece además de la contraseña (`idp-admin mfa-reset`);
-    - la guía dice que, tras ejecutar el script, la entrada completa tiene que caber en 10 minutos, y que `--off` no lo cambia;
+    - la guía dice que, tras ejecutar `--apply`, la entrada completa tiene que caber en 10 minutos, y que `--off` no lo cambia;
     - la frase «No hay recuperación por correo» queda corregida;
     - cada comando de la guía se ha ensayado en local o se marca como no ensayado;
     - en una pila de producción local, con Caddy, el recorrido no da violaciones de CSP y, con el gateway parado y después con Keycloak parado, el log de Caddy no contiene el valor de `key`.
@@ -198,15 +248,15 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (5 de 16): incremen
   - Dependencias: que el usuario elija proveedor, dominio y remitente. Conviene empezar pronto por los plazos del DNS. La comprobación de Compose no espera a esa elección: va **antes de desplegar cualquier versión que incluya T-06**.
   - Pruebas unitarias: No aplica: es una gestión externa.
   - Pruebas e2e: No aplica: es una gestión externa.
-  - Hecho cuando: el dominio está verificado con SPF, DKIM y DMARC, el seguimiento está desactivado, hay un tope diario, el VPS alcanza el servidor SMTP y su versión de Compose está anotada y admite `configs.content`.
+  - Hecho cuando: el dominio está verificado con SPF, DKIM y DMARC, el seguimiento está desactivado, hay un tope diario, el VPS alcanza el servidor SMTP y su versión de Compose está anotada y admite `configs.content`, `network_mode: service:` y `run --build`.
 - [ ] **T-16** Despliegue, activación y comprobación real.
   - Requisitos: RF-08, RF-10, RF-11, RNF-03, RNF-04, RNF-07.
   - Archivos: el resultado se anota en este `tasks.md`.
-  - Pasos: los del incremento 5 de [plan.md](plan.md): Keycloak se recrea con `--force-recreate`, y el administrador temporal se crea en un contenedor aparte, tras comprobar la memoria libre del VPS.
+  - Pasos: los del incremento 5 de [plan.md](plan.md): Keycloak se recrea con `--force-recreate`, y el administrador temporal se crea en un contenedor aparte, tras comprobar la memoria libre del VPS, y la activación se hace con `keycloak-recovery` (`--check`, `--apply` y `--check`). Se anota la memoria del contenedor de Keycloak durante el borrado de la cuenta: en local llegó a 668 MiB de 1 GiB, y en el VPS está sin medir.
   - Dependencias: T-14, T-15 y el fin de la ventana de reversión (28-12-2026, D-14).
   - Pruebas unitarias: No aplica: es una operación en producción.
   - Pruebas e2e: No aplica en producción; el recorrido se hace a mano, también desde la app de escritorio. Se anota qué se probó de Firefox, Safari y una passkey en un dispositivo real, que nadie ha comprobado aún.
-  - Hecho cuando: el usuario recupera su propia contraseña con un correo real enviado por TLS, SPF, DKIM y DMARC pasan, los logs no contienen correos ni enlaces, el permiso temporal de administrador está borrado y los usuarios están avisados.
+  - Hecho cuando: el usuario recupera su propia contraseña con un correo real enviado por TLS, SPF, DKIM y DMARC pasan, los logs no contienen correos ni enlaces, el permiso temporal de administrador está borrado (el último `--check` da «estado 401») y los usuarios están avisados.
 
 ## Trazabilidad requisito a tareas
 
@@ -229,6 +279,6 @@ T-14 revisa todos los requisitos y no se repite en la tabla.
 | RNF-02 Límites y abuso | T-08, T-09, T-13, T-15 |
 | RNF-03 Privacidad y logs | T-01, T-03, T-06, T-08, T-09, T-11, T-13, T-15, T-16 |
 | RNF-04 Secretos | T-06, T-07, T-09, T-13, T-16 |
-| RNF-05 Pruebas | T-03, T-04, T-08, T-12 |
+| RNF-05 Pruebas | T-03, T-04, T-07, T-08, T-09, T-12 |
 | RNF-06 Accesibilidad y CSP | T-10, T-13 |
 | RNF-07 Despliegue y documentación | T-03, T-13, T-16 |

@@ -48,7 +48,7 @@ Con esa respuesta quedan aceptadas:
 - **D-07 Las sesiones antiguas de la app se cierran en 5 minutos como máximo.** La API detecta el cambio por la fecha de la credencial (`createdDate`), en la siguiente entrada o, a más tardar, en la siguiente reconciliación. Rota el sello, revoca los refresh y desconecta SignalR, igual que «cerrar todas las sesiones». También cubre los cambios hechos desde la consola. El plazo se alarga si Keycloak no responde, y tiene las excepciones de D-23 y D-24.
 - **D-08 Enlace válido 15 minutos.**
 - **D-09 Límite por IP en el gateway: 10 cada 15 minutos** en la ruta de recuperación, aparte del límite actual de formularios (20 por 60 s). Qué peticiones cuentan se decidió el 26-12-2026 (más abajo).
-- **D-13 La función se publica apagada y se activa a mano con un script.** `resetPasswordAllowed` sigue en `false` en el JSON; el script la enciende y la apaga. Publicar la versión no cambia nada visible.
+- **D-13 La función se publica apagada y se activa a mano con un script.** `resetPasswordAllowed` sigue en `false` en el JSON; el script la enciende y la apaga. Publicar la versión no cambia nada visible. Desde el 27-12-2026 ese script es un comando de la API (D-27); lo demás no cambia.
 - **D-14 Activación en producción después del 28-12-2026.** Cada contraseña restablecida en Keycloak es una cuenta más que no podría entrar si se volviera a `local` (`infra/PRODUCCION.md:664-682`).
 - **D-16 «¿La olvidaste?» va solo en la pantalla de Keycloak**, no en `/login` de la app, que en `oidc` solo tiene el botón «Entrar» (`web/src/pages/AuthPages.tsx:45-66`). Por eso no cambian las pruebas de la app que comprueban su ausencia (`web/src/components/AuthLayout.test.tsx:26`, `web/src/pages/AuthPages.test.tsx:36`).
 - **D-17 Mailpit como servidor de correo de prueba**, solo en el compose de desarrollo y publicado en `127.0.0.1`. Es una imagen de terceros nueva.
@@ -98,11 +98,49 @@ Con esa respuesta quedan aceptadas:
 - **D-23 Dos riesgos asumidos en el cierre de sesiones, y plazo de entrada de 10 minutos.** Los dos exigen la contraseña antigua **y** el segundo factor:
   - **Entrada a medias.** Keycloak fija `auth_time` al terminar la entrada. Si se empieza con la contraseña antigua y se termina después del cambio, se admite, y ninguna pasada posterior la cierra. La ventana es de 30 minutos desde el inicio (`accessCodeLifespanLogin`, 1800 s por defecto). La sesión que se abre dura 30 días y se renueva.
   - **URL manipulada en `update_password`.** Quien ya tiene una sesión abierta puede cancelar el cambio y sustituir `cancelled` por `success` en la URL de vuelta. Si lo hace hasta 2 s después de un restablecimiento ajeno, conserva su sesión. No depende del azar: sondeando la contraseña antigua se acertó 3 de 3 veces en las pruebas, sin pasar por el límite del gateway.
-  - **Mitigación:** el script de T-07 baja `accessCodeLifespanLogin` a 600 s. Solo acorta la entrada a medias. Se le explicó que:
+  - **Mitigación:** el comando de T-07 baja `accessCodeLifespanLogin` a 600 s. Solo acorta la entrada a medias. Se le explicó que:
     - toda la entrada, incluida el alta del segundo factor, tendrá que caber en 10 minutos;
     - si se sospecha que alguien tiene también el segundo factor, hay que restablecerlo además de la contraseña.
 - **D-24 La renovación simultánea va en una tarea aparte, fuera de este plan.** Un refresh que rota mientras se revocan todos sobrevive (`api/src/SomosCotorra.Api/Auth/TokenService.cs:90` y `:218`). Es anterior a este plan y afecta también a «cerrar todas las sesiones», a la MFA y al cambio de contraseña.
 - **D-25 Se conservan las sesiones de Keycloak iniciadas desde el segundo del cambio**, para no cerrar la recién abierta. Las de la app se revocan todas.
+
+### Durante el incremento 2 (27-12-2026)
+
+La activación se hizo primero como un script de Bash con `kcadm.sh`, y sus pruebas alargaban mucho la suite. Mensajes del usuario, en orden:
+
+> «antes de lanzar las revisiones, prefiero que optimices las pruebas, demoran demasiado, encuentra alguna forma»
+
+> «es posible pasar ese script a rust?»
+
+Se le desaconsejó Rust y se le propuso seguir con Bash si las pruebas quedaban en un tiempo razonable y pasar a C# si no. Respondió:
+
+> «si ves que las pruebas no tienen tiempo razonable, ve con lo propuesto»
+
+Se le concretó el criterio: C# si la suite supera 3 min 33 s (213 s, lo que tarda `HEAD` sin carga) y el script es la causa. También se le dijo que se le consultaría si el cambio obligara a rebajar la seguridad o a cambiar de fondo cómo se activa en producción.
+
+- **D-27 La activación es un comando en C# de la API contra la Admin API REST de Keycloak, no un script de Bash.** El criterio se cumple:
+  - la suite tardó 428, 522 y 584 s, medidos con el equipo en uso;
+  - solo los 358 arranques de `kcadm.sh` suman 280 s, más que los 213 s de toda la suite de `HEAD`;
+  - quitar las tandas de pruebas ahorraba unos 2 minutos estimados, pero aparecieron fallos por tiempo agotado en Keycloak: se restauran.
+
+Después se le propusieron dos recomendaciones y respondió:
+
+> «acepto las dos recomendaciones»
+
+- **D-28 `--check` falla si `accessCodeLifespanUserAction` supera a `accessCodeLifespanLogin`**, porque un enlace todavía vigente daría un error 400. Que `--apply` solo avise, sin cambiar ese valor, es un detalle del plan que no se le preguntó.
+- **D-32 Los fallos de conexión a PostgreSQL (`NpgsqlException`) van en una tarea aparte, fuera de este plan**, porque ya ocurrían antes del incremento 2. A cambio, T-09 exige tres pasadas completas de la suite de la API, sin ningún fallo en las pruebas de T-06 a T-08 y sin más fallos de conexión que en la versión anterior.
+
+Al medirlo, esa última condición **no se cumplió**: hubo 9 fallos de conexión en las tres pasadas del incremento y 4 en las tres de la versión anterior, ninguno en pruebas de T-06 a T-08 (detalle en T-09 de [tasks.md](tasks.md)). Con esos datos se le preguntó:
+
+> «¿Aceptas cerrar el incremento 2 con 9 fallos de conexión frente a 4 y dejar la causa para la tarea aparte?»
+
+Respondió:
+
+> «acepto, cierra T-09 y dame los comandos de commit»
+
+- **D-33 El incremento 2 se cierra sin cumplir la condición de D-32 sobre los fallos de conexión.** El usuario lo aceptó sabiéndolo. No se ha demostrado que las pruebas nuevas no influyan: la causa se busca en la tarea aparte.
+
+Las decisiones de diseño del comando (D-29 a D-31) se le describieron en un resumen y no ha objetado, pero **no** se le preguntaron: siguen en «Decisiones por defecto».
 
 **Sin decidir:** el proveedor concreto, el dominio y la dirección del remitente. Solo bloquea la activación (T-15 y T-16 de [tasks.md](tasks.md)).
 
@@ -114,12 +152,15 @@ Propuestas por el plan que **no** se le plantearon expresamente al usuario. Se c
 - **D-06 Tras restablecer hay que volver a entrar** con la contraseña nueva y el segundo factor. No se abre sesión desde el enlace: el paso de envío lleva `force-login=true` (Q3). La API ya rechaza cualquier entrada sin `acr` de nivel 2 (`OidcCallback.cs:85-91`). Coste: Keycloak rechaza un código TOTP repetido, así que quizá haya que esperar al siguiente (hasta 30 s).
 - **D-10 Misma respuesta exista o no la cuenta:** «Si hay una cuenta con ese correo, recibirás un enlace». El enlace, además, es de un solo uso.
 - **D-11 SMTP solo por entorno** (`SMTP_*` en `infra/.env`). La contraseña se lee del almacén (*vault*) de Keycloak, para que no acabe en su base ni en las copias, que no van cifradas. La prueba de concepto lo confirmó (Q8). Coste: cambiarla obliga a recrear Keycloak con `--force-recreate`.
-- **D-12 El script es idempotente y la única definición del flujo**, `infra/keycloak/apply-recovery.sh`, tanto en local como en producción. Cambiar el JSON no cambia un realm ya importado (`infra/PRODUCCION.md:444-445`).
+- **D-12 El comando es idempotente y la única definición del flujo**, `idp-admin recovery` (D-27), tanto en local como en producción. Cambiar el JSON no cambia un realm ya importado (`infra/PRODUCCION.md:444-445`).
 - **D-15 Solo modo `oidc`.** En `local` y `dual` no aparece y no se crea ninguna alternativa.
 - **D-18 El correo no lleva el nombre visible, la dirección ni imágenes.** El nombre lo elige el usuario y podría usarse para colar texto engañoso.
 - **D-19 Los correos nuevos tampoco se verifican**, ni en el registro ni al cambiar el correo de la cuenta. Vale el mismo razonamiento de D-05. Consecuencia: quien escriba mal su correo no podrá recuperarse solo.
 - **D-20 Sin avisos por correo** del tipo «tu contraseña ha cambiado».
 - **D-26 `--off` no devuelve el plazo de entrada a 30 minutos.** Solo apaga la recuperación: los 600 s protegen la entrada normal, que sigue en uso.
+- **D-29 El comando se ejecuta en un servicio de compose aparte, `keycloak-recovery`**, con la imagen de la API, un perfil propio y solo las variables que necesita. La API en servicio no recibe la credencial del administrador, y este contenedor no recibe los secretos de la API. Comparte la red de Keycloak (`network_mode: service:keycloak`), así que la credencial no sale de `localhost`, como con el script.
+- **D-30 El comando no ve la contraseña SMTP: recibe un indicador leído del contenedor de Keycloak en marcha.** Sin él, con `SMTP_USER`, falla sin tocar el realm. Comprueba lo mismo que el script: que hay contraseña, no que sea la correcta.
+- **D-31 La acción es siempre explícita:** `--apply`, `--check` u `--off`. Sin ninguna, el comando no hace nada y muestra el uso.
 
 Este plan sustituye, solo en lo que afecta a la recuperación, a las decisiones D-20 y D-24 **del plan 008** («He olvidado mi contraseña» desactivado y «¿La olvidaste?» omitido) y a los criterios de `.claude/plans/008-integracion-keycloak/specs.md:62` y `:79`. El resto de la D-20 del 008 (sin `jboss-logging` y con los `WARN` silenciados) sigue vigente. Los documentos del 008 no se reescriben.
 
@@ -143,6 +184,8 @@ Este plan sustituye, solo en lo que afecta a la recuperación, a las decisiones 
 - Retirar el modo `local` (incremento 7 del plan 008).
 - Expulsar de LiveKit a quien esté en una sala de voz al cerrar sus sesiones: hoy tampoco lo hacen «cerrar todas las sesiones» ni el cambio de contraseña (`AccountEndpoints.cs:167` y `:182`).
 - Corregir la renovación simultánea del refresh durante una revocación (D-24): tarea aparte.
+- Buscar la causa de los fallos intermitentes `NpgsqlException` de la suite de la API (D-32 y D-33): tarea aparte.
+- Dar más permisos a la cuenta de servicio `cotorra-admin` de la API: el comando usa un administrador temporal.
 - Servidor de correo propio en el VPS, tampoco un relé local (D-22).
 - Dar el diseño de la app a la respuesta 429 del gateway: hoy es un JSON, también en el límite de formularios.
 - Cambios en `desktop/`.

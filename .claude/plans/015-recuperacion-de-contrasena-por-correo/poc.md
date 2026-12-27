@@ -326,3 +326,12 @@ No se han editado `intent.md`, `specs.md` ni `plan.md`.
 Solo `poc.md` y `tasks.md` de esta carpeta. Se eliminaron los contenedores, la red y el volumen de `cotorra-poc015` y los `.env` desechables. Quedan en el equipo las imágenes locales `cotorra-poc015-keycloak` (`novault`, `vault`, `vaultdir`) y `cotorra-poc015-gateway`, y las descargadas `axllent/mailpit:v1.35.1` y `node:22-alpine`. Los contenedores `somoscotorra-*` no se tocaron y siguen en marcha.
 
 `node .githooks/scan-leaks.mjs --all`: sin hallazgos (2026-12-26).
+
+## Notas posteriores (27-12-2026)
+
+Los resultados de arriba no se han cambiado. Lo que se supo después, en el incremento 2:
+
+- La activación usará la Admin API REST, como en esta prueba, desde un comando de la API ([intent.md](intent.md), D-27). El punto «El flujo creado con `kcadm.sh`» de «Sin comprobar» deja de hacer falta. El comando de Q9 para la cuenta temporal sigue valiendo.
+- Un enlace de 900 s sigue sirviendo con el plazo de entrada en 600 s (comprobado a los 615, 640, 862 y 870 s).
+- Actualizar un paso del flujo sin `priority` la deja en 0, y en PostgreSQL el orden de los pasos deja de estar garantizado. Con H2 no se nota.
+- El límite definitivo del gateway está comprobado (T-08).

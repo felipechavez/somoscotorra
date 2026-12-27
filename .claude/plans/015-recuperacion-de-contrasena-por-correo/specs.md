@@ -35,7 +35,7 @@ Criterios de aceptación:
 - El enlace apunta al origen público de la app, bajo `/idp/realms/cotorra/`.
 - Dado un enlace con más de 15 minutos, cuando se abre, entonces no permite cambiar la contraseña. Si se abrió antes y se termina después, la contraseña tampoco cambia.
 - Dado un enlace con el que ya se cambió la contraseña, cuando se vuelve a abrir, entonces no permite cambiarla otra vez.
-- Dado un enlace de menos de 15 minutos abierto en el mismo navegador que lo pidió, pasados los 10 minutos del plazo de entrada (D-23), entonces sigue sirviendo (sin verificar: T-07).
+- Dado un enlace de menos de 15 minutos abierto en el mismo navegador que lo pidió, pasados los 10 minutos del plazo de entrada (D-23), entonces sigue sirviendo (comprobado a los 615, 640, 862 y 870 s). Vale mientras `accessCodeLifespanUserAction` no supere a `accessCodeLifespanLogin` (D-28).
 - Dado un enlace caducado o ya usado, entonces la página ofrece volver a la entrada para pedir otro. Las de Keycloak no traen ningún enlace: lo añade el tema.
 - Dada una petición `GET` o `HEAD` previa de un analizador de correo, entonces el enlace sigue sirviendo a la persona.
 - Dado un cambio de correo posterior al envío y anterior a abrir el enlace, entonces el enlace enviado al buzón antiguo no sirve.
@@ -87,7 +87,7 @@ Criterios de aceptación:
 Lo que **no** queda garantizado:
 
 - **Renovación simultánea (D-24):** un refresh que rota justo durante la revocación sobrevive. «Revoca todos los refresh» no se cumple en esa carrera, que se corrige fuera de este plan.
-- **Entrada a medias (D-23):** una entrada empezada con la contraseña antigua y terminada después del cambio se admite y no se cierra. Exige también el segundo factor. La ventana es de 30 minutos, y de 10 desde que se ejecuta el script de T-07.
+- **Entrada a medias (D-23):** una entrada empezada con la contraseña antigua y terminada después del cambio se admite y no se cierra. Exige también el segundo factor. La ventana es de 30 minutos, y de 10 desde que se ejecuta el comando de T-07.
 - **URL manipulada (D-23):** quien tenga la contraseña antigua, el segundo factor y una sesión abierta puede conservarla si falsea el resultado de `update_password` hasta 2 s después de un restablecimiento ajeno.
 - **Cambios anteriores a la primera pasada:** un restablecimiento hecho antes de ella no cierra las sesiones que ya estaban abiertas, porque aún no hay fecha con la que comparar.
 
@@ -105,20 +105,26 @@ Criterios de aceptación:
 Criterios de aceptación:
 
 - Las variables son `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls`, `ssl` o `none`), `SMTP_FROM`, `SMTP_USER` y `SMTP_PASSWORD`, vacías en los archivos de ejemplo.
-- `infra/keycloak/apply-recovery.sh` deja en el realm el SMTP, el tema de correo, la duración del enlace (solo la de recuperación), el flujo de recuperación con `force-login=true`, el plazo de entrada (`accessCodeLifespanLogin=600`, D-23) y `resetPasswordAllowed=true`.
+- El comando `idp-admin recovery --apply` (D-27) deja en el realm el SMTP, el tema de correo, la duración del enlace (solo la de recuperación), el flujo de recuperación con `force-login=true`, el plazo de entrada (`accessCodeLifespanLogin=600`, D-23) y `resetPasswordAllowed=true`.
 - Dado un realm ya configurado, cuando se vuelve a ejecutar, entonces termina con 0 y no duplica nada.
-- `--check` no escribe: sale con 0 si todo coincide y con 1 si falta algo, diciendo qué. Comprueba también `force-login=true`, `accessCodeLifespanLogin=600` y que la contraseña exista si el realm la referencia. `--off` solo apaga `resetPasswordAllowed`: el plazo de entrada sigue en 600 s (D-26).
-- Dado `SMTP_SECURITY=none` con un servidor que no sea el de pruebas local, o una variable obligatoria vacía, entonces falla sin tocar el realm.
-- Dado `SMTP_USER` sin contraseña, entonces falla sin tocar el realm. El script nunca deja `${vault.smtp-password}` en el realm si no hay contraseña: Keycloak arrancaría, pero todos los envíos fallarían.
-- El script no imprime contraseñas ni las pasa como argumento, y borra su configuración temporal también si falla.
-- Los usuarios, sus credenciales y todo lo del realm que no figura en el segundo criterio no cambian.
+- `--check` no escribe: sale con 0 si todo coincide y con 1 si falta algo, diciendo qué sin mostrar direcciones. Comprueba también `force-login=true`, `accessCodeLifespanLogin=600` y que la contraseña exista si el realm la referencia.
+- `--off` solo apaga `resetPasswordAllowed`: el plazo de entrada sigue en 600 s (D-26). No depende de las variables `SMTP_*`.
+- Códigos de salida: 0, bien; 1, `--check` con diferencias; 2, configuración no válida o fallo de Keycloak; 64, uso incorrecto (sin acción, con más de una o con otra distinta).
+- **Prioridades.** Cada paso del flujo tiene una prioridad explícita, creciente y sin repetir dentro de su nivel. Dado un flujo con prioridades repetidas o desordenadas, entonces `--check` sale con 1 y `--apply` lo reconstruye. Sin ellas, en PostgreSQL el orden de los pasos dependería de las filas.
+- Dado `accessCodeLifespanUserAction` mayor que `accessCodeLifespanLogin`, entonces `--check` sale con 1 y `--apply` avisa sin cambiar el valor (D-28).
+- **Orden seguro.** `--apply` apaga la función antes de cualquier otra escritura, salvo que el realm ya use el flujo correcto. Si tiene que reconstruir el flujo vinculado, vincula antes `cotorra reset closed`, que deniega todo. Activar es la última escritura.
+- Dado un fallo en cualquier escritura antes de terminar, cuando la función estaba apagada o se ha apagado, entonces queda apagada, y repetir el comando completa el trabajo.
+- Dado `SMTP_SECURITY=none` con un servidor que no sea el de pruebas local, un puerto o una seguridad no válidos, un valor con caracteres de control o una variable obligatoria vacía, entonces falla con 2 sin enviar ninguna petición a Keycloak.
+- Dado `SMTP_USER` sin el indicador de que Keycloak tiene la contraseña (D-30), o el indicador sin `SMTP_USER`, entonces falla con 2 sin tocar el realm. El comando nunca deja `${vault.smtp-password}` en el realm si no hay contraseña: Keycloak arrancaría, pero todos los envíos fallarían.
+- El comando no recibe la contraseña SMTP. La credencial del administrador le llega solo por entorno, nunca como argumento, y no aparece en su salida, tampoco si falla.
+- Los usuarios, sus credenciales y todo lo del realm que no figura en el segundo criterio no cambian, incluidos los atributos y ajustes hechos a mano.
 
 ### RF-09 Entorno local
 
 Criterios de aceptación:
 
 - `infra/docker-compose.yml` incluye Mailpit, con el SMTP solo en la red interna y su buzón en `127.0.0.1:8025`. No está en `infra/docker-compose.prod.yml`.
-- `infra/levantar-local.ps1` ejecuta el script contra el Keycloak local. Repetirlo no falla.
+- `infra/levantar-local.ps1` ejecuta el comando de RF-08 contra el Keycloak local. Repetirlo no falla.
 - Ningún correo sale a Internet.
 
 ### RF-10 Otro dispositivo y app de escritorio
@@ -134,7 +140,7 @@ Criterios de aceptación:
 
 Criterios de aceptación:
 
-- Dada la versión nueva desplegada sin variables `SMTP_*` y sin ejecutar el script, entonces todo arranca igual que antes y no aparece «¿La olvidaste?». El plazo de entrada sigue siendo de 30 minutos hasta que se ejecuta el script.
+- Dada la versión nueva desplegada sin variables `SMTP_*` y sin ejecutar el comando, entonces todo arranca igual que antes y no aparece «¿La olvidaste?». El plazo de entrada sigue siendo de 30 minutos hasta que se ejecuta `--apply`. Ni `up -d` ni `infra/deploy.sh` arrancan `keycloak-recovery`.
 - Cuando se ejecuta `--off`, entonces el enlace desaparece sin desplegar ni reiniciar, y pedir la recuperación por URL directa, con `GET` o con `POST`, no envía correos.
 - Dada una contraseña SMTP nueva en `infra/.env`, cuando se ejecuta `docker compose up -d --force-recreate keycloak`, entonces Keycloak usa la nueva. Un `up -d` normal no la aplica.
 
@@ -168,12 +174,14 @@ Criterios de aceptación:
 ### RNF-04 Secretos
 
 - `SMTP_PASSWORD` no aparece en el repositorio, en el realm exportado, en `keycloak.dump`, en los logs, en el entorno del contenedor (`docker inspect`) ni en la lista de procesos. En el realm solo queda la referencia `${vault.smtp-password}`.
-- El secreto del administrador temporal de producción va solo por entorno, y esa cuenta se borra al terminar.
+- `SMTP_PASSWORD` tampoco llega a ningún contenedor de la API, ni al de servicio ni a `keycloak-recovery`.
+- El secreto del administrador temporal de producción va solo por entorno, y esa cuenta se borra al terminar. Solo lo reciben los contenedores de un solo uso: la API en servicio no lo tiene, tampoco en desarrollo, y los permisos de `cotorra-admin` no cambian.
 - `node .githooks/scan-leaks.mjs --all` termina en verde.
 
 ### RNF-05 Pruebas
 
 - El código de `api/` lleva las categorías de `.claude/skills/pruebas-api/SKILL.md`; las cinco primeras son obligatorias, también en el gateway.
+- La suite de la API tarda, sin carga en el equipo, 213 s o menos (lo que tardaba `HEAD` antes del incremento 2). Si no lo cumple, se mide qué lo causa y se explica en T-07.
 - El tema se prueba con Vitest y el recorrido real con Playwright en `oidc`, leyendo el correo de Mailpit. La CI no ejecuta las e2e: se ejecutan en local y se anota el resultado.
 
 ### RNF-06 Accesibilidad y CSP
