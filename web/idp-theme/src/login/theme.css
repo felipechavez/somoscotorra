@@ -8,6 +8,13 @@
 .auth-form form button[type="submit"].link { width: auto; min-height: 0; margin: 0; font-size: inherit; }
 .auth-form p { margin: 0 0 0.75rem; }
 .auth-form .alert { margin: 0; }
+/* Confirmaciones (p. ej. el correo enviado): el recuadro de `.alert` en el color de acento. */
+.auth-form .kc-notice {
+  margin: 0; color: var(--text); background: var(--accent-soft);
+  border: 1px solid var(--accent); border-radius: var(--r-sm); padding: 0.5rem 0.75rem;
+}
+/* «¿La olvidaste?», pegado al campo de la contraseña. */
+.auth-form .kc-forgot { margin: -0.5rem 0 0.5rem; text-align: right; font-size: 0.8125rem; }
 
 .kc-steps { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; padding-left: 1.25rem; list-style: decimal; }
 .kc-steps code { display: block; font-family: var(--font-mono); overflow-wrap: anywhere; user-select: all; }
