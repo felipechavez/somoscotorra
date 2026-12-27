@@ -165,7 +165,17 @@ Respondió:
 
 - **D-36 La prueba intermitente de voz va en una tarea aparte y no impide cerrar T-12 ni el incremento 4.** No la causa este plan: falla igual con el cliente web de `da6bdf3`. No se conoce la causa ni si afecta a usuarios reales (detalle en T-12 de [tasks.md](tasks.md)).
 
-**Sin decidir:** el proveedor concreto, el dominio y la dirección del remitente. Solo bloquea la activación (T-15 y T-16 de [tasks.md](tasks.md)).
+### Proveedor de correo (27-12-2026)
+
+Tras una comparación de proveedores que recomendaba Resend y daba Mailgun como alternativa, por guardar menos tiempo los datos y permitir la región UE, el usuario respondió:
+
+> «elijo mailgun»
+
+> «anota la elección de mailgun en el plan 015»
+
+- **D-37 El proveedor de correo es Mailgun.** Solo ha decidido el proveedor. La región, el puerto y el resto de la configuración son recomendaciones sin confirmar, y nada se ha probado (detalle en T-15 de [tasks.md](tasks.md)).
+
+**Sin decidir:** el dominio o subdominio y la dirección del remitente. Tampoco se sabe si el dominio ya tiene buzones. Solo bloquea la activación (T-15 y T-16 de [tasks.md](tasks.md)).
 
 ## Decisiones por defecto
 

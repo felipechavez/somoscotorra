@@ -202,7 +202,7 @@ Coste: una consulta más a Keycloak por entrada y una por usuario cada 5 minutos
 
 La hace el usuario, después del 28-12-2026 (D-14):
 
-1. Elegir proveedor, verificar el dominio con SPF, DKIM y DMARC, desactivar el seguimiento de clics y aperturas y fijar un tope diario. Comprobar que el VPS puede salir por el puerto elegido (587 o 465). Aparte, y **antes de desplegar cualquier versión que incluya T-06**, comprobar que la versión de Compose del VPS admite `configs.content`, `network_mode: service:` y `run --build` (la prueba de concepto usó la 5.8.1): si no admite lo primero, fallaría el despliegue entero, no solo esta función.
+1. Con Mailgun (D-37): crear la cuenta y confirmar lo primero que envía a cualquier dirección (T-15). Elegir dominio y remitente, verificar el dominio con SPF, DKIM y DMARC, comprobar que el seguimiento de clics y aperturas está desactivado y que hay un tope diario. Comprobar que el VPS puede salir por el puerto elegido (587 o 465). Aparte, y **antes de desplegar cualquier versión que incluya T-06**, comprobar que la versión de Compose del VPS admite `configs.content`, `network_mode: service:` y `run --build` (la prueba de concepto usó la 5.8.1): si no admite lo primero, fallaría el despliegue entero, no solo esta función.
 2. Copia de seguridad y despliegue de la versión, con la función apagada. Entrar una vez justo después, porque si Keycloak no enviara `auth_time` se rechazarían todas las entradas. Esperar la primera pasada de reconciliación completa (5 min desde el arranque, más si Keycloak falla) para que se anoten las fechas de las contraseñas. Estos dos pasos valen también si el incremento 1 se despliega antes.
 3. Rellenar `SMTP_*` en `infra/.env` y recrear Keycloak con `docker compose -f infra/docker-compose.prod.yml up -d --force-recreate keycloak`. Sin `--force-recreate`, un cambio de contraseña no se aplica. Mientras reinicia no se puede entrar; las sesiones abiertas siguen.
 4. Obtener el permiso temporal de administrador, ejecutar `--check`, `--apply` y `--check` de nuevo, y borrar ese permiso. Es lo mismo que se aprobó, pero la activación corre en un contenedor de un solo uso de la imagen de la API y no dentro del de Keycloak. **Los comandos están solo en `infra/PRODUCCION.md`**, sección «Recuperación de contraseña por correo», apartado «Activar» (y «Apagar» para `--off`), ensayados en una pila de producción local, no en el VPS. El porqué de cada parte:
@@ -220,7 +220,7 @@ La hace el usuario, después del 28-12-2026 (D-14):
 
 **Relación con el plan 008:** `idp-migrate --report-local-gaps` ya lista las cuentas con la contraseña cambiada en Keycloak. Este plan no depende del incremento 7 (retirada de `local`) ni lo bloquea.
 
-**Proveedor.** El usuario aceptó la recomendación, pero no ha nombrado proveedor, dominio ni remitente. La recomendación es un servicio de correo transaccional con SMTP autenticado y TLS, dominio propio, seguimiento desactivable, tope de envío y un plan gratuito suficiente para unas decenas de correos al mes. Si el dominio ya tiene buzones contratados, su SMTP también vale. No se recomienda enviar directamente desde el VPS: los correos suelen acabar en no deseado. Precios y condiciones no se han consultado.
+**Proveedor.** El usuario eligió Mailgun el 27-12-2026 (D-37); el dominio y el remitente siguen sin decidir. Según su documentación, tiene SMTP autenticado con TLS, dominio propio, región UE, seguimiento desactivable y un plan gratuito con 100 correos al día. Nada está probado. La duda principal es si la cuenta gratuita envía a más de 5 destinatarios sin registrar una tarjeta. Si no, el usuario decide entre registrarla o pasar a Resend. Los datos, las recomendaciones y las fuentes están en T-15 de [tasks.md](tasks.md). No se envía directamente desde el VPS: los correos suelen acabar en no deseado.
 
 ## Archivos afectados
 
@@ -265,6 +265,7 @@ La hace el usuario, después del 28-12-2026 (D-14):
 | La contraseña SMTP cambia y Keycloak sigue con la anterior | `--force-recreate` en la guía y un correo de prueba después |
 | La versión de Compose del VPS no admite `configs.content` | Se comprueba antes del primer despliegue con T-06 (T-15) |
 | `bootstrap-admin` en el contenedor en marcha deja `/idp` en 404 | Contenedor aparte, con el comando probado y la advertencia en la guía |
+| El plan gratuito de Mailgun solo envía a 5 destinatarios autorizados, y a los demás no les llega el correo sin que nadie lo vea | Se prueba con una dirección no autorizada antes de tocar el VPS (T-15) |
 | El proveedor reescribe los enlaces | Seguimiento desactivado y comprobado en un correo real |
 | Error a mitad del comando en producción | Apaga antes de tocar el flujo, activa al final, es idempotente y tiene `--check` y `--off` |
 | Recuperaciones durante la ventana de reversión | Activar después del 28-12-2026 (D-14) |

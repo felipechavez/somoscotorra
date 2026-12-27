@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md) · [poc.md](poc.md)
 
-Estado: plan aprobado por el usuario el 25-12-2026, en curso (14 de 16): incrementos 0 (T-01 y T-02), 1 (T-03 a T-05), 2 (T-06 a T-09), 3 (T-10 y T-11) y 4 (T-12 a T-14) hechos entre el 26 y el 27-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Solo queda el incremento 5 (T-15 y T-16), la activación en producción: la hace el usuario, después del 28-12-2026 y tras elegir proveedor, dominio y remitente del correo. La versión de Compose del VPS se comprueba antes, en cuanto se vaya a desplegar esta rama (T-15). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
+Estado: plan aprobado por el usuario el 25-12-2026, en curso (14 de 16): incrementos 0 (T-01 y T-02), 1 (T-03 a T-05), 2 (T-06 a T-09), 3 (T-10 y T-11) y 4 (T-12 a T-14) hechos entre el 26 y el 27-12-2026, con el plan ajustado a sus resultados y a lo que aceptó el usuario. Rama `feature/recuperacion-por-correo`, desde `da6bdf3`. Solo queda el incremento 5 (T-15 y T-16), la activación en producción: la hace el usuario, después del 28-12-2026. El proveedor de correo es Mailgun (D-37); faltan el dominio y el remitente, y confirmar que su plan gratuito envía a cualquier dirección (T-15). La versión de Compose del VPS se comprueba antes, en cuanto se vaya a desplegar esta rama (T-15). Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Los commits los ejecuta el usuario, en Conventional Commits y sin atribución a IA.
 
 <!-- tablero: en-curso -->
 
@@ -269,10 +269,27 @@ Estado: plan aprobado por el usuario el 25-12-2026, en curso (14 de 16): increme
 - [ ] **T-15** Proveedor de correo, DNS y versión de Compose del VPS.
   - Requisitos: RF-08, RF-11, RNF-02, RNF-03.
   - Archivos: ninguno en el repositorio (`infra/.env` del VPS).
-  - Dependencias: que el usuario elija proveedor, dominio y remitente. Conviene empezar pronto por los plazos del DNS. La comprobación de Compose no espera a esa elección: va **antes de desplegar cualquier versión que incluya T-06**.
+  - Proveedor: Mailgun, elegido por el usuario el 27-12-2026 ([intent.md](intent.md), D-37).
+  - Datos de su documentación, leída el 27-12-2026. **Nada está probado y no hay cuenta creada:**
+    - SMTP de la región UE: `smtp.eu.mailgun.org`, puertos 465 (`SMTP_SECURITY=ssl`) y 587 (`starttls`). La región se elige por dominio, y en ella se guardan los mensajes y los registros.
+    - Usuario y contraseña SMTP: por dominio, en «SMTP Credentials». La API key no hace falta.
+    - Plan gratuito: 100 correos al día, que hacen de tope diario, 3000 al mes y 1 dominio propio.
+    - SPF y DKIM son obligatorios, con los valores del panel. El MX solo sirve para recibir. DMARC se añade aparte si el dominio no lo tiene.
+    - El seguimiento de clics y aperturas no se activa solo.
+  - Recomendado, sin confirmar por el usuario:
+    - región UE; puerto 465 y, si el VPS no sale por él, 587;
+    - no pasar al plan Basic, que no tiene tope diario;
+    - no crear el CNAME de seguimiento. Su documentación lo marca como obligatorio, y no se sabe si el dominio se verifica sin él;
+    - si exige el MX, ponerlo solo en un subdominio, para no tocar los buzones que pueda tener el dominio.
+  - Por confirmar, **la primera antes de tocar el VPS:**
+    - **que la cuenta gratuita envíe a cualquier dirección.** La página de precios incluye un dominio propio, pero la ayuda dice que sin tarjeta registrada solo se envía a 5 «Authorized Recipients», y hay 8 usuarios. Se prueba enviando a una dirección no autorizada. Si la rechaza, el usuario decide entre registrar una tarjeta o pasar a Resend;
+    - qué pasa al llegar a los 100 diarios. Quien pida un enlace verá el aviso normal aunque el envío falle (Q7);
+    - cuánto guarda el plan gratuito: los registros, 1 día según los precios y al menos 2 según la documentación; el contenido, que incluye el enlace, sin confirmar.
+  - Fuentes: [precios](https://www.mailgun.com/pricing/), [destinatarios autorizados](https://help.mailgun.com/hc/en-us/articles/217531258-Authorized-Recipients), [verificar el dominio](https://documentation.mailgun.com/docs/mailgun/user-manual/domains/domains-verify), [regiones](https://documentation.mailgun.com/docs/mailgun/api-reference/api-overview), [SMTP](https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/send-smtp) y [seguimiento](https://documentation.mailgun.com/docs/mailgun/user-manual/tracking-messages/tracking-messages).
+  - Dependencias: que el usuario elija dominio y remitente. Conviene empezar pronto por los plazos del DNS. La comprobación de Compose no espera a esa elección: va **antes de desplegar cualquier versión que incluya T-06**.
   - Pruebas unitarias: No aplica: es una gestión externa.
   - Pruebas e2e: No aplica: es una gestión externa.
-  - Hecho cuando: el dominio está verificado con SPF, DKIM y DMARC, el seguimiento está desactivado, hay un tope diario, el VPS alcanza el servidor SMTP y su versión de Compose está anotada y admite `configs.content`, `network_mode: service:` y `run --build`.
+  - Hecho cuando: el dominio está verificado con SPF, DKIM y DMARC, el seguimiento está desactivado, hay un tope diario, un correo de prueba llega a una dirección no autorizada de antemano, el VPS alcanza el servidor SMTP y su versión de Compose está anotada y admite `configs.content`, `network_mode: service:` y `run --build`.
 - [ ] **T-16** Despliegue, activación y comprobación real.
   - Requisitos: RF-08, RF-10, RF-11, RNF-03, RNF-04, RNF-07.
   - Archivos: el resultado se anota en este `tasks.md`.
