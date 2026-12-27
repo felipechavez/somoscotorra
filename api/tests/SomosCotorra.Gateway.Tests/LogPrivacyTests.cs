@@ -177,6 +177,29 @@ public class LogPrivacyTests
             .IsFalse();
     }
 
+    [Test]
+    public async Task El_valor_de_key_y_la_query_de_la_recuperacion_no_aparecen_en_ningun_log_ni_con_keycloak_caido()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = new GatewayFactory(backend);
+        factory.Settings[IdpDestinationOptions.AddressKey] = $"http://127.0.0.1:{Ports.Free()}/";
+        AllTrace(factory);
+        factory.Settings["RateLimiting:IdpResetPermitLimit"] = "1";
+        var key = Fake("key");
+        var code = Fake("code");
+        var http = factory.CreateClient();
+
+        var link = await http.GetAsync($"/idp/realms/cotorra/login-actions/action-token?key={key}");
+        var down = await http.GetAsync($"/idp/realms/cotorra/login-actions/reset-credentials?session_code={code}&key={key}");
+        var limited = await http.GetAsync($"/idp/realms/cotorra/login-actions/reset-credentials?session_code={code}&key={key}");
+
+        var logs = await DrainAsync(factory);
+        await Assert.That(link.StatusCode).IsEqualTo(HttpStatusCode.BadGateway);
+        await Assert.That(down.StatusCode).IsEqualTo(HttpStatusCode.BadGateway);
+        await Assert.That(limited.StatusCode).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await AssertCleanAsync(logs, key, code);
+    }
+
     // Unitarias de LogPrivacy.Apply (categoría 3: reglas por proveedor, sin sección Logging).
 
     [Test]
