@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/felipechavez/somoscotorra/compare/0.8.1...0.9.0) (2026-12-27)
+
+
+### Funcionalidades
+
+* **web:** añadir sonidos al silenciarse y volver a hablar ([fc55587](https://github.com/felipechavez/somoscotorra/commit/fc5558709c8f616034d35b64848b6c31265f9ded))
+* **web:** dejar un solo avatar propio y abrir la configuración con un engranaje ([b0d9263](https://github.com/felipechavez/somoscotorra/commit/b0d92639e498ea4fb48ec6f7b274a630dd8ad35b))
+
 ## [0.8.1](https://github.com/felipechavez/somoscotorra/compare/0.8.0...0.8.1) (2026-12-26)
 
 
