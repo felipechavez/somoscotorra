@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.0](https://github.com/felipechavez/somoscotorra/compare/0.11.0...0.12.0) (2026-12-28)
+
+
+### Funcionalidades
+
+* **web:** añadir sonido al ensordecerse ([782d879](https://github.com/felipechavez/somoscotorra/commit/782d87926f7079e799b268af8ef5cec9b1dbdd43))
+* **web:** añadir sonido al volver a oír ([b4aa6a3](https://github.com/felipechavez/somoscotorra/commit/b4aa6a30b2838a1745195345741fd52244f56ee4))
+* **web:** usar iconos en los botones de canales, mensajes, transmisiones y moderación ([f3681ba](https://github.com/felipechavez/somoscotorra/commit/f3681bab5c1056ca926093d836d1c1c5c26c9d37))
+
 ## [0.11.0](https://github.com/felipechavez/somoscotorra/compare/0.10.0...0.11.0) (2026-12-28)
 
 
