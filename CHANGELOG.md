@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.0](https://github.com/felipechavez/somoscotorra/compare/0.9.0...0.10.0) (2026-12-28)
+
+
+### Funcionalidades
+
+* **gateway:** limitar las peticiones de recuperación de contraseña ([c576c2d](https://github.com/felipechavez/somoscotorra/commit/c576c2dd5b9bae560c8b6dd942779f2cbd3b4014))
+* **infra:** añadir la recuperación de contraseña por correo en Keycloak ([84d14bc](https://github.com/felipechavez/somoscotorra/commit/84d14bc1d5a496cf0de0c363b6c924a3032fc2a5))
+* recuperación de contraseña por correo. ([162ccaf](https://github.com/felipechavez/somoscotorra/commit/162ccaf485cd9dcd7a05ebaf2c4acf624e0bf0fc))
+* **web:** añadir las páginas y el correo de recuperación de contraseña ([eff2a69](https://github.com/felipechavez/somoscotorra/commit/eff2a697679ef5914bddfa7bbc6b3295605ad036))
+
 ## [0.9.0](https://github.com/felipechavez/somoscotorra/compare/0.8.1...0.9.0) (2026-12-27)
 
 
