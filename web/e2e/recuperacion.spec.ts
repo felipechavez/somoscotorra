@@ -49,7 +49,7 @@ test("recuperar con TOTP: la contraseña nueva entra, la antigua no y la otra se
     const correo = await correoPara(cuenta.email);
     const enlace = enlaceDe(correo);
 
-    // RF-07: las dos versiones, sin datos de la persona, imágenes ni más direcciones que el enlace, que es del origen de la app.
+    // RF-07: las dos versiones, sin datos de la persona ni más direcciones que el enlace y, en el HTML, el logo (ficha 018).
     expect(correo.asunto).toBe("Restablece tu contraseña de Cotorra");
     expect(correo.remitente).toBe("Cotorra");
     expect(enlace.startsWith(`${baseURL}/idp/realms/cotorra/`)).toBe(true);
@@ -59,10 +59,25 @@ test("recuperar con TOTP: la contraseña nueva entra, la antigua no y la otra se
       expect(cuerpo).toContain("tu contraseña no cambia");
       expect(cuerpo).not.toContain(cuenta.email);
       expect(cuerpo).not.toContain(cuenta.displayName);
-      expect(cuerpo).not.toMatch(/<img|<link|@import|url\(/i);
+      expect(cuerpo).not.toMatch(/<link|@import|url\(/i);
     }
+    expect(correo.texto).not.toMatch(/<img/i);
+    // Una sola imagen, del origen de la app y sin nada del enlace ni de la persona en su dirección.
+    const logo = `${baseURL}/images/cotorra-isotipo-128.png`;
+    const imagenes = correo.html.match(/<img\b[^>]*>/gi) ?? [];
+    expect(imagenes).toHaveLength(1);
+    expect(/\ssrc="([^"]*)"/.exec(imagenes[0]!)?.[1]).toBe(logo);
     expect(new Set(correo.texto.match(/https?:\/\/\S+/g))).toEqual(new Set([enlace]));
-    expect(new Set([...correo.html.matchAll(/https?:\/\/[^"<\s]+/g)].map((m) => m[0].replaceAll("&amp;", "&")))).toEqual(new Set([enlace]));
+    expect(new Set([...correo.html.matchAll(/https?:\/\/[^"<\s]+/g)].map((m) => m[0].replaceAll("&amp;", "&")))).toEqual(new Set([enlace, logo]));
+    // El botón y el pie llevan al enlace, y la dirección no se ve escrita (la completa está en la versión de texto).
+    expect([...correo.html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]!.replaceAll("&amp;", "&"))).toEqual([enlace, enlace]);
+    const textoVisible = correo.html.replace(/<!--[\s\S]*?-->|<[^>]*>/g, "");
+    expect(textoVisible).toContain("Si el botón no funciona,");
+    expect(textoVisible).not.toMatch(/https?:|action-token|key=/);
+    // Sin cookies (como lo pide un cliente de correo). Con un 200 no basta: si el archivo falta se sirve index.html.
+    const respuestaLogo = await fetch(logo);
+    expect(respuestaLogo.status).toBe(200);
+    expect(respuestaLogo.headers.get("content-type")).toBe("image/png");
 
     await page.goto(enlace);
     // RF-04: antes del segundo factor no hay dónde escribir la contraseña.
