@@ -3,7 +3,7 @@ import type { Member, Role } from "../api/types";
 import { groupMembers } from "../chat/members";
 import { Alert } from "../components/Alert";
 import { Avatar } from "../components/Avatar";
-import { CloseIcon } from "../components/icons";
+import { BanIcon, CloseIcon, UserMinusIcon } from "../components/icons";
 import { canModerate } from "../moderation/permissions";
 import type { MemberModerationAction } from "../moderation/MemberModerationDialog";
 import { ROLE_LABEL } from "./labels";
@@ -13,6 +13,8 @@ type Actor = { id: string | undefined; role: Role };
 
 function MemberRow({ member, actor, onAction }: { member: Member; actor: Actor; onAction: (action: MemberModerationAction) => void }) {
   const status = member.online ? "En línea" : "Desconectado";
+  const kickLabel = `Expulsar a ${member.displayName}`;
+  const banLabel = `Vetar a ${member.displayName}`;
   return (
     <li className={`member-row${member.online ? "" : " offline"}`}>
       <span className="member-avatar-wrap">
@@ -23,8 +25,8 @@ function MemberRow({ member, actor, onAction }: { member: Member; actor: Actor; 
       <span className={`role role-${member.role.toLowerCase()}`}>{ROLE_LABEL[member.role]}</span>
       {canModerate(actor, { id: member.userId, role: member.role }) && (
         <span className="member-mod" role="group" aria-label={`Moderar a ${member.displayName}`}>
-          <button type="button" className="icon" aria-label={`Expulsar a ${member.displayName}`} onClick={() => onAction({ kind: "kick", member })}>Expulsar</button>
-          <button type="button" className="icon" aria-label={`Vetar a ${member.displayName}`} onClick={() => onAction({ kind: "ban", member })}>Vetar</button>
+          <button type="button" className="icon icon-only icon-danger" aria-label={kickLabel} title={kickLabel} onClick={() => onAction({ kind: "kick", member })}><UserMinusIcon size={16} /></button>
+          <button type="button" className="icon icon-only icon-danger" aria-label={banLabel} title={banLabel} onClick={() => onAction({ kind: "ban", member })}><BanIcon size={16} /></button>
         </span>
       )}
     </li>

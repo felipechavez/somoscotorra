@@ -1,5 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EyeIcon, EyeOffIcon, FullscreenExitIcon, FullscreenIcon, SpeakerIcon, SpeakerOffIcon } from "../components/icons";
+import { iconButton } from "../testing/iconButton";
 import type { ScreenStream } from "./screen";
 import { StreamStage } from "./StreamStage";
 
@@ -105,5 +107,53 @@ describe("StreamStage", () => {
     expect(exit).not.toHaveBeenCalled();
     rerender(show([]));
     expect(exit).toHaveBeenCalledOnce();
+  });
+});
+
+describe("StreamStage: botones de solo icono", () => {
+  const list = () => screen.getByRole("list", { name: "Transmisiones activas" });
+
+  it("la lista usa un ojo para ver o la vista previa y un ojo tachado para dejar de ver", () => {
+    const { rerender } = render(show([]));
+    iconButton("Ver la transmisión de Ana Ficticia", <EyeIcon />, { scope: list() });
+    iconButton("Ver vista previa de tu pantalla", <EyeIcon />, { scope: list() });
+
+    rerender(show(["u1", "u3"]));
+    iconButton("Dejar de ver la transmisión de Ana Ficticia", <EyeOffIcon />, { scope: list() });
+    iconButton("Dejar de ver tu pantalla", <EyeOffIcon />, { scope: list() });
+  });
+
+  it("el visor usa altavoz para escuchar, altavoz tachado para silenciar y ojo tachado para dejar de ver", () => {
+    const audio = [{ ...streams[0]!, audio: true }];
+    const { rerender } = render(show(["u1"], audio));
+    const button = iconButton("Escuchar la transmisión de Ana Ficticia", <SpeakerIcon />);
+    iconButton("Dejar de ver la transmisión de Ana Ficticia", <EyeOffIcon />, { scope: viewer("Pantalla de Ana Ficticia") });
+
+    rerender(show(["u1"], audio, "u1"));
+    expect(iconButton("Silenciar la transmisión de Ana Ficticia", <SpeakerOffIcon />)).toBe(button);
+    expect(button.classList.contains("secondary")).toBe(true);
+  });
+
+  it("pantalla completa cambia icono y title al activarse, sin cambiar su nombre", () => {
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+    let current: Element | null = null;
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => current });
+    render(show(["u1"]));
+    const name = "Pantalla completa de la transmisión de Ana Ficticia";
+    const button = iconButton(name, <FullscreenIcon />);
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+
+    current = viewer("Pantalla de Ana Ficticia");
+    act(() => { document.dispatchEvent(new Event("fullscreenchange")); });
+    expect(iconButton(name, <FullscreenExitIcon />, { title: "Salir de pantalla completa" })).toBe(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    current = null;
+    Reflect.deleteProperty(document, "fullscreenEnabled");
+  });
+
+  it("«Ver todas» y «Dejar de ver todas» conservan el texto", () => {
+    render(show(["u1", "u2"]));
+    expect(screen.getByRole("button", { name: "Ver todas" }).textContent).toBe("Ver todas");
+    expect(screen.getByRole("button", { name: "Dejar de ver todas" }).textContent).toBe("Dejar de ver todas");
   });
 });
