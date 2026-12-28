@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   played: [] as unknown[][],
   tracker: vi.fn(),
   muteListener: null as ((muted: boolean) => void) | null,
+  deafenListener: null as (() => void) | null,
 }));
 
 vi.mock("./controller", () => ({
@@ -23,6 +24,10 @@ vi.mock("./controller", () => ({
     onMuteToggled(listener: (muted: boolean) => void) {
       h.muteListener = listener;
       return () => { h.muteListener = null; };
+    }
+    onDeafened(listener: () => void) {
+      h.deafenListener = listener;
+      return () => { h.deafenListener = null; };
     }
   },
 }));
@@ -86,5 +91,17 @@ describe("VoiceProvider y los sonidos de silencio", () => {
     expect(playVoiceSound).toHaveBeenLastCalledWith("unmute", "altavoz1");
     unmount();
     expect(h.muteListener).toBeNull();
+  });
+});
+
+describe("VoiceProvider y el sonido de ensordecer", () => {
+  it("lo reproduce una vez por el altavoz elegido y se da de baja al desmontar", () => {
+    h.session = { ...baseSession, outputId: "altavoz1" };
+    const { unmount } = render(<VoiceProvider servers={[{ id: "s1" } as never]} loaded><div /></VoiceProvider>);
+    expect(playVoiceSound).not.toHaveBeenCalled();
+    act(() => h.deafenListener!());
+    expect(playVoiceSound).toHaveBeenCalledExactlyOnceWith("deafen", "altavoz1");
+    unmount();
+    expect(h.deafenListener).toBeNull();
   });
 });
