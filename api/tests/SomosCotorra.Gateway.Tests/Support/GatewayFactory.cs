@@ -18,7 +18,9 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
     {
         if (destination is not null)
             Settings[ApiDestinationOptions.AddressKey] = destination;
-        UseKestrel(0);
+        // Sin puerto: con UseKestrel(0), WebApplicationFactory reescribe las direcciones entre construir y arrancar el
+        // host, y falla si el hilo de app.Run() lo ha arrancado antes. La dirección se fija en ConfigureWebHost.
+        UseKestrel();
     }
 
     public GatewayFactory(FakeBackend backend) : this(backend.Address) { }
@@ -38,6 +40,7 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        builder.UseUrls("http://127.0.0.1:0");
         if (LocalPortOverride is { } port)
             builder.ConfigureServices(services => services.AddTransient<IStartupFilter>(_ => new LocalPortFilter(port)));
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings));

@@ -134,9 +134,10 @@ describe("playVoiceSound: sonidos de silencio", () => {
 
   it("usa cada archivo con su volumen; entrada y salida siguen a 0,5", () => {
     const { made } = stubAudio();
-    for (const sound of ["mute", "unmute", "join", "leave"] as const) playVoiceSound(sound);
+    for (const sound of ["mute", "unmute", "join", "leave", "deafen", "undeafen"] as const) playVoiceSound(sound);
     expect(made.map((a) => [a.src, a.volume])).toEqual([
       ["/sounds/sonido-off.mp3", 1], ["/sounds/sonido-on.mp3", 1], ["/sounds/entrada.wav", 0.5], ["/sounds/salida.wav", 0.5],
+      ["/sounds/mute.mp3", 1], ["/sounds/unmute.mp3", 1],
     ]);
     expect(made.every((a) => a.play.mock.calls.length === 1)).toBe(true);
   });
@@ -165,5 +166,48 @@ describe("playVoiceSound: sonidos de silencio", () => {
     expect(made[0]!.play).not.toHaveBeenCalled();
     expect(made[1]!.play).toHaveBeenCalledTimes(1);
     expect(made[2]!.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("el de ensordecer corta el de silencio y estos lo cortan a él, sin tocar entrada y salida", () => {
+    const { made } = stubAudio();
+    playVoiceSound("join");
+    playVoiceSound("leave");
+    playVoiceSound("mute");
+    playVoiceSound("deafen");
+    expect(made[2]!.pause).toHaveBeenCalledTimes(1);
+    playVoiceSound("unmute");
+    expect(made[3]!.pause).toHaveBeenCalledTimes(1);
+    playVoiceSound("deafen");
+    expect(made[4]!.pause).toHaveBeenCalledTimes(1);
+    playVoiceSound("mute");
+    expect(made[5]!.pause).toHaveBeenCalledTimes(1);
+    playVoiceSound("join");
+    expect(made[0]!.pause).not.toHaveBeenCalled();
+    expect(made[1]!.pause).not.toHaveBeenCalled();
+    expect(made[6]!.pause).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["mute", "deafen"],
+    ["deafen", "unmute"],
+    ["deafen", "undeafen"],
+    ["undeafen", "mute"],
+  ] as const)("«%s» cortado por «%s» mientras esperaba a setSinkId no arranca", async (first, second) => {
+    const { made, sinks } = stubAudio();
+    playVoiceSound(first, "altavoz1");
+    playVoiceSound(second, "altavoz1");
+    sinks.forEach((resolve) => resolve());
+    await flush();
+    expect(made[0]!.play).not.toHaveBeenCalled();
+    expect(made[1]!.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("el de volver a oír está en el mismo grupo de corte y no toca entrada y salida", () => {
+    const { made } = stubAudio();
+    playVoiceSound("join");
+    playVoiceSound("leave");
+    for (const sound of ["deafen", "undeafen", "mute", "undeafen", "unmute", "undeafen", "deafen"] as const) playVoiceSound(sound);
+    playVoiceSound("join");
+    expect(made.map((a) => a.pause.mock.calls.length)).toEqual([0, 0, 1, 1, 1, 1, 1, 1, 0, 0]);
   });
 });

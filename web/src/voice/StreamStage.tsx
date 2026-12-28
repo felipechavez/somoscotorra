@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ScreenIcon } from "../components/icons";
+import { EyeIcon, EyeOffIcon, FullscreenExitIcon, FullscreenIcon, ScreenIcon, SpeakerIcon, SpeakerOffIcon } from "../components/icons";
 import { supportsFullscreen, type ScreenStream } from "./screen";
 import { useVoice } from "./VoiceContext";
 
@@ -39,14 +39,14 @@ export function StreamStage() {
         <ul className="stream-list" aria-label="Transmisiones activas">
           {streams.map((s) => {
             const isWatched = session.watching.includes(s.userId);
-            const label = streamLabel(s);
+            const action = `${isWatched ? "Dejar de ver" : s.local ? "Ver vista previa de" : "Ver"} ${streamLabel(s)}`;
             return (
               <li key={s.userId} data-testid="stream-item">
                 <span className="member-name">{s.local ? "Tu pantalla" : s.name}</span>
                 <span className="live-badge">En vivo</span>
                 {s.audio && <span className="hint">con audio</span>}
-                <button type="button" className="secondary" aria-label={`${isWatched ? "Dejar de ver" : s.local ? "Ver vista previa de" : "Ver"} ${label}`} onClick={() => (isWatched ? unwatch(s.userId) : watch(s.userId))}>
-                  {isWatched ? "Dejar de ver" : s.local ? "Vista previa" : "Ver"}
+                <button type="button" className="secondary" aria-label={action} title={action} onClick={() => (isWatched ? unwatch(s.userId) : watch(s.userId))}>
+                  {isWatched ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
               </li>
             );
@@ -88,6 +88,9 @@ function StreamViewer({ stream, listening, deafened }: { stream: ScreenStream; l
   const hasAudio = stream.audio && !stream.local;
   // Ensordecido no suena nada: la elección se conserva, pero sin marca.
   const sounding = hasAudio && listening && !deafened;
+  const listenLabel = `${listening ? "Silenciar" : "Escuchar"} ${streamLabel(stream)}`;
+  const fullscreenLabel = `Pantalla completa de ${streamLabel(stream)}`;
+  const unwatchLabel = `Dejar de ver ${streamLabel(stream)}`;
   const toggleFullscreen = () => {
     const box = boxRef.current;
     if (!box) return;
@@ -103,14 +106,16 @@ function StreamViewer({ stream, listening, deafened }: { stream: ScreenStream; l
         <span className="stage-title">{title}</span>
         {sounding && <span className="stage-sounding">Con sonido</span>}
         {hasAudio && (
-          <button type="button" className="secondary" aria-label={`${listening ? "Silenciar" : "Escuchar"} ${streamLabel(stream)}`} onClick={() => listen(listening ? null : userId)}>
-            {listening ? "Silenciar" : "Escuchar"}
+          <button type="button" className="secondary" aria-label={listenLabel} title={listenLabel} onClick={() => listen(listening ? null : userId)}>
+            {listening ? <SpeakerOffIcon /> : <SpeakerIcon />}
           </button>
         )}
         {supportsFullscreen() && (
-          <button type="button" className="secondary" aria-label={`Pantalla completa de ${streamLabel(stream)}`} aria-pressed={fullscreen} onClick={toggleFullscreen}>Pantalla completa</button>
+          <button type="button" className="secondary" aria-label={fullscreenLabel} title={fullscreen ? "Salir de pantalla completa" : fullscreenLabel} aria-pressed={fullscreen} onClick={toggleFullscreen}>
+            {fullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
+          </button>
         )}
-        <button type="button" className="secondary" aria-label={`Dejar de ver ${streamLabel(stream)}`} onClick={() => unwatch(userId)}>Dejar de ver</button>
+        <button type="button" className="secondary" aria-label={unwatchLabel} title={unwatchLabel} onClick={() => unwatch(userId)}><EyeOffIcon /></button>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { moderationApi } from "../api/client";
 import type { Role, VoiceParticipant } from "../api/types";
 import { Alert } from "../components/Alert";
 import { Avatar } from "../components/Avatar";
+import { EyeIcon, HangUpIcon, MicIcon, MicOffIcon, ScreenOffIcon } from "../components/icons";
 import { moderationErrorText } from "../moderation/errors";
 import { canModerate } from "../moderation/permissions";
 import type { EncryptionStatus } from "./e2ee";
@@ -86,6 +87,10 @@ export function VoiceParticipants({ channelName, participants, speaking, current
           const name = profile?.displayName ?? p.displayName;
           const role = moderation?.roleOf(p.userId);
           const canMod = !!moderation && !!role && canModerate(moderation.actor, { id: p.userId, role });
+          const watchLabel = `Ver la transmisión de ${name}`;
+          const muteLabel = p.serverMuted ? `Quitar silencio de servidor a ${name}` : `Silenciar a ${name} en el servidor`;
+          const disconnectLabel = `Desconectar a ${name} de la voz`;
+          const stopScreenLabel = `Cortar la pantalla de ${name}`;
           return (
             <li key={p.userId} data-testid="voice-participant" data-speaking={talking ? "true" : "false"}>
               <Avatar className={`avatar small${talking ? " speaking" : ""}`} userId={p.userId} avatarId={profile?.avatarId} name={name} />
@@ -97,28 +102,22 @@ export function VoiceParticipants({ channelName, participants, speaking, current
               {encryption && <EncryptionMark status={encryption[p.userId]} name={name} />}
               {p.screenSharing && <span className="live-badge" data-testid="live-badge">En vivo</span>}
               {p.screenSharing && p.userId !== currentUserId && onWatch && (
-                <button type="button" className="icon" aria-label={`Ver la transmisión de ${name}`} onClick={() => onWatch(p.userId)}>Ver</button>
+                <button type="button" className="icon icon-only" aria-label={watchLabel} title={watchLabel} onClick={() => onWatch(p.userId)}><EyeIcon size={16} /></button>
               )}
               {p.serverMuted && <ServerMutedIcon />}
               {p.selfDeaf ? <DeafenedIcon /> : p.selfMute ? <MutedIcon /> : null}
               {talking && <SpeakingBars />}
               {canMod && (
                 <span className="voice-mod" role="group" aria-label={`Moderar a ${name}`}>
-                  <button
-                    type="button"
-                    className="icon"
-                    disabled={busy !== null}
-                    aria-label={p.serverMuted ? `Quitar silencio de servidor a ${name}` : `Silenciar a ${name} en el servidor`}
-                    onClick={() => void act(p.userId, p.serverMuted ? "unmute" : "mute")}
-                  >
-                    {p.serverMuted ? "Quitar silencio" : "Silenciar en el servidor"}
+                  <button type="button" className="icon icon-only" disabled={busy !== null} aria-label={muteLabel} title={muteLabel} onClick={() => void act(p.userId, p.serverMuted ? "unmute" : "mute")}>
+                    {p.serverMuted ? <MicIcon size={16} /> : <MicOffIcon size={16} />}
                   </button>
-                  <button type="button" className="icon" disabled={busy !== null} aria-label={`Desconectar a ${name} de la voz`} onClick={() => void act(p.userId, "disconnect")}>
-                    Desconectar
+                  <button type="button" className="icon icon-only icon-danger" disabled={busy !== null} aria-label={disconnectLabel} title={disconnectLabel} onClick={() => void act(p.userId, "disconnect")}>
+                    <HangUpIcon size={16} />
                   </button>
                   {p.screenSharing && (
-                    <button type="button" className="icon" disabled={busy !== null} aria-label={`Cortar la pantalla de ${name}`} onClick={() => void act(p.userId, "stop-screen")}>
-                      Cortar pantalla
+                    <button type="button" className="icon icon-only icon-danger" disabled={busy !== null} aria-label={stopScreenLabel} title={stopScreenLabel} onClick={() => void act(p.userId, "stop-screen")}>
+                      <ScreenOffIcon size={16} />
                     </button>
                   )}
                 </span>
