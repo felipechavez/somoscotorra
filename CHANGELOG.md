@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/felipechavez/somoscotorra/compare/0.10.0...0.11.0) (2026-12-28)
+
+
+### Funcionalidades
+
+* **web:** rediseñar el correo de recuperación de contraseña con el logo ([a810ac6](https://github.com/felipechavez/somoscotorra/commit/a810ac605a7422d10f366233d2c6ece954f182a4))
+
 ## [0.10.0](https://github.com/felipechavez/somoscotorra/compare/0.9.0...0.10.0) (2026-12-28)
 
 
