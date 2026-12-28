@@ -121,7 +121,7 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
   }, [inCall, mutedForTray]);
   useEffect(() => () => setTrayMuteState({ inCall: false, muted: false }), []);
 
-  // Sonidos de la llamada: entradas y salidas del canal, silenciarse o volver a hablar, y ensordecerse.
+  // Sonidos de la llamada: entradas y salidas del canal, silenciarse o volver a hablar, y ensordecerse o volver a oír.
   const { user } = useAuth();
   const selfId = user?.id;
   const lastDeafened = useRef(false);
@@ -131,7 +131,10 @@ export function VoiceProvider({ servers, loaded, children }: { servers: Server[]
     () => controller.onMuteToggled((muted) => playVoiceSound(muted ? "mute" : "unmute", outputIdRef.current)),
     [controller],
   );
-  useEffect(() => controller.onDeafened(() => playVoiceSound("deafen", outputIdRef.current)), [controller]);
+  useEffect(
+    () => controller.onDeafenToggled((deafened) => playVoiceSound(deafened ? "deafen" : "undeafen", outputIdRef.current)),
+    [controller],
+  );
   const sessionChannelId = session?.channelId;
   const sessionStatus = session?.status;
   const sessionParticipants = sessionChannelId ? states[sessionChannelId]?.participants : undefined;

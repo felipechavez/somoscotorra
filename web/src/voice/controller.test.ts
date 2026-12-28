@@ -2201,17 +2201,19 @@ describe("VoiceController: aviso de silenciarse y volver a hablar", () => {
   });
 });
 
-describe("VoiceController: aviso de ensordecer", () => {
+describe("VoiceController: aviso de ensordecer y volver a oír", () => {
   const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const denied = () => Object.assign(new Error("denegado"), { name: "NotAllowedError" });
   /** Controlador con suscriptores que anotan cada aviso de ensordecer (y el estado que había) y de silencio. */
   const listening = (configure?: (room: FakeRoom) => void) => {
     const s = start((room) => configure?.(room));
-    const notices: { micEnabled: boolean | undefined; shown: boolean | undefined }[] = [];
+    const notices: { deafened: boolean; micEnabled: boolean | undefined; shown: boolean | undefined }[] = [];
     const mutes: boolean[] = [];
-    s.controller.onDeafened(() =>
-      notices.push({ micEnabled: s.rooms.at(-1)?.micEnabled, shown: s.controller.getSnapshot()?.deafened }));
+    s.controller.onDeafenToggled((deafened) =>
+      notices.push({ deafened, micEnabled: s.rooms.at(-1)?.micEnabled, shown: s.controller.getSnapshot()?.deafened }));
     s.controller.onMuteToggled((muted) => mutes.push(muted));
-    return { ...s, notices, mutes };
+    const sounds = () => notices.map((n) => n.deafened);
+    return { ...s, notices, sounds, mutes };
   };
   const joined = async (configure?: (room: FakeRoom) => void) => {
     const s = listening(configure);
@@ -2223,154 +2225,221 @@ describe("VoiceController: aviso de ensordecer", () => {
     room.localParticipant.permissions = { canPublish: true, canPublishSources: [3, 4] };
     room.emit(RoomEvent.ParticipantPermissionsChanged, undefined, room.localParticipant);
   };
+  const press = async (controller: VoiceController) => {
+    controller.toggleDeafen();
+    await flush();
+  };
 
-  it("avisa una vez y con el micrófono ya cortado, no al pulsar", async () => {
+  it("avisa de ensordecer una vez y con el micrófono ya cortado, no al pulsar", async () => {
     const { controller, room, notices, mutes } = await joined();
     const gate = deferred();
     room.micGate = gate;
-    controller.toggleDeafen();
-    await flush();
+    await press(controller);
     expect(controller.getSnapshot()?.deafened).toBe(true);
     expect(notices).toEqual([]);
     gate.resolve();
     await flush();
-    expect(notices).toEqual([{ micEnabled: false, shown: true }]);
+    expect(notices).toEqual([{ deafened: true, micEnabled: false, shown: true }]);
     expect(mutes).toEqual([]);
   });
 
-  it("entrar, dejar de estar ensordecido y silenciar estando ensordecido no avisan", async () => {
-    const { controller, notices, mutes } = await joined();
-    expect(notices).toEqual([]);
-    controller.toggleDeafen();
-    await flush();
-    controller.toggleDeafen();
-    await flush();
+  it("avisa de volver a oír una vez y con el micrófono ya abierto, no al pulsar", async () => {
+    const { controller, room, notices, mutes } = await joined();
+    await press(controller);
+    const gate = deferred();
+    room.micOpenGate = gate;
+    await press(controller);
     expect(controller.getSnapshot()?.deafened).toBe(false);
     expect(notices).toHaveLength(1);
-    controller.toggleDeafen();
+    gate.resolve();
     await flush();
+    expect(notices.slice(1)).toEqual([{ deafened: false, micEnabled: true, shown: false }]);
+    expect(mutes).toEqual([]);
+  });
+
+  it("entrar no avisa, y silenciar estando ensordecido solo avisa de que se vuelve a hablar", async () => {
+    const { controller, sounds, mutes } = await joined();
+    expect(sounds()).toEqual([]);
+    await press(controller);
     controller.toggleMute();
     await flush();
-    expect(notices).toHaveLength(2);
+    expect(controller.getSnapshot()).toMatchObject({ muted: false, deafened: false });
+    expect(sounds()).toEqual([true]);
     expect(mutes).toEqual([false]);
   });
 
   it("silenciar y volver a hablar no avisan", async () => {
-    const { controller, notices } = await joined();
+    const { controller, sounds } = await joined();
     controller.toggleMute();
     await flush();
     controller.toggleMute();
     await flush();
-    expect(notices).toEqual([]);
+    expect(sounds()).toEqual([]);
   });
 
-  it("avisa estando ya silenciado", async () => {
-    const { controller, notices } = await joined();
+  it("avisa de los dos estando ya silenciado", async () => {
+    const { controller, sounds } = await joined();
     controller.toggleMute();
     await flush();
-    controller.toggleDeafen();
-    await flush();
-    expect(notices).toHaveLength(1);
+    await press(controller);
+    await press(controller);
+    expect(controller.getSnapshot()).toMatchObject({ muted: true, deafened: false });
+    expect(sounds()).toEqual([true, false]);
   });
 
-  it("avisa estando solo escuchando", async () => {
-    const { controller, notices } = await joined((r) => {
-      r.micEnableError = Object.assign(new Error("denegado"), { name: "NotAllowedError" });
-    });
+  it("avisa de los dos estando solo escuchando", async () => {
+    const { controller, sounds } = await joined((r) => { r.micEnableError = denied(); });
     expect(controller.getSnapshot()?.listenOnly).toBe(true);
-    controller.toggleDeafen();
-    await flush();
+    await press(controller);
     expect(controller.getSnapshot()).toMatchObject({ deafened: true, listenOnly: true });
-    expect(notices).toHaveLength(1);
+    await press(controller);
+    expect(sounds()).toEqual([true, false]);
   });
 
-  it("avisa si un moderador ya te tenía silenciado", async () => {
-    const { controller, room, notices } = await joined();
+  it("avisa de volver a oír aunque el permiso se deniegue al abrir el micrófono", async () => {
+    const { controller, room, sounds } = await joined();
+    await press(controller);
+    room.micEnableError = denied();
+    await press(controller);
+    expect(controller.getSnapshot()).toMatchObject({ deafened: false, muted: true, listenOnly: true });
+    expect(sounds()).toEqual([true, false]);
+  });
+
+  it("avisa de volver a oír en un canal cifrado sin cifrado activo", async () => {
+    const api = {
+      token: vi.fn(async () => ({ url: "ws://livekit.invalid", token: "prueba", room: "r", e2ee: true })),
+      setMine: vi.fn(async () => undefined),
+    };
+    const room = new FakeRoom();
+    owners.set(room.localParticipant, room);
+    const participant = Object.assign(room.localParticipant, { isE2EEEnabled: false });
+    Object.assign(room, { setE2EEEnabled: async (on: boolean) => { participant.isE2EEEnabled = on; } });
+    const controller = new VoiceController(api, () => room as unknown as Room, async () => ({ worker: { terminate: vi.fn() } }) as never, () => true);
+    live.push(controller);
+    const sounds: boolean[] = [];
+    controller.onDeafenToggled((deafened) => sounds.push(deafened));
+    await controller.join({ ...A, e2ee: true }, undefined, "clave-de-prueba");
+    await press(controller);
+    participant.isE2EEEnabled = false;
+    await press(controller);
+    expect(controller.getSnapshot()).toMatchObject({ deafened: false, muted: true, notice: expect.any(String) });
+    expect(sounds).toEqual([true, false]);
+  });
+
+  it("avisa de los dos si un moderador ya te tenía silenciado", async () => {
+    const { controller, room, sounds } = await joined();
     block(room);
     await flush();
     expect(controller.getSnapshot()?.micBlocked).toBe(true);
-    expect(notices).toEqual([]);
-    controller.toggleDeafen();
-    await flush();
-    expect(notices).toHaveLength(1);
+    expect(sounds()).toEqual([]);
+    await press(controller);
+    await press(controller);
+    expect(sounds()).toEqual([true, false]);
   });
 
-  it("avisa si un moderador silencia a mitad del cambio", async () => {
-    const { controller, room, notices } = await joined();
+  it("avisa de ensordecer si un moderador silencia a mitad del cambio", async () => {
+    const { controller, room, sounds } = await joined();
     const gate = deferred();
     room.micGate = gate;
-    controller.toggleDeafen();
-    await flush();
+    await press(controller);
     block(room);
     gate.resolve();
     await flush();
     expect(controller.getSnapshot()).toMatchObject({ micBlocked: true, deafened: true });
-    expect(notices).toHaveLength(1);
+    expect(sounds()).toEqual([true]);
+  });
+
+  it("avisa de volver a oír si un moderador silencia a mitad del cambio", async () => {
+    const { controller, room, sounds } = await joined();
+    await press(controller);
+    const gate = deferred();
+    room.micOpenGate = gate;
+    controller.toggleDeafen();
+    await vi.waitFor(() => expect(room.micPublishing).toBe(true));
+    block(room);
+    gate.resolve();
+    await flush();
+    expect(controller.getSnapshot()).toMatchObject({ micBlocked: true, deafened: false });
+    expect(sounds()).toEqual([true, false]);
   });
 
   it.each([
     ["sin error", (room: FakeRoom) => { room.micDisableSilent = true; }],
     ["con error", (room: FakeRoom) => { room.micDisableFails = true; }],
-  ])("no avisa si la pista no se corta (%s)", async (_name, breakMic) => {
-    const { controller, room, notices } = await joined();
+  ])("si la pista no se corta al ensordecer no avisa de ninguno de los dos (%s)", async (_name, breakMic) => {
+    const { controller, room, sounds } = await joined();
     breakMic(room);
-    controller.toggleDeafen();
-    await flush();
+    await press(controller);
     expect(controller.getSnapshot()).toMatchObject({ deafened: false, notice: expect.stringMatching(/sigue activo/) });
-    expect(notices).toEqual([]);
+    expect(sounds()).toEqual([]);
   });
 
-  it.each([
+  const interruptions = [
     ["se sale de la sala", async (c: VoiceController) => { await c.leave(); }],
     ["se cambia de canal", async (c: VoiceController) => { await c.join(B); }],
     ["la sala se cae", async (_c: VoiceController, room: FakeRoom) => {
       room.emit(RoomEvent.Disconnected, DisconnectReason.SERVER_SHUTDOWN);
     }],
-  ])("no avisa si %s antes de aplicarse", async (_name, interrupt) => {
-    const { controller, room, notices } = await joined();
+  ] as const;
+
+  it.each(interruptions)("no avisa de ensordecer si %s antes de aplicarse", async (_name, interrupt) => {
+    const { controller, room, sounds } = await joined();
     const gate = deferred();
     room.micGate = gate;
-    controller.toggleDeafen();
-    await flush();
+    await press(controller);
     await interrupt(controller, room);
     gate.resolve();
     await flush();
-    expect(notices).toEqual([]);
+    expect(sounds()).toEqual([]);
   });
 
-  it("pulsar durante «Conectando…» no avisa, ni al entrar ya ensordecido ni al cambiar de canal", async () => {
+  it.each(interruptions)("no avisa de volver a oír si %s antes de aplicarse", async (_name, interrupt) => {
+    const { controller, room, sounds } = await joined();
+    await press(controller);
     const gate = deferred();
-    const { controller, rooms, notices } = listening((room) => { room.connectGate = gate; });
-    const joining = controller.join(A);
-    await vi.waitFor(() => expect(rooms[0]?.connects).toBe(1));
-    controller.toggleDeafen();
+    room.micOpenGate = gate;
+    await press(controller);
+    await interrupt(controller, room);
     gate.resolve();
-    await joining;
     await flush();
-    expect(controller.getSnapshot()).toMatchObject({ status: "connected", deafened: true });
-    await controller.join(B);
-    await flush();
-    expect(controller.getSnapshot()).toMatchObject({ channelId: "cb", deafened: true });
-    expect(notices).toEqual([]);
+    expect(sounds()).toEqual([true]);
+  });
+
+  it("pulsar durante «Conectando…» no avisa, ni para ensordecer ni para volver a oír", async () => {
+    const gates = [deferred(), deferred()];
+    const pending = [...gates];
+    const { controller, rooms, sounds } = listening((room) => { room.connectGate = pending.shift()!; });
+    const s = () => controller.getSnapshot();
+    const connecting = async (target: VoiceTarget, index: number) => {
+      const joining = controller.join(target);
+      await vi.waitFor(() => expect(rooms[index]?.connects).toBe(1));
+      expect(s()?.status).toBe("connecting");
+      controller.toggleDeafen();
+      gates[index]!.resolve();
+      await joining;
+      await flush();
+    };
+    await connecting(A, 0);
+    expect(s()).toMatchObject({ status: "connected", deafened: true });
+    await connecting(B, 1);
+    expect(s()).toMatchObject({ channelId: "cb", status: "connected", deafened: false });
+    expect(sounds()).toEqual([]);
   });
 
   it("un suscriptor que falla no afecta al ensordecido ni a los demás, y la baja deja de avisar", async () => {
     const { controller, room, api } = await joined();
-    const off = controller.onDeafened(() => { throw new Error("sin audio"); });
+    const off = controller.onDeafenToggled(() => { throw new Error("sin audio"); });
     const other = vi.fn();
-    const offOther = controller.onDeafened(other);
-    controller.toggleDeafen();
-    await flush();
+    const offOther = controller.onDeafenToggled(other);
+    await press(controller);
     expect(room.micEnabled).toBe(false);
     expect(controller.getSnapshot()?.deafened).toBe(true);
     expect(api.setMine).toHaveBeenLastCalledWith("s1", true, true);
-    expect(other).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledExactlyOnceWith(true);
     off();
     offOther();
-    controller.toggleDeafen();
-    await flush();
-    controller.toggleDeafen();
-    await flush();
+    await press(controller);
+    await press(controller);
     expect(other).toHaveBeenCalledTimes(1);
   });
 });
