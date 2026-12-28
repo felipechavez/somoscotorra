@@ -8,7 +8,7 @@ import { UnreadProvider, useUnread } from "../chat/UnreadContext";
 import { formatCount, serverTotals } from "../chat/unread";
 import { Alert } from "../components/Alert";
 import { NameDialog } from "../components/Dialogs";
-import { LogoutIcon, SettingsIcon } from "../components/icons";
+import { CloseIcon, LogoutIcon, SettingsIcon } from "../components/icons";
 import { useLoad } from "../hooks";
 import { RealtimeProvider, useRealtime, useRealtimeEvent } from "../realtime/RealtimeContext";
 import { VoicePanel } from "../voice/VoicePanel";
@@ -145,7 +145,7 @@ function Shell() {
                 {notice && (
                   <div className="notice" role="status">
                     <span>{notice}</span>
-                    <button type="button" className="icon" onClick={() => setNotice(null)} aria-label="Cerrar aviso">Cerrar</button>
+                    <button type="button" className="icon icon-only" onClick={() => setNotice(null)} aria-label="Cerrar aviso" title="Cerrar aviso"><CloseIcon size={16} /></button>
                   </div>
                 )}
                 <div className="app-content">

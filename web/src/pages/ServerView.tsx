@@ -8,7 +8,7 @@ import { sortMembers } from "../chat/members";
 import { formatCount } from "../chat/unread";
 import { Alert } from "../components/Alert";
 import { Avatar } from "../components/Avatar";
-import { SettingsIcon, SpeakerIcon } from "../components/icons";
+import { PencilIcon, SettingsIcon, SpeakerIcon, TrashIcon } from "../components/icons";
 import { ConfirmDialog, NameDialog } from "../components/Dialogs";
 import { useLoad } from "../hooks";
 import { useRealtime, useRealtimeEvent } from "../realtime/RealtimeContext";
@@ -49,6 +49,8 @@ function ChannelRow({ channel, serverName, selected, joined, unread, mentions, c
   onDelete: () => void;
 }) {
   const voice = channel.type === "Voice";
+  const renameLabel = `Renombrar ${channel.name}`;
+  const deleteLabel = `Borrar ${channel.name}`;
   return (
     <li className={`channel-row${voice ? " voice-row" : ""}${canManage ? " has-actions" : ""}`}>
       {voice ? (
@@ -68,8 +70,8 @@ function ChannelRow({ channel, serverName, selected, joined, unread, mentions, c
       )}
       {canManage && (
         <span className="channel-actions">
-          <button type="button" className="icon" onClick={onRename} aria-label={`Renombrar ${channel.name}`}>Editar</button>
-          <button type="button" className="icon" onClick={onDelete} aria-label={`Borrar ${channel.name}`}>Borrar</button>
+          <button type="button" className="icon icon-only" onClick={onRename} aria-label={renameLabel} title={renameLabel}><PencilIcon size={16} /></button>
+          <button type="button" className="icon icon-only icon-danger" onClick={onDelete} aria-label={deleteLabel} title={deleteLabel}><TrashIcon size={16} /></button>
         </span>
       )}
     </li>

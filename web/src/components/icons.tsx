@@ -154,3 +154,94 @@ export function CloseIcon(props: IconProps) {
     </Glyph>
   );
 }
+
+export function PencilIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
+    </Glyph>
+  );
+}
+
+export function TrashIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 6h18" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <path d="M10 11v6M14 11v6" />
+    </Glyph>
+  );
+}
+
+export function SpeakerOffIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M11 5 6 9H2v6h4l5 4V5z" />
+      <path d="m22 9-6 6" />
+      <path d="m16 9 6 6" />
+    </Glyph>
+  );
+}
+
+export function FullscreenIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+      <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+    </Glyph>
+  );
+}
+
+export function FullscreenExitIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+      <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+      <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+      <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+    </Glyph>
+  );
+}
+
+export function MicOffIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 10v1a7 7 0 0 0 14 0v-1" />
+      <path d="M12 18v4" />
+      <path d="M3 3l18 18" />
+    </Glyph>
+  );
+}
+
+export function ScreenOffIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2" y="4" width="20" height="13" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+      <path d="M3 3l18 18" />
+    </Glyph>
+  );
+}
+
+export function UserMinusIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="9" cy="7" r="4" />
+      <path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2" />
+      <path d="M17 11h6" />
+    </Glyph>
+  );
+}
+
+export function BanIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m5.6 5.6 12.8 12.8" />
+    </Glyph>
+  );
+}

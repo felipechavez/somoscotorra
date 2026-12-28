@@ -137,6 +137,8 @@ test("vetar: el afectado ve el aviso, no puede volver con una invitación y leva
 
   await expect(a!.page.getByRole("status").filter({ hasText: "Te han vetado de este servidor" })).toBeVisible({ timeout: 20_000 });
   await expect(a!.page.getByRole("status").filter({ hasText: "Te han expulsado" })).toHaveCount(0);
+  await a!.page.getByRole("button", { name: "Cerrar aviso" }).click();
+  await expect(a!.page.getByRole("status").filter({ hasText: "Te han vetado de este servidor" })).toHaveCount(0);
 
   // Con la invitación vigente sigue sin poder entrar.
   await a!.page.goto(`/invite/${codigo}`);

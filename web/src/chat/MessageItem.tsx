@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import type { Member, Message } from "../api/types";
 import { Avatar } from "../components/Avatar";
+import { PencilIcon, TrashIcon } from "../components/icons";
 import { errorText } from "../hooks";
 import { AttachmentView } from "./AttachmentView";
 import { timeLabel } from "./format";
@@ -133,8 +134,8 @@ export function MessageItem({ serverId, message, grouped, members, userId, canMo
       </div>
       {!editing && (mine || canDelete) && (
         <span className="message-actions">
-          {mine && <button type="button" className="icon" onClick={() => setEditing(true)} aria-label="Editar mensaje">Editar</button>}
-          {canDelete && <button type="button" className="icon" onClick={() => onDelete(message)} aria-label="Borrar mensaje">Borrar</button>}
+          {mine && <button type="button" className="icon icon-only" onClick={() => setEditing(true)} aria-label="Editar mensaje" title="Editar mensaje"><PencilIcon size={16} /></button>}
+          {canDelete && <button type="button" className="icon icon-only icon-danger" onClick={() => onDelete(message)} aria-label="Borrar mensaje" title="Borrar mensaje"><TrashIcon size={16} /></button>}
         </span>
       )}
     </li>
