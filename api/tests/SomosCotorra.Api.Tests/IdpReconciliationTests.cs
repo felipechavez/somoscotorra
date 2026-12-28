@@ -27,13 +27,20 @@ public class IdpReconciliationTests
     private sealed class Env(ApiFactory factory, FakeOidcProvider? idp, UserUpdateFault fault) : IAsyncDisposable
     {
         public UserUpdateFault Fault { get; } = fault;
+        public OidcFlow Flow => new(Factory, idp!);
+        public IdpPasswordChanges Passwords => Factory.Services.GetRequiredService<IdpPasswordChanges>();
+
+        /// <summary>Hace coincidir las lecturas de la fecha guardada de dos cierres simultáneos.</summary>
+        public ArrivalBarrierInterceptor DateReads { get; init; } = null!;
+        public int DateReadCount;
         public ApiFactory Factory { get; } = factory;
         public FakeIdpAdmin Idp => Factory.IdpAdmin;
 
         public IdpReconciliationService Service(DateTimeOffset? now = null) => new(
             Factory.Services.GetRequiredService<IServiceScopeFactory>(), Idp, Factory.Services.GetRequiredService<RealtimeNotifier>(),
             new FixedTime(now ?? Now), Factory.Services.GetRequiredService<IOptions<AuthOptions>>(),
-            Factory.Services.GetRequiredService<IOptions<OidcOptions>>(), Factory.Services.GetRequiredService<ILogger<IdpReconciliationService>>());
+            Factory.Services.GetRequiredService<IOptions<OidcOptions>>(), Passwords,
+            Factory.Services.GetRequiredService<ILogger<IdpReconciliationService>>());
 
         public async ValueTask DisposeAsync()
         {
@@ -53,10 +60,20 @@ public class IdpReconciliationTests
         }
         configure?.Invoke(factory.Settings);
         var fault = new UserUpdateFault();
+        Env? env = null;
+        var dateReads = new ArrivalBarrierInterceptor(sql =>
+        {
+            if (!sql.StartsWith("SELECT a.\"IdpPasswordChangedAt\"", StringComparison.Ordinal)) return false;
+            Interlocked.Increment(ref env!.DateReadCount);
+            return true;
+        });
         factory.ConfigureTestServices = services =>
+        {
             services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(fault);
+            services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(dateReads);
+        };
         await factory.InitializeAsync();
-        return new Env(factory, idp, fault);
+        return env = new Env(factory, idp, fault) { DateReads = dateReads };
     }
 
     private sealed record Linked(Session Session, string Sub);
@@ -603,5 +620,321 @@ public class IdpReconciliationTests
 
         await Assert.That(result.Aborted).IsTrue();
         foreach (var user in gone) await Assert.That(await DisabledAtAsync(env, user)).IsNull();
+    }
+
+    // ================= RF-06: contraseña cambiada en Keycloak =================
+
+    // Con milisegundos, como el createdDate de Keycloak: la fecha guardada y la leída deben comparar iguales.
+    private static readonly DateTimeOffset FirstPassword = new(2026, 5, 1, 8, 0, 0, 123, TimeSpan.Zero);
+    private static readonly DateTimeOffset NewPassword = new(2026, 5, 20, 8, 0, 0, 987, TimeSpan.Zero);
+
+    private static void SetPassword(Env env, Linked user, DateTimeOffset at) =>
+        env.Idp.Credentials[user.Sub] = [new IdpCredential("cred", "password", null, at)];
+
+    private static Task<DateTimeOffset?> StoredAsync(Env env, Linked user) =>
+        env.Factory.WithDbAsync(db => db.Users.Where(u => u.Id == user.Session.UserId).Select(u => u.IdpPasswordChangedAt).SingleAsync());
+
+    private static Task<string?> StampAsync(Env env, Linked user) =>
+        env.Factory.WithDbAsync(db => db.Users.Where(u => u.Id == user.Session.UserId).Select(u => u.SecurityStamp).SingleAsync());
+
+    /// <summary>Usuario vinculado cuya fecha de contraseña ya se anotó en una pasada anterior.</summary>
+    private static async Task<Linked> KnownAsync(Env env)
+    {
+        var user = await LinkAsync(env);
+        SetPassword(env, user, FirstPassword);
+        await env.Passwords.ApplyAsync(user.Session.UserId, user.Sub, FirstPassword, null, CancellationToken.None);
+        return user;
+    }
+
+    private static async Task<bool> UntouchedAsync(Env env, Linked user) =>
+        await AliveAsync(env, user) && await DisabledAtAsync(env, user) is null;
+
+    [Test]
+    public async Task Un_cambio_de_contrasena_cierra_jwt_refresh_hub_y_sesiones_de_keycloak_y_guarda_la_fecha()
+    {
+        await using var env = await CreateAsync();
+        var changed = await KnownAsync(env);
+        var other = await KnownAsync(env);
+        env.Idp.Sessions[changed.Sub] =
+            [new IdpSession("sid-antigua", NewPassword.AddMinutes(-5)), new IdpSession("sid-posterior", NewPassword.AddSeconds(3))];
+        await using var hub = await HubProbe.ConnectAsync(env.Factory, changed.Session);
+        var closed = new TaskCompletionSource();
+        hub.Connection.Closed += _ => { closed.TrySetResult(); return Task.CompletedTask; };
+        var stamp = await StampAsync(env, changed);
+        SetPassword(env, changed, NewPassword);
+
+        var result = await env.Service().RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(result.Disabled).IsEqualTo(0);
+        await Assert.That(await StampAsync(env, changed)).IsNotEqualTo(stamp);
+        await Assert.That((await changed.Session.Get("/api/me")).StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        await Assert.That(await AliveAsync(env, changed)).IsFalse();
+        await Assert.That(await Task.WhenAny(closed.Task, Task.Delay(10_000))).IsEqualTo(closed.Task);
+        await Assert.That(await StoredAsync(env, changed)).IsEqualTo(NewPassword);
+        await Assert.That(await DisabledAtAsync(env, changed)).IsNull();
+        // En Keycloak se cierra lo anterior al cambio, no una sesión iniciada después.
+        await Assert.That(env.Idp.Count("LogoutSession", "sid-antigua")).IsEqualTo(1);
+        await Assert.That(env.Idp.Count("LogoutSession", "sid-posterior")).IsEqualTo(0);
+        await Assert.That((await other.Session.Get("/api/me")).StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await UntouchedAsync(env, other)).IsTrue();
+        await Assert.That(env.Factory.Logs.Any(l => l.Contains(changed.Session.UserId.ToString()) && l.Contains("sesiones revocadas"))).IsTrue();
+        await Assert.That(env.Factory.Logs.Any(l => l.Contains("@example.com"))).IsFalse();
+    }
+
+    [Test]
+    public async Task La_primera_pasada_solo_anota_la_fecha_y_la_segunda_no_hace_nada()
+    {
+        await using var env = await CreateAsync();
+        var user = await LinkAsync(env);
+        SetPassword(env, user, NewPassword);
+        var stamp = await StampAsync(env, user);
+
+        await env.Service().RunOnceAsync(CancellationToken.None);
+        await Assert.That(await StoredAsync(env, user)).IsEqualTo(NewPassword);
+        await env.Service().RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(await StampAsync(env, user)).IsEqualTo(stamp);
+        await Assert.That(await UntouchedAsync(env, user)).IsTrue();
+        await Assert.That(env.Idp.Count("ListUserSessions")).IsEqualTo(0);
+        await Assert.That(env.Idp.Count("ListCredentials", user.Sub)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Una_fecha_mas_antigua_o_un_usuario_sin_credencial_de_contrasena_no_cambian_nada()
+    {
+        await using var env = await CreateAsync();
+        var restored = await KnownAsync(env);
+        var passwordless = await KnownAsync(env);
+        var never = await LinkAsync(env);
+        SetPassword(env, restored, FirstPassword.AddDays(-30));
+        env.Idp.Credentials[passwordless.Sub] = [new IdpCredential("otp", "otp", null, NewPassword)];
+
+        await env.Service().RunOnceAsync(CancellationToken.None);
+
+        foreach (var user in new[] { restored, passwordless, never }) await Assert.That(await UntouchedAsync(env, user)).IsTrue();
+        await Assert.That(await StoredAsync(env, restored)).IsEqualTo(FirstPassword);
+        await Assert.That(await StoredAsync(env, passwordless)).IsEqualTo(FirstPassword);
+        await Assert.That(await StoredAsync(env, never)).IsNull();
+    }
+
+    [Test]
+    public async Task Fuera_de_oidc_no_se_consultan_las_credenciales()
+    {
+        await using var env = await CreateAsync("dual");
+        var user = await LinkAsync(env);
+        SetPassword(env, user, NewPassword);
+
+        await env.Service().RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(env.Idp.Count("ListCredentials")).IsEqualTo(0);
+        await Assert.That(await StoredAsync(env, user)).IsNull();
+        await Assert.That(await AliveAsync(env, user)).IsTrue();
+    }
+
+    [Test]
+    public async Task Las_cuentas_borradas_o_deshabilitadas_no_se_consultan()
+    {
+        await using var env = await CreateAsync();
+        var deleted = await LinkAsync(env);
+        var disabled = await LinkAsync(env, enabled: false);
+        var live = await LinkAsync(env);
+        await env.Factory.WithDbAsync(db => db.Users.Where(u => u.Id == deleted.Session.UserId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.DeletedAt, Now)));
+
+        await env.Service().RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(env.Idp.Count("ListCredentials", deleted.Sub)).IsEqualTo(0);
+        await Assert.That(env.Idp.Count("ListCredentials", disabled.Sub)).IsEqualTo(0);
+        await Assert.That(env.Idp.Count("ListCredentials", live.Sub)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task El_fallo_al_leer_a_un_usuario_no_impide_revisar_a_los_demas_ni_deshabilita_a_nadie()
+    {
+        await using var env = await CreateAsync();
+        var users = new[] { await KnownAsync(env), await KnownAsync(env), await KnownAsync(env) };
+        foreach (var user in users) SetPassword(env, user, NewPassword);
+        env.Idp.FailOpOnce["ListCredentials"] = (1, new IdpAdminException($"Keycloak respondió 500 para {users[0].Session.Email}."));
+
+        await env.Service().RunOnceAsync(CancellationToken.None);
+
+        var stored = new List<DateTimeOffset?>();
+        foreach (var user in users)
+        {
+            stored.Add(await StoredAsync(env, user));
+            await Assert.That(await DisabledAtAsync(env, user)).IsNull();
+        }
+        await Assert.That(stored.Count(d => d == NewPassword)).IsEqualTo(2);
+        await Assert.That(stored.Count(d => d == FirstPassword)).IsEqualTo(1);
+        await Assert.That(await AliveAsync(env, users[stored.IndexOf(FirstPassword)])).IsTrue();
+        await Assert.That(env.Factory.Logs.Any(l => l.Contains("No se pudo comprobar la contraseña"))).IsTrue();
+        await Assert.That(env.Factory.Logs.Any(l => l.Contains("@example.com"))).IsFalse();
+
+        // En la pasada siguiente se corrige.
+        await env.Service().RunOnceAsync(CancellationToken.None);
+        foreach (var user in users) await Assert.That(await StoredAsync(env, user)).IsEqualTo(NewPassword);
+    }
+
+    [Test]
+    public async Task Con_keycloak_caido_tras_el_listado_no_se_cierra_ni_se_deshabilita_a_nadie()
+    {
+        await using var env = await CreateAsync();
+        var users = new List<Linked>();
+        for (var i = 0; i < 25; i++) users.Add(await KnownAsync(env));
+        foreach (var user in users) SetPassword(env, user, NewPassword);
+        env.Idp.FailOps["ListCredentials"] = new IdpAdminException("No se pudo contactar con Keycloak.");
+
+        var result = await env.Service().RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(result.Disabled).IsEqualTo(0);
+        foreach (var user in users)
+        {
+            await Assert.That(await UntouchedAsync(env, user)).IsTrue();
+            await Assert.That(await StoredAsync(env, user)).IsEqualTo(FirstPassword);
+        }
+        await Assert.That(env.Idp.Count("LogoutSession") + env.Idp.Count("LogoutUser")).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Si_no_se_rota_el_sello_no_se_guarda_la_fecha_y_la_siguiente_pasada_lo_reintenta()
+    {
+        await using var env = await CreateAsync();
+        var user = await KnownAsync(env);
+        SetPassword(env, user, NewPassword);
+
+        env.Fault.Armed = true;
+        await env.Service().RunOnceAsync(CancellationToken.None);
+        env.Fault.Armed = false;
+
+        await Assert.That(await StoredAsync(env, user)).IsEqualTo(FirstPassword);
+        await Assert.That(await AliveAsync(env, user)).IsTrue();
+        await Assert.That(env.Idp.Count("ListUserSessions")).IsEqualTo(0);
+        await Assert.That(env.Factory.Logs.Any(l => l.Contains(user.Session.UserId.ToString()) && l.Contains("sello de seguridad"))).IsTrue();
+
+        await env.Service().RunOnceAsync(CancellationToken.None);
+        await Assert.That(await StoredAsync(env, user)).IsEqualTo(NewPassword);
+        await Assert.That((await user.Session.Get("/api/me")).StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+    }
+
+    [Test]
+    public async Task Una_pasada_abortada_no_consulta_credenciales_ni_cierra_sesiones()
+    {
+        await using var env = await CreateAsync();
+        var user = await KnownAsync(env);
+        SetPassword(env, user, NewPassword);
+        env.Idp.Users.Clear();
+
+        var result = await env.Service().RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(result.Aborted).IsTrue();
+        await Assert.That(env.Idp.Count("ListCredentials")).IsEqualTo(0);
+        await Assert.That(await AliveAsync(env, user)).IsTrue();
+        await Assert.That(await StoredAsync(env, user)).IsEqualTo(FirstPassword);
+    }
+
+    [Test]
+    public async Task Dos_cierres_simultaneos_del_mismo_cambio_solo_actuan_una_vez()
+    {
+        await using var env = await CreateAsync();
+        var user = await KnownAsync(env);
+        env.Idp.Sessions[user.Sub] = [new IdpSession("sid-antigua", NewPassword.AddMinutes(-5))];
+        env.DateReadCount = 0;
+        env.DateReads.Arm(2);
+
+        var results = await Task.WhenAll(
+            env.Passwords.ApplyAsync(user.Session.UserId, user.Sub, NewPassword, null, CancellationToken.None),
+            env.Passwords.ApplyAsync(user.Session.UserId, user.Sub, NewPassword, null, CancellationToken.None));
+        env.DateReads.Disarm();
+
+        await Assert.That(env.DateReadCount).IsEqualTo(2); // los dos leyeron la fecha antigua antes de escribir
+        await Assert.That(results.Count(closed => closed)).IsEqualTo(1);
+        await Assert.That(env.Idp.Count("LogoutSession", "sid-antigua")).IsEqualTo(1);
+        await Assert.That(await StoredAsync(env, user)).IsEqualTo(NewPassword);
+    }
+
+    private static async Task<HttpResponseMessage> EnterAsync(Env env, Linked user, DateTimeOffset authTime, string sid)
+    {
+        var flow = env.Flow;
+        var spec = new IdTokenSpec { Sub = user.Sub, Email = user.Session.Email, DisplayName = "Lola", AuthTime = authTime, Sid = sid };
+        return (await flow.RunAsync(flow.CreateClient(), spec)).Callback;
+    }
+
+    [Test]
+    public async Task Entrar_tras_el_cambio_cierra_lo_antiguo_y_la_sesion_nueva_sobrevive_a_la_siguiente_pasada()
+    {
+        await using var env = await CreateAsync();
+        var user = await KnownAsync(env);
+        SetPassword(env, user, NewPassword);
+        env.Idp.Sessions[user.Sub] =
+            [new IdpSession("sid-antigua", NewPassword.AddMinutes(-5)), new IdpSession("sid-actual", NewPassword.AddMinutes(-5))];
+
+        var callback = await EnterAsync(env, user, NewPassword.AddSeconds(20), "sid-actual");
+
+        var cookie = Session.RefreshCookieOf(callback);
+        await Assert.That(cookie).IsNotNull();
+        await Assert.That((await user.Session.Get("/api/me")).StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        await Assert.That(await AliveAsync(env, user)).IsFalse();
+        await Assert.That(env.Idp.Count("LogoutSession", "sid-antigua")).IsEqualTo(1);
+        await Assert.That(env.Idp.Count("LogoutSession", "sid-actual")).IsEqualTo(0);
+        await Assert.That(await StoredAsync(env, user)).IsEqualTo(NewPassword);
+        var stamp = await StampAsync(env, user);
+
+        await env.Service().RunOnceAsync(CancellationToken.None);
+
+        await Assert.That(await StampAsync(env, user)).IsEqualTo(stamp);
+        await Assert.That((await Session.RefreshWith(env.Factory.CreateAnonymous(), cookie)).StatusCode).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task Una_entrada_y_la_reconciliacion_a_la_vez_no_cierran_la_sesion_recien_abierta()
+    {
+        await using var env = await CreateAsync();
+        var user = await KnownAsync(env);
+        SetPassword(env, user, NewPassword);
+        env.DateReadCount = 0;
+        env.DateReads.Arm(2);
+
+        var entering = EnterAsync(env, user, NewPassword.AddSeconds(20), "sid-nueva");
+        var reconciling = env.Service().RunOnceAsync(CancellationToken.None);
+        await Task.WhenAll(entering, reconciling);
+        env.DateReads.Disarm();
+
+        await Assert.That(env.DateReadCount).IsEqualTo(2);
+        var cookie = Session.RefreshCookieOf(await entering);
+        await Assert.That((await Session.RefreshWith(env.Factory.CreateAnonymous(), cookie)).StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That((await user.Session.Get("/api/me")).StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        await Assert.That(await StoredAsync(env, user)).IsEqualTo(NewPassword);
+    }
+
+    [Test]
+    public async Task En_dual_la_entrada_no_consulta_la_credencial_ni_rechaza_por_auth_time()
+    {
+        await using var env = await CreateAsync("dual");
+        var user = await LinkAsync(env);
+        SetPassword(env, user, NewPassword);
+
+        var callback = await EnterAsync(env, user, NewPassword.AddDays(-1), "sid");
+
+        await Assert.That(Session.RefreshCookieOf(callback)).IsNotNull();
+        await Assert.That(env.Idp.Count("ListCredentials")).IsEqualTo(0);
+        await Assert.That(await AliveAsync(env, user)).IsTrue();
+    }
+
+    [Test]
+    public async Task En_dual_cambiar_la_contrasena_desde_la_app_no_lee_la_credencial_ni_guarda_la_fecha()
+    {
+        await using var env = await CreateAsync("dual");
+        var user = await LinkAsync(env);
+        SetPassword(env, user, NewPassword);
+        var flow = env.Flow;
+        var cookie = user.Session.RefreshCookie;
+        var started = await flow.StartAsync(flow.CreateClient(), "action=update_password&returnTo=/settings/account", cookie);
+        var spec = new IdTokenSpec { Sub = user.Sub, Email = user.Session.Email, DisplayName = "Lola", AuthTime = NewPassword };
+
+        var callback = await flow.CallbackAsync(flow.CreateClient(), started, spec, cookie, extraQuery: "kc_action_status=success");
+
+        await Assert.That(callback.Headers.Location?.OriginalString).IsEqualTo("/settings/account?password=changed");
+        await Assert.That(env.Idp.Count("ListCredentials")).IsEqualTo(0);
+        await Assert.That(await StoredAsync(env, user)).IsNull();
     }
 }

@@ -21,14 +21,16 @@ public sealed record ReconciliationResult(bool Aborted, int Disabled, int Reacti
 /// familias y desconecta SignalR (una sola vez);</item>
 /// <item>usuario reactivado: limpia la marca;</item>
 /// <item>usuarios de Keycloak sin vínculo y con más de <c>Oidc:OrphanGraceHours</c>: solo se cuentan y se registran sus IDs de
-/// Keycloak, salvo <c>Oidc:DeleteOrphans=true</c>, que los borra.</item>
+/// Keycloak, salvo <c>Oidc:DeleteOrphans=true</c>, que los borra;</item>
+/// <item>solo en <c>oidc</c>, contraseña cambiada en Keycloak: cierra las sesiones (<see cref="IdpPasswordChanges"/>).</item>
 /// </list>
 /// Salvaguarda: si el listado falla, llega vacío o faltan más de <c>Oidc:MaxMissingRatio</c> de los vínculos, no hace nada y
 /// avisa. Un Keycloak mal arrancado o con otro realm no puede dejar a todos sin sesión. Los logs solo llevan IDs.
 /// </summary>
 public sealed class IdpReconciliationService(
     IServiceScopeFactory scopes, IIdpAdminClient idp, RealtimeNotifier notifier, TimeProvider time,
-    IOptions<AuthOptions> auth, IOptions<OidcOptions> oidc, ILogger<IdpReconciliationService> logger) : BackgroundService
+    IOptions<AuthOptions> auth, IOptions<OidcOptions> oidc, IdpPasswordChanges passwords,
+    ILogger<IdpReconciliationService> logger) : BackgroundService
 {
     private const int PageSize = 100;
     private const int MaxPages = 2_000;
@@ -144,7 +146,36 @@ public sealed class IdpReconciliationService(
                 }
             }
         }
+
+        if (auth.Value.Mode == AuthMode.Oidc) await CheckPasswordsAsync(db, idpUsers, ct);
         return new ReconciliationResult(false, disabled, reactivated, orphans.Count, deleted);
+    }
+
+    /// <summary>
+    /// RF-06: una consulta de credenciales por usuario vinculado y activo. El fallo de uno no impide revisar a los demás y
+    /// nunca deshabilita a nadie.
+    /// </summary>
+    private async Task CheckPasswordsAsync(SomosCotorraDbContext db, Dictionary<string, IdpUser> idpUsers, CancellationToken ct)
+    {
+        var active = await (from l in db.UserLogins.AsNoTracking()
+                            join u in db.Users.AsNoTracking() on l.UserId equals u.Id
+                            where l.LoginProvider == Provider && u.DeletedAt == null && u.IdpDisabledAt == null
+                            select new { l.UserId, Sub = l.ProviderKey }).ToListAsync(ct);
+
+        foreach (var link in active)
+        {
+            if (idpUsers.TryGetValue(link.Sub, out var listed) && !listed.Enabled) continue;
+            try
+            {
+                if (await passwords.ReadAsync(link.Sub, ct) is { } changedAt)
+                    await passwords.ApplyAsync(link.UserId, link.Sub, changedAt, null, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("No se pudo comprobar la contraseña del usuario {UserId} en Keycloak ({Kind}).",
+                    link.UserId, ex.GetType().Name);
+            }
+        }
     }
 
     /// <summary>True si <c>GET /users/{id}</c> da 404 o el usuario está deshabilitado. Ante cualquier otra cosa o un error, false.</summary>

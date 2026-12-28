@@ -16,7 +16,8 @@ el corte (sección «Keycloak»). Cadena de peticiones de la API: Caddy → gate
 | `TURN_DOMAIN` | `turn.example.com` | TURN/TLS para redes restrictivas |
 | `S3_DOMAIN` | `files.example.com` | URL prefirmadas de los adjuntos (MinIO) |
 
-Los DNS deben resolver antes del primer arranque: Caddy pide los certificados a Let's Encrypt (HTTP-01 por el 80).
+Los DNS deben resolver antes del primer arranque: Caddy pide los certificados a Let's Encrypt (HTTP-01 por el 80). La recuperación de
+contraseña por correo, opcional, necesita además un proveedor SMTP y sus registros SPF, DKIM y DMARC (ver su sección).
 
 ## Firewall
 
@@ -83,10 +84,16 @@ docker compose -f infra/docker-compose.prod.yml logs -f caddy
 
 La API aplica las migraciones al arrancar. No uses `down -v` en producción: borra los datos.
 
+**Antes de desplegar la versión con la recuperación de contraseña**, lee «Antes de desplegar» y «Desplegar» en «Recuperación de contraseña
+por correo»: exige Compose 2.23.1 o posterior, activa el cierre de sesiones y hay que entrar una vez justo después.
+
 Con el despliegue automático activado (abajo) el clon queda en un tag (*detached HEAD*), así que `git pull` ya no sirve:
 para actualizar a mano, `git fetch --tags && git checkout X.Y.Z` y el mismo `up -d --build`.
 
 ## Despliegue automático al publicar una release
+
+**Antes de publicar la release que trae la recuperación de contraseña**, comprueba Compose (2.23.1 o posterior) en el VPS y, tras el
+despliegue, entra una vez: activa el cierre de sesiones (sección «Recuperación de contraseña por correo»).
 
 Opcional. Al publicar una release (no en cada push a `main`), el job `deploy` de `.github/workflows/release.yml` entra por
 SSH al VPS y ejecuta `infra/deploy.sh`, que:
@@ -278,6 +285,9 @@ hace a mano en el VPS, como `cotorra-deploy`.
 git checkout X.Y.Z                                                  # la versión anterior
 docker compose -f infra/docker-compose.prod.yml up -d --build --wait
 ```
+
+Con la recuperación de contraseña por correo activada, apágala antes de volver a una versión sin ella (sección «Recuperación de
+contraseña por correo»).
 
 Las migraciones **no se deshacen**. Si la versión fallida cambió el esquema, restaura además la copia hecha antes del
 **primer intento** de desplegar esa versión: `./infra/restore.sh <copia>` (ver «Copias de seguridad y restauración»). Cada
@@ -649,7 +659,7 @@ demás.
 
 ### Un usuario pierde el dispositivo (`mfa-reset`)
 
-No hay recuperación por correo (el sistema no envía correos). Un administrador restablece el segundo factor **después de verificar la identidad fuera de
+La recuperación por correo («Recuperación de contraseña por correo») restablece la contraseña, no el segundo factor. Un administrador restablece el segundo factor **después de verificar la identidad fuera de
 banda** (una llamada o un canal que ya conocías de esa persona; nunca solo por el chat de la app). Con su correo, busca su ID y restablécelo:
 
 ```
@@ -710,6 +720,232 @@ entrar, desde Ajustes > Cuenta. La salida solo lleva el ID interno y mensajes fi
 | Un usuario no puede entrar por Keycloak tras el corte | Revisa su ID con `--verify`; si falta el vínculo, vuelve a ejecutar `idp-migrate` (en `oidc` no se puede usar `--sync`) |
 | Keycloak no arranca | `$DC logs keycloak`. Con `AUTH_MODE=local` la app sigue funcionando sin él |
 | Hay que restaurar | `restore.sh` restaura también la base de Keycloak si la copia la trae (sección de copias) |
+
+## Recuperación de contraseña por correo
+
+«¿La olvidaste?» en la pantalla de entrada de Keycloak (plan 015, solo en `oidc`). Keycloak envía un enlace de un solo uso que dura
+15 minutos, pide el segundo factor (app de autenticación, passkey o código de recuperación) y después la contraseña nueva. Sin segundo
+factor, se deniega. **Desplegar la versión no la activa**: hace falta un proveedor de correo y ejecutar un comando. No la actives
+mientras siga abierta la ventana de vuelta atrás a `local`: quien restablezca su contraseña no podría entrar con ella en `local`.
+
+Los comandos de esta sección se ensayaron en una pila de producción local (Compose 5.8.1 y Mailpit como servidor de correo), salvo lo que se
+indica: nada se ha ejecutado en el VPS ni con un proveedor real.
+
+Como en la transición, los comandos se ejecutan desde la raíz del clon con `DC="docker compose -f infra/docker-compose.prod.yml"` y
+exigen Keycloak activo (`COMPOSE_PROFILES=idp` en `infra/.env`).
+
+### Antes de desplegar: versión de Compose del VPS
+
+**Antes de desplegar cualquier versión que incluya esta función** (también antes de publicar la release, si el despliegue automático está
+activado): el compose usa `configs.content`, que existe desde Compose 2.23.1; una versión anterior hace fallar el despliegue **entero**.
+Esa versión cubre también `network_mode: service:` y `run --build`, que usa la activación.
+
+```
+docker compose version     # anótala; configs.content necesita 2.23.1 o posterior
+printf 'services:\n  x:\n    image: scratch\n    configs: [c]\nconfigs:\n  c:\n    content: prueba\n' | docker compose -p cotorra-comprobacion -f - config >/dev/null && echo 'admite configs.content'
+```
+
+La segunda orden no crea nada, y es la que decide. Si da un error (una versión sin soporte responde `Additional property content is not
+allowed`) o no imprime la última frase, actualiza el plugin de Compose antes de desplegar.
+
+### Desplegar: el cierre de sesiones
+
+La versión trae además el cierre de sesiones de la app cuando la contraseña se cambia en Keycloak fuera de «Cambiar contraseña» (por
+correo o desde la consola). No depende del correo y puede desplegarse antes que el resto.
+
+Aun sin activar la recuperación, al desplegar se nota: Keycloak se recrea (la entrada se interrumpe un momento; las sesiones abiertas
+siguen), sus páginas de información y de error enlazan a Cotorra, deja de registrar las trazas de las excepciones y el gateway ya limita la
+ruta de recuperación.
+
+Tras desplegarlo:
+
+1. **Entra una vez justo después.** La API rechaza las entradas sin `auth_time`: si Keycloak no lo enviara, no entraría nadie, y conviene
+   saberlo enseguida (vuelta a la versión anterior en «Volver atrás»).
+2. La detección empieza en la primera pasada completa de la reconciliación, **5 minutos después de cada arranque** (más si Keycloak
+   falla). Esa primera pasada solo anota la fecha de cada contraseña: no cierra nada.
+
+Qué detecta y qué no:
+
+- Un cambio cierra las sesiones en la siguiente entrada de esa persona o, como máximo, en la siguiente pasada (5 minutos).
+- **Un restablecimiento hecho antes de desplegar no se detecta nunca.** Si hubo alguno sospechoso,
+  `$DC run --rm -T api idp-admin revoke-all-sessions --yes`, que cierra las sesiones de **todos**.
+- Restaurar una copia de Keycloak devuelve la contraseña anterior **sin cerrar sesiones**.
+- `idp-migrate --sync` cambia la fecha de las contraseñas: tras una vuelta a `local`, la primera comparación al regresar a `oidc`
+  cerraría esas sesiones.
+- Si sospechas que alguien tiene también el segundo factor de una persona, además de restablecer la contraseña restablece el factor
+  (`idp-admin mfa-reset`, ver «Un usuario pierde el dispositivo», arriba).
+- Sin garantía: una entrada empezada con la contraseña antigua y terminada después del cambio se admite, y un refresh que rota justo
+  durante la revocación sobrevive. Quien tenga la contraseña antigua, el segundo factor y una sesión abierta puede conservarla si
+  manipula la URL de vuelta en los 2 segundos siguientes a un restablecimiento ajeno.
+
+### Proveedor de correo y DNS
+
+Usa un servicio de correo transaccional (o el SMTP de buzones ya contratados) con SMTP autenticado y TLS. No envíes directamente desde
+el VPS: los correos suelen acabar en no deseado. En el proveedor:
+
+- **Verifica el dominio del remitente** con los registros **SPF, DKIM y DMARC** que indique. El DNS puede tardar: empieza pronto.
+- **Desactiva el seguimiento de clics y aperturas.** Con él, el enlace pasaría por los servidores del proveedor.
+- **Fija un tope diario de envío.** El límite de la app es por IP, no por cuenta.
+
+En `infra/.env` (ver `infra/env.prod.example`):
+
+| Variable | Valor |
+|---|---|
+| `SMTP_HOST` | Servidor SMTP |
+| `SMTP_PORT` | `587` con `starttls` o `465` con `ssl`, según el proveedor |
+| `SMTP_SECURITY` | `starttls` o `ssl` (`none` se rechaza en producción) |
+| `SMTP_FROM` | Dirección del remitente, del dominio verificado (el nombre visible es «Cotorra») |
+| `SMTP_USER` | Usuario SMTP |
+| `SMTP_PASSWORD` | Contraseña SMTP. Keycloak la lee de un archivo: no queda en el realm, en las copias ni en `docker inspect` |
+
+Comprueba que el VPS sale por ese puerto (pon tu servidor y tu puerto; solo se ensayó contra un puerto local):
+
+```
+timeout 10 bash -c '</dev/tcp/SMTP_SERVIDOR/587' && echo abierto
+```
+
+### Activar
+
+1. `./infra/backup.sh`.
+2. Con las `SMTP_*` rellenas, recrea Keycloak: `$DC up -d --force-recreate --wait keycloak`. Mientras reinicia no se puede entrar; las
+   sesiones abiertas siguen.
+3. Mira la memoria libre (`free -h`, no ensayado, y `docker stats --no-stream`): el bloque arranca una segunda JVM y, al borrar la cuenta temporal,
+   `kcadm.sh` dentro de Keycloak. En local, Keycloak llegó a 668 MiB de su límite de 1 GiB (por muestreo y sin usuarios); **en el VPS
+   no se ha medido**.
+4. Crea un administrador temporal, comprueba, activa, comprueba otra vez y **borra el administrador**. Los `< /dev/null` no sobran: sin
+   ellos, `run` y `exec` se quedarían con las líneas siguientes del bloque y la cuenta podría no borrarse:
+
+```
+DC="docker compose -f infra/docker-compose.prod.yml"
+export RECOVERY_ADMIN_SECRET="$(openssl rand -hex 32)"
+$DC run --rm --no-deps -T -e RECOVERY_ADMIN_SECRET \
+  -e KC_DB=postgres -e KC_HEALTH_ENABLED=true -e KC_HTTP_RELATIVE_PATH=/idp -e KC_VAULT=file \
+  keycloak bootstrap-admin service --optimized --client-id=cotorra-recovery-tmp \
+  --client-secret:env=RECOVERY_ADMIN_SECRET --no-prompt < /dev/null
+export RECOVERY_SMTP_PASSWORD_READY="$($DC exec -T keycloak bash -c 'f="$KC_VAULT_DIR/cotorra_smtp-password"; [ -f "$f" ] && [ -s "$f" ] && echo true' < /dev/null)"
+$DC run --rm --build --no-deps -T keycloak-recovery --check < /dev/null
+$DC run --rm --no-deps -T keycloak-recovery --apply < /dev/null
+$DC run --rm --no-deps -T keycloak-recovery --check < /dev/null
+# Borra la cuenta temporal. Tiene que decir «Cuenta temporal borrada.» y el último --check, «estado 401».
+$DC exec -T -e RECOVERY_ADMIN_SECRET keycloak bash -c 'set -e; K=/opt/keycloak/bin/kcadm.sh; C="--config /tmp/recovery-kcadm.config"; trap "rm -f /tmp/recovery-kcadm.config" EXIT; KC_CLI_CLIENT_SECRET="$RECOVERY_ADMIN_SECRET" $K config credentials --server http://localhost:8080/idp --realm master --client cotorra-recovery-tmp $C; ID=$($K get clients -r master -q clientId=cotorra-recovery-tmp --fields id --format csv --noquotes $C); $K delete clients/$ID -r master $C; echo "Cuenta temporal borrada."' < /dev/null
+$DC run --rm --no-deps -T keycloak-recovery --check < /dev/null
+unset RECOVERY_ADMIN_SECRET RECOVERY_SMTP_PASSWORD_READY
+```
+
+- El primer `--check` sale con 1 y lista lo que falta: es lo esperado. El segundo debe decir «Todo coincide.».
+- **Nunca ejecutes `bootstrap-admin` dentro del contenedor en marcha** (`exec`): reconstruye Keycloak por dentro y `/idp` da 404 al
+  reiniciarlo. Por eso se usa `run`, que crea un contenedor aparte.
+- **La cuenta temporal se borra siempre, también si el bloque se interrumpe**: tiene rol de administrador en `master`.
+- El borrado está confirmado solo con las **dos** cosas: «Cuenta temporal borrada.» y «estado 401» en el último `--check`. El 401 solo no
+  basta: también sale sin borrar nada si la cuenta era de un intento anterior.
+
+**Si el bloque se interrumpe** y la terminal sigue abierta, ejecuta desde «# Borra la cuenta temporal» hasta el final (usa el secreto, así
+que antes del `unset`). Si la has cerrado, el secreto se ha perdido: borra la cuenta por la consola.
+
+**Si ya había una cuenta `cotorra-recovery-tmp`** de un intento anterior, `bootstrap-admin` no la cambia y **sale con 0**: solo escribe
+`KC-SERVICES0109: Failed to add client 'cotorra-recovery-tmp' ... client with client ID exists`. Después, todos los pasos dan «estado 401»,
+el borrado falla sin decir «Cuenta temporal borrada.» y la cuenta sigue ahí. Bórrala por la consola (realm `master` > *Clients* >
+`cotorra-recovery-tmp` > *Action* > *Delete*) y repite el bloque desde el principio.
+
+### El comando (`keycloak-recovery`)
+
+`keycloak-recovery` es un contenedor de un solo uso (perfil `recovery`: ni `up` ni el despliegue lo arrancan) que configura el realm.
+`--build` en la primera ejecución, porque `run` no reconstruye una imagen que ya existe (tras actualizar la versión, seguiría con la
+anterior). `--no-deps`, porque sin él `run` puede recrear, y así reiniciar, Keycloak.
+
+| Acción | Qué hace |
+|---|---|
+| `--check` | No escribe. Dice qué falta o no coincide (sin direcciones ni valores) |
+| `--apply` | Configura SMTP, tema del correo, duración del enlace, flujo y plazo de entrada, y **activa al final**. Repetible |
+| `--off` | Solo apaga «¿La olvidaste?», sin desplegar ni reiniciar |
+
+Códigos de salida: **0** bien; **1** `--check` con diferencias; **2** configuración no válida o fallo de Keycloak; **64** uso incorrecto.
+
+**Exporta siempre `RECOVERY_SMTP_PASSWORD_READY` antes de `keycloak-recovery`** (la línea del bloque de arriba: dice si el Keycloak en
+marcha tiene la contraseña). Sin ella y con `SMTP_USER`, el comando falla sin tocar el realm; sin ella y con `SMTP_PASSWORD` pero sin
+`SMTP_USER`, **no avisa y configura el correo sin autenticación**.
+
+Tras `--apply`, **la entrada completa tiene que caber en 10 minutos** (contraseña y segundo factor, incluida el alta del primero), y
+`--off` no lo cambia. Si `--check` se queja de `accessCodeLifespanUserAction`, bájalo en la consola (realm `cotorra` > *Realm settings* >
+*Sessions* > «Login action timeout») a 10 minutos o menos.
+
+### Comprobaciones tras activar
+
+1. Con tu cuenta: `/login` > «Entrar» > «¿La olvidaste?», recibe el correo, completa el cambio y entra con la contraseña nueva.
+2. En las cabeceras del correo recibido, SPF, DKIM y DMARC en `pass`, y el enlace apuntando a tu dominio.
+3. Ni direcciones ni enlaces en los logs (las tres órdenes deben dar 0):
+
+   ```
+   $DC logs keycloak gateway api | grep -c '@'
+   $DC logs caddy gateway keycloak api | grep -c 'key=ey'
+   $DC logs keycloak | grep -c -E 'KC-SERVICES00(26|29)'     # fallos de envío
+   ```
+
+4. Avisa a los usuarios: la recuperación **exige el segundo factor** (que guarden sus códigos) y la entrada tiene que completarse en
+   10 minutos.
+
+### Cambiar la contraseña SMTP
+
+Cambia `SMTP_PASSWORD` en `infra/.env` y ejecuta `$DC up -d --force-recreate --wait keycloak`. **Ni `up -d` ni un despliegue la aplican**,
+y los envíos fallarían mientras quien los pide ve el aviso de siempre. **Envía después un correo de prueba** (pide la recuperación de tu
+cuenta). Cambiar `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_FROM` o `SMTP_USER` exige además repetir la activación (`--apply`):
+Keycloak los lee del realm.
+
+### Apagar
+
+Con el comando hace falta otra vez el administrador temporal. Vale todo lo dicho en «Activar» sobre crearlo y borrarlo:
+
+```
+DC="docker compose -f infra/docker-compose.prod.yml"
+export RECOVERY_ADMIN_SECRET="$(openssl rand -hex 32)"
+$DC run --rm --no-deps -T -e RECOVERY_ADMIN_SECRET \
+  -e KC_DB=postgres -e KC_HEALTH_ENABLED=true -e KC_HTTP_RELATIVE_PATH=/idp -e KC_VAULT=file \
+  keycloak bootstrap-admin service --optimized --client-id=cotorra-recovery-tmp \
+  --client-secret:env=RECOVERY_ADMIN_SECRET --no-prompt < /dev/null
+export RECOVERY_SMTP_PASSWORD_READY="$($DC exec -T keycloak bash -c 'f="$KC_VAULT_DIR/cotorra_smtp-password"; [ -f "$f" ] && [ -s "$f" ] && echo true' < /dev/null)"
+$DC run --rm --build --no-deps -T keycloak-recovery --off < /dev/null
+# Borra la cuenta temporal. Tiene que decir «Cuenta temporal borrada.» y el --check, «estado 401».
+$DC exec -T -e RECOVERY_ADMIN_SECRET keycloak bash -c 'set -e; K=/opt/keycloak/bin/kcadm.sh; C="--config /tmp/recovery-kcadm.config"; trap "rm -f /tmp/recovery-kcadm.config" EXIT; KC_CLI_CLIENT_SECRET="$RECOVERY_ADMIN_SECRET" $K config credentials --server http://localhost:8080/idp --realm master --client cotorra-recovery-tmp $C; ID=$($K get clients -r master -q clientId=cotorra-recovery-tmp --fields id --format csv --noquotes $C); $K delete clients/$ID -r master $C; echo "Cuenta temporal borrada."' < /dev/null
+$DC run --rm --no-deps -T keycloak-recovery --check < /dev/null
+unset RECOVERY_ADMIN_SECRET RECOVERY_SMTP_PASSWORD_READY
+```
+
+**En una urgencia** es más rápido por la consola, con tu administrador (túnel SSH, sección «Keycloak»): realm `cotorra` > *Realm
+settings* > pestaña *Login* > apaga «Forgot password». El enlace desaparece y la URL directa deja de enviar correos.
+
+Efecto en la vuelta atrás:
+
+- **Antes de volver a una imagen de la API sin este comando, apágala** (con `--off` o por la consola).
+- Antes de volver a una imagen de Keycloak anterior, apágala: esa imagen no trae el almacén de la contraseña ni el tema del correo.
+- Restaurar una copia anterior del realm pierde la configuración: repite «Activar».
+
+### Ayuda a quien no tiene segundo factor
+
+No puede recuperar la contraseña por correo. **Verifica su identidad fuera de banda** (como en `mfa-reset`) y, en la consola (túnel
+SSH): realm `cotorra` > *Users* > su cuenta > *Credentials* > *Reset password*, con «Temporary» activado. Dásela por otro medio: al entrar
+con ella da de alta el segundo factor, elige su contraseña definitiva y guarda los códigos de recuperación. A quien ha perdido el segundo
+factor, `idp-admin mfa-reset` («Un usuario pierde el dispositivo», arriba).
+
+### Límites, riesgos y fallos de envío
+
+- El gateway admite 10 peticiones a la página de recuperación **cada 15 minutos por IP**: caben 2 o 3 recuperaciones. Después responde un
+  429 en JSON, sin el diseño de la app, hasta que pase la ventana. Varias personas tras la misma IP comparten el cupo.
+- No hay límite por cuenta: salen unos 9 correos cada 15 minutos por IP hacia una misma persona. El freno es el tope diario del proveedor.
+- Riesgos asumidos: un enlace anterior sin usar sigue valiendo hasta caducar; cambiar el correo no anula un enlace ya abierto; quien
+  controle el buzón puede bloquear la cuenta 15 minutos con cinco códigos erróneos; y con el SMTP colgado la respuesta tarda unos 10
+  segundos más si la cuenta existe. En todos los casos, cambiar la contraseña sigue exigiendo el segundo factor.
+- **Un envío fallido no se ve en la pantalla.** Búscalo en el log, que no lleva direcciones ni trazas de excepción (a propósito):
+
+  ```
+  $DC logs --since 24h keycloak | grep -E 'KC-SERVICES00(26|29)'
+  ```
+
+  Revisa entonces el servidor, el puerto, las credenciales (¿se recreó Keycloak tras cambiarlas?) y el panel del proveedor.
+- **Al actualizar Keycloak, repite la prueba de fuga en los logs**: en local, un SMTP que rechace al destinatario repitiendo su dirección,
+  y un enlace abierto con el gateway parado; ningún log debe contener la dirección ni `key=ey`. Los dos ajustes que lo evitan
+  (`QUARKUS_LOG_CONSOLE_JSON_EXCLUDED_KEYS` en el compose y el filtro `log` del Caddyfile) dependen de la versión.
+- Los correos que un administrador envíe desde la consola de Keycloak (p. ej. «Send email» de acciones) dicen «12 horas minutos»: es un
+  error de la traducción de Keycloak, igual con todos los temas.
 
 ## Copias de seguridad y restauración
 

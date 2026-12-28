@@ -75,11 +75,34 @@ El script comprueba el `.env`, levanta la base de datos, construye la API y Keyc
    npm run dev
    ```
 
+## Recuperación de contraseña por correo
+
+«¿La olvidaste?» (plan 015) funciona en local con Mailpit, un buzón de pruebas del compose: ningún correo sale a Internet y se leen en
+http://127.0.0.1:8025. El script la activa en el realm (paso 5c). A mano, con Keycloak en marcha:
+
+```powershell
+$env:RECOVERY_SMTP_PASSWORD_READY = docker compose -f infra/docker-compose.yml exec -T keycloak bash -c '[ -f $KC_VAULT_DIR/cotorra_smtp-password ] && [ -s $KC_VAULT_DIR/cotorra_smtp-password ] && echo true'
+docker compose -f infra/docker-compose.yml run --rm --build --no-deps -T keycloak-recovery --check
+docker compose -f infra/docker-compose.yml run --rm --no-deps -T keycloak-recovery --apply
+Remove-Item Env:RECOVERY_SMTP_PASSWORD_READY -ErrorAction SilentlyContinue
+```
+
+`--check` sale con 1 si falta algo. Solo si quieres apagar la función:
+
+```powershell
+docker compose -f infra/docker-compose.yml run --rm --build --no-deps -T keycloak-recovery --off
+```
+
+Usa el administrador local (`KEYCLOAK_ADMIN_BOOTSTRAP_PASSWORD`), así que no
+hace falta crear uno temporal. Para recuperar una cuenta hace falta que tenga segundo factor. La guía para producción está en
+[PRODUCCION.md](PRODUCCION.md), «Recuperación de contraseña por correo».
+
 ## Direcciones
 
 - Aplicación: http://localhost:5173
 - Keycloak por el gateway: http://localhost:8080/idp
 - Keycloak directo y consola de administración (solo local): http://127.0.0.1:8090
+- Buzón de correo de pruebas (Mailpit): http://127.0.0.1:8025
 
 ## Qué funciona y qué no
 

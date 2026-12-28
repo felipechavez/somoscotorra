@@ -33,6 +33,9 @@ public sealed class SharedKeycloak
 
     public static Task<SharedKeycloak> GetAsync() => Instance.Value;
 
+    /// <summary>Contraseña del administrador inicial del contenedor (generada en cada ejecución).</summary>
+    public string BootstrapPassword { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
     /// <summary>Base de la Admin API y del realm, p. ej. <c>http://127.0.0.1:49152/idp</c>.</summary>
     public string BaseUrl { get; private set; } = string.Empty;
     public string AdminSecret { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
@@ -55,7 +58,7 @@ public sealed class SharedKeycloak
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { dir.Delete(true); } catch (IOException) { } };
         var container = new ContainerBuilder(Image)
             .WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap")
-            .WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", Convert.ToHexString(RandomNumberGenerator.GetBytes(16)))
+            .WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", kc.BootstrapPassword)
             .WithEnvironment("KC_HTTP_RELATIVE_PATH", "/idp")
             .WithEnvironment("KC_HEALTH_ENABLED", "true")
             .WithEnvironment("KC_HOSTNAME_STRICT", "false")
@@ -163,6 +166,36 @@ public sealed class SharedKeycloak
         {
             BaseUrl = BaseUrl, Realm = Realm, ClientId = AdminClientId, ClientSecret = AdminSecret, RequestTimeoutSeconds = 20,
         }), TimeProvider.System);
+
+    // ---- Admin API como administrador del realm master (idp-admin recovery) -------------------------------------------------
+
+    /// <summary>Petición a la Admin API (ruta relativa a <c>/admin/realms</c>) con el administrador inicial.</summary>
+    public async Task<(int Status, JsonNode? Body)> MasterAsync(HttpMethod method, string path, JsonNode? body = null)
+    {
+        using var http = NewHttp();
+        using var login = await http.PostAsync($"{BaseUrl}/realms/master/protocol/openid-connect/token",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "password", ["client_id"] = "admin-cli", ["username"] = "bootstrap", ["password"] = BootstrapPassword,
+            }));
+        login.EnsureSuccessStatusCode();
+        var token = JsonNode.Parse(await login.Content.ReadAsStringAsync())!["access_token"]!.GetValue<string>();
+        using var request = new HttpRequestMessage(method, $"{BaseUrl}/admin/realms{path}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        using var response = await http.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        return ((int)response.StatusCode, text.Length > 0 && text[0] is '{' or '[' ? JsonNode.Parse(text) : null);
+    }
+
+    /// <summary>Importa el realm de prueba con otro nombre, para cambiarlo sin tocar el que comparten las demás pruebas.</summary>
+    public async Task ImportRealmAsync(string name)
+    {
+        var realm = BuildRealm(this);
+        realm["realm"] = name;
+        var (status, _) = await MasterAsync(HttpMethod.Post, "", realm);
+        if (status != 201) throw new InvalidOperationException($"No se pudo importar el realm: {status}");
+    }
 
     public async Task<string> LogsAsync() { var (o, e) = await Container.GetLogsAsync(); return o + e; }
 

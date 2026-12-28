@@ -175,3 +175,156 @@ describe("mensajes", () => {
     expect(msgStr("accountTemporarilyDisabledMessage")).toBe(msgStr("invalidUserMessage"));
   });
 });
+
+describe("recuperación por correo", () => {
+  const forgot = () => screen.queryByRole("link", { name: "¿La olvidaste?" });
+  const realm = { resetPasswordAllowed: true };
+  const url = { loginAction: "/accion", loginUrl: "/entrar", loginResetCredentialsUrl: "/recuperar" };
+  const reachable = (container: HTMLElement) => {
+    const controls = [...container.querySelectorAll<HTMLElement>("main :is(input:not([type=hidden]), button, a[href])")];
+    expect(controls.length).toBeGreaterThan(0);
+    for (const control of controls) expect(control.tabIndex).toBe(0);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(container.querySelector("[style]")).toBeNull();
+    return controls.length;
+  };
+
+  it("la entrada ofrece «¿La olvidaste?» con la función activa", async () => {
+    const { container } = await renderPage("login.ftl", { realm, url });
+    expect(forgot()?.getAttribute("href")).toBe("/recuperar");
+    // Correo, contraseña, ojo, «¿La olvidaste?», «Entrar» y «Regístrate».
+    expect(reachable(container)).toBe(6);
+  });
+
+  it("no la ofrece con la función apagada", async () => {
+    await renderPage("login.ftl", { realm: { resetPasswordAllowed: false }, url });
+    expect(forgot()).toBeNull();
+  });
+
+  it("no la ofrece al reautenticar", async () => {
+    await renderPage("login.ftl", { realm, url, usernameHidden: true });
+    expect(forgot()).toBeNull();
+  });
+
+  it("la página envía `username` a la acción de Keycloak y permite volver", async () => {
+    const { container } = await renderPage("login-reset-password.ftl", { url, auth: {} });
+    expect(title()).toBe("Recupera tu contraseña.");
+    const field = input("Correo electrónico");
+    expect(field.name).toBe("username");
+    const send = screen.getByRole("button", { name: "Enviar enlace" }) as HTMLButtonElement;
+    expect(send.form?.getAttribute("action")).toBe("/accion");
+    expect(send.form?.getAttribute("method")).toBe("post");
+    type("Correo electrónico", "usuario@example.com");
+    expect(submitted(send)).toEqual({ username: "usuario@example.com" });
+    expect(screen.getByRole("link", { name: "Volver" }).getAttribute("href")).toBe("/entrar");
+    expect(reachable(container)).toBe(3);
+    fireEvent.submit(send.form!);
+    expect((screen.getByRole("button", { name: "Enviando…" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("muestra el error de Keycloak en el campo, una sola vez", async () => {
+    await renderPage("login-reset-password.ftl", {
+      url,
+      auth: {},
+      messagesPerField: fieldErrors({ username: "Escribe tu correo electr&oacute;nico." }),
+      message: { type: "error", summary: "Escribe tu correo electrónico." },
+    });
+    expect(description(input("Correo electrónico"))).toBe("Escribe tu correo electrónico.");
+    expect(input("Correo electrónico").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getAllByText("Escribe tu correo electrónico.")).toHaveLength(1);
+  });
+
+  /** Los textos del tema, los mismos que el servidor pone en `message.summary`. */
+  const themeMessages = async () => {
+    const kcContext = mockContext("login.ftl");
+    const { result } = renderHook(() => useI18n({ kcContext }));
+    await waitFor(() => expect(result.current.i18n.isFetchingTranslations).toBe(false));
+    return result.current.i18n.msgStr;
+  };
+
+  it("el aviso de correo enviado se anuncia como estado y no confirma que la cuenta exista", async () => {
+    const summary = (await themeMessages())("emailSentMessage");
+    expect(summary).toBe(
+      "Si hay una cuenta con ese correo, recibirás un enlace para elegir una contraseña nueva. Caduca en 15 minutos. Revisa también el correo no deseado.",
+    );
+    await renderPage("login.ftl", { realm, url, message: { type: "success", summary } });
+    expect(screen.getByRole("status").textContent).toBe(summary);
+    expect(screen.getByRole("status").className).toBe("kc-notice");
+  });
+
+  it.each(["info", "warning"])("un mensaje `%s` sigue como texto de ayuda, sin recuadro", async (type) => {
+    await renderPage("login.ftl", { realm, url, message: { type, summary: "Aviso" } });
+    expect(screen.getByRole("status").className).toBe("hint");
+  });
+
+  it("el enlace caducado y el usado tienen texto propio que invita a pedir otro", async () => {
+    const msg = await themeMessages();
+    for (const key of ["expiredActionMessage", "expiredActionTokenNoSessionMessage", "expiredActionTokenSessionExistsMessage"] as const) {
+      expect(msg(key)).toContain("Para pedir otro, entra en Cotorra y pulsa «¿La olvidaste?».");
+    }
+    expect(msg("expiredActionMessage")).toContain("ya se ha usado");
+    expect(msg("expiredActionTokenNoSessionMessage")).toContain("ha caducado");
+  });
+
+  it.each([
+    ["sin cliente", { client: undefined }],
+    ["con un cliente sin URL", { client: { clientId: "cotorra-api", baseUrl: undefined } }],
+  ])("la página de error %s enlaza a /login", async (_, overrides) => {
+    const { container } = await renderPage("error.ftl", { message: { type: "error", summary: "Este enlace ha caducado." }, ...overrides });
+    expect(screen.getByRole("alert").textContent).toBe("Este enlace ha caducado.");
+    expect(screen.getByRole("link", { name: "Volver a Cotorra" }).getAttribute("href")).toBe("/login");
+    reachable(container);
+  });
+
+  it("la página de error con URL la conserva, y con `skipLink` no enlaza", async () => {
+    const message = { type: "error", summary: "Error" };
+    await renderPage("error.ftl", { message, client: { baseUrl: "/inicio" } });
+    expect(screen.getByRole("link", { name: "Volver a Cotorra" }).getAttribute("href")).toBe("/inicio");
+    cleanup();
+    await renderPage("error.ftl", { message, client: { baseUrl: undefined }, skipLink: true });
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  const info = { messageHeader: undefined, requiredActions: undefined, pageRedirectUri: undefined, actionUri: undefined, skipLink: false };
+
+  const updated = { ...info, messageHeader: "accountUpdatedTitle", message: { type: "success", summary: "Tu cuenta se ha actualizado." } };
+
+  it("al terminar se lee «Contraseña cambiada» y se puede volver a Cotorra", async () => {
+    const { container } = await renderPage("info.ftl", { ...updated, client: { clientId: "cotorra-api", baseUrl: undefined } });
+    expect(title()).toBe("Contraseña cambiada");
+    expect(screen.getByRole("status").textContent).toContain("en el navegador o en la app de escritorio");
+    expect(screen.getByRole("link", { name: "Volver a Cotorra" }).getAttribute("href")).toBe("/login");
+    reachable(container);
+  });
+
+  it("una acción enviada por un administrador no dice que se haya cambiado la contraseña", async () => {
+    const server = { "x-keycloakify": { messages: { accountUpdatedTitle: "Cuenta actualizada" }, realmMessageBundleUserProfile: {}, realmMessageBundleTermsKey: {} } };
+    await renderPage("info.ftl", { ...updated, ...server, client: { clientId: "_system", baseUrl: undefined }, skipLink: true });
+    await waitFor(() => expect(title()).toBe("Cuenta actualizada"));
+    expect(screen.getByRole("status").textContent).toBe("Tu cuenta se ha actualizado.");
+  });
+
+  it.each([
+    ["otro encabezado", "otroEncabezado"],
+    ["ningún encabezado", undefined],
+  ])("con el cliente de la app y %s no dice «Contraseña cambiada»", async (_, messageHeader) => {
+    await renderPage("info.ftl", { ...info, messageHeader, message: { type: "info", summary: "Aviso" }, client: { clientId: "cotorra-api" } });
+    expect(document.body.textContent).not.toContain("Contraseña cambiada");
+    expect(document.body.textContent).toContain("Aviso");
+  });
+
+  it.each([
+    [{ pageRedirectUri: "/destino" }, "Volver a Cotorra", "/destino"],
+    [{ actionUri: "/seguir" }, "Continuar", "/seguir"],
+    [{ client: { baseUrl: "/inicio" } }, "Volver a Cotorra", "/inicio"],
+  ])("la información con URL (%o) sigue igual", async (overrides, name, href) => {
+    await renderPage("info.ftl", { ...info, message: { type: "info", summary: "Aviso" }, ...overrides });
+    expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("la información con `skipLink` no enlaza", async () => {
+    await renderPage("info.ftl", { ...info, message: { type: "info", summary: "Aviso" }, client: { baseUrl: undefined }, skipLink: true });
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+});

@@ -37,6 +37,14 @@ public sealed class GatewayRateLimitingOptions
     public int IdpLoginPermitLimit { get; set; } = 20;
 
     public int IdpLoginWindowSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Peticiones a la página de recuperación de contraseña (login-actions/reset-credentials) por IP y ventana, con
+    /// cualquier método: repetir su GET reenvía el correo. Aparte del límite de formularios.
+    /// </summary>
+    public int IdpResetPermitLimit { get; set; } = 10;
+
+    public int IdpResetWindowSeconds { get; set; } = 900;
 }
 
 /// <summary>

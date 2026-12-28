@@ -172,6 +172,8 @@ services.AddSingleton<IIdpAdminClient, KeycloakAdminClient>();
 // Bajas pendientes (outbox) y reconciliación con Keycloak. Los bucles solo trabajan en dual y oidc.
 services.AddSingleton<IdpDeletionService>();
 services.AddHostedService(sp => sp.GetRequiredService<IdpDeletionService>());
+// Cierre de sesiones por un cambio de contraseña hecho en Keycloak (reconciliación y callback).
+services.AddSingleton<IdpPasswordChanges>();
 services.AddSingleton<IdpReconciliationService>();
 services.AddHostedService(sp => sp.GetRequiredService<IdpReconciliationService>());
 

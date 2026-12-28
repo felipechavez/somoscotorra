@@ -44,6 +44,8 @@ builder.Services.AddOptions<GatewayRateLimitingOptions>()
         "RateLimiting: GlobalPermitLimit y GlobalWindowSeconds deben ser mayores que 0.")
     .Validate(o => !o.Enabled || (o.IdpLoginPermitLimit > 0 && o.IdpLoginWindowSeconds > 0),
         "RateLimiting: IdpLoginPermitLimit y IdpLoginWindowSeconds deben ser mayores que 0.")
+    .Validate(o => !o.Enabled || (o.IdpResetPermitLimit > 0 && o.IdpResetWindowSeconds > 0),
+        "RateLimiting: IdpResetPermitLimit y IdpResetWindowSeconds deben ser mayores que 0.")
     .ValidateOnStart();
 builder.Services.AddRateLimiter(limiter =>
 {
@@ -72,6 +74,20 @@ builder.Services.AddRateLimiter(limiter =>
             {
                 PermitLimit = options.IdpLoginPermitLimit,
                 Window = TimeSpan.FromSeconds(options.IdpLoginWindowSeconds),
+                QueueLimit = 0,
+            });
+    });
+    // Recuperación de contraseña (ruta "idp-reset", todos los métodos): cada petición puede enviar un correo.
+    limiter.AddPolicy("idp-reset", context =>
+    {
+        var options = context.RequestServices.GetRequiredService<IOptions<GatewayRateLimitingOptions>>().Value;
+        if (!options.Enabled) return RateLimitPartition.GetNoLimiter("off");
+        return RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = options.IdpResetPermitLimit,
+                Window = TimeSpan.FromSeconds(options.IdpResetWindowSeconds),
                 QueueLimit = 0,
             });
     });

@@ -5,7 +5,7 @@ import { fieldError } from "../text";
 import type { Props } from "./types";
 
 export default function Login({ kcContext, i18n, Template, classes }: Props<"login.ftl">) {
-  const { url, messagesPerField, login, usernameHidden, auth } = kcContext;
+  const { url, realm, messagesPerField, login, usernameHidden, auth } = kcContext;
   const [busy, setBusy] = useState(false);
   // Keycloak no dice cuál de los dos falla: el mensaje va en la contraseña y los dos quedan marcados.
   const error = fieldError(messagesPerField, "password") ?? fieldError(messagesPerField, "username");
@@ -40,6 +40,12 @@ export default function Login({ kcContext, i18n, Template, classes }: Props<"log
           />
         )}
         <PasswordInput label="Contraseña" name="password" autoComplete="current-password" autoFocus={usernameHidden === true} error={error} />
+        {/* Al reautenticar ya hay sesión y la app ofrece «Cambiar contraseña». */}
+        {realm.resetPasswordAllowed && !usernameHidden && (
+          <p className="kc-forgot">
+            <a href={url.loginResetCredentialsUrl}>¿La olvidaste?</a>
+          </p>
+        )}
         <input type="hidden" name="credentialId" value={auth.selectedCredential ?? ""} />
         <button type="submit" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button>
       </form>

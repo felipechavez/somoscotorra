@@ -97,6 +97,20 @@ public class ConfigurationTests
     }
 
     [Test]
+    public async Task La_ruta_de_recuperacion_tiene_su_politica_propia_para_todos_los_metodos()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = new GatewayFactory(backend);
+        _ = factory.CreateClient();
+
+        var route = factory.Services.GetRequiredService<IConfiguration>().GetSection("ReverseProxy:Routes:idp-reset");
+
+        await Assert.That(route["RateLimiterPolicy"]).IsEqualTo("idp-reset");
+        await Assert.That(route["Match:Path"]).IsEqualTo("/idp/realms/cotorra/login-actions/reset-credentials");
+        await Assert.That(route.GetSection("Match:Methods").Exists()).IsFalse();
+    }
+
+    [Test]
     public async Task El_activity_timeout_es_explicito_y_mayor_que_el_sondeo_de_signalr()
     {
         await using var backend = await FakeBackend.StartAsync();

@@ -193,6 +193,9 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_LOG_CONSOLE_OUTPUT: json
+      # La traza de la excepción puede llevar la dirección que el servidor SMTP repite al rechazarla (plan 015, poc.md, Q6).
+      # Quita las trazas de todas las excepciones. Es una propiedad de Quarkus: repetir la prueba al actualizar Keycloak.
+      QUARKUS_LOG_CONSOLE_JSON_EXCLUDED_KEYS: exception
       # Con el nivel por defecto, esas dos clases escriben correos en WARN (poc.md, P12). Repetir al actualizar Keycloak.
       KC_LOG_LEVEL: "info,org.keycloak.services.resources.admin.UserResource:error,org.keycloak.services.resources.admin.UsersResource:error"
       JAVA_OPTS_KC_HEAP: -Xms64m -Xmx768m
@@ -202,6 +205,12 @@ services:
       IDP_ADMIN_CLIENT_SECRET: ${IDP_ADMIN_CLIENT_SECRET}
       # RP ID de WebAuthn (passkeys): el dominio de la app. Cambiarlo invalida las passkeys registradas.
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      # Contraseña SMTP: archivo montado desde `configs` (abajo). El realm solo guarda ${vault.smtp-password}.
+      KC_VAULT_DIR: /opt/keycloak/vault
+    configs:
+      # Compose no recrea el contenedor si solo cambia la contraseña: hace falta `up -d --force-recreate keycloak`.
+      - source: smtp-password
+        target: /opt/keycloak/vault/cotorra_smtp-password
     mem_limit: 1g
     ports:
       - "127.0.0.1:8090:8080"
@@ -213,6 +222,46 @@ services:
       retries: 10
       start_period: 40s
     restart: unless-stopped
+
+  # Recuperación de contraseña por correo (plan 015): configura el realm con `idp-admin recovery`. No arranca con `up`
+  # (perfil). Con Keycloak en marcha:
+  # docker compose -f infra/docker-compose.yml run --rm --build --no-deps -T keycloak-recovery --apply|--check|--off
+  # Antes hay que exportar RECOVERY_SMTP_PASSWORD_READY leído del Keycloak en marcha (paso 5c de levantar-local.ps1):
+  # sin él, una contraseña SMTP sin SMTP_USER no se detecta.
+  keycloak-recovery:
+    profiles: ["recovery"]
+    build:
+      context: ../api
+    # Comparte la red de Keycloak: las credenciales del administrador no cruzan la red de Docker.
+    network_mode: "service:keycloak"
+    entrypoint: ["dotnet", "SomosCotorra.Api.dll", "idp-admin", "recovery"]
+    environment:
+      IdpAdmin__BaseUrl: http://localhost:8080/idp
+      IdpAdmin__Realm: cotorra
+      # Administrador local de Keycloak. Solo en este servicio, nunca en `api`.
+      Recovery__AdminUsername: admin
+      Recovery__AdminPassword: ${KEYCLOAK_ADMIN_BOOTSTRAP_PASSWORD}
+      # Lo pone quien ejecuta el comando: true si el Keycloak en marcha tiene la contraseña SMTP en su almacén.
+      Recovery__SmtpPasswordReady: ${RECOVERY_SMTP_PASSWORD_READY-}
+      # Sin SMTP_* en infra/.env, el correo va a Mailpit. La contraseña no llega a este contenedor.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURITY: ${SMTP_SECURITY:-none}
+      SMTP_FROM: ${SMTP_FROM:-cotorra@example.com}
+      SMTP_USER: ${SMTP_USER-}
+
+  # Servidor de correo de prueba, solo en desarrollo: no envía nada fuera. El SMTP (1025) queda en la red interna y el
+  # buzón se consulta en http://127.0.0.1:8025.
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped
+
+configs:
+  # Vacía sin SMTP_PASSWORD (con `secrets.environment`, `up` fallaría sin la variable).
+  smtp-password:
+    content: ${SMTP_PASSWORD:-}
 
 volumes:
   postgres-data:

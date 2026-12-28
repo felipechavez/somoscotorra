@@ -60,7 +60,7 @@ public sealed class KeycloakAdminClient(
             ["username"] = email,
             ["email"] = email,
             ["enabled"] = true,
-            // No hay SMTP: el correo se da por verificado porque la invitación ya acreditó a la persona (RF-29).
+            // El correo se da por verificado porque la invitación ya acreditó a la persona (RF-29).
             ["emailVerified"] = true,
             ["attributes"] = Attributes(displayName, localUserId),
             ["credentials"] = new JsonArray(new JsonObject { ["type"] = "password", ["value"] = password, ["temporary"] = false }),

@@ -16,7 +16,7 @@
 - **Pantalla compartida** a 1080p, con audio del sistema si el navegador lo permite y varias transmisiones a la vez.
 - **Cifrado de extremo a extremo** opcional en los canales de voz, con una contraseña por canal que el servidor nunca conoce.
 - **Moderación:** expulsar, vetar, silenciar, desconectar, cortar una pantalla y consultar el registro de acciones.
-- **Cuenta:** nombre, avatar, correo, contraseña, cierre de todas las sesiones y borrado de la cuenta. Con Keycloak, además, segundo factor obligatorio (app de autenticación, códigos de recuperación y passkeys).
+- **Cuenta:** nombre, avatar, correo, contraseña, cierre de todas las sesiones y borrado de la cuenta. Con Keycloak, además, segundo factor obligatorio (app de autenticación, códigos de recuperación y passkeys) y, si la activas, recuperación de la contraseña por correo.
 - **App de escritorio para Windows:** ejecutable portable con push-to-talk global, bandeja, notificaciones, inicio con Windows y actualización automática.
 
 El registro es cerrado: hace falta un código de invitación. Solo el primer usuario de una instalación vacía puede registrarse sin él.
@@ -73,7 +73,7 @@ En `oidc`, la web lleva a Keycloak en `/idp` (**mismo origen** que la app: la ve
 `id_token` y abre su propia sesión (JWT de 15 minutos y cookie de refresh), así que SignalR, LiveKit y `GET /api/me` no cambian. El registro está
 cerrado: la cuenta la crea la API (`POST /api/auth/oidc/register`) con una invitación y la persona entra después por Keycloak, donde activa su app de autenticación. Las
 operaciones sensibles (cambiar contraseña o correo, borrar la cuenta, quitar un factor) exigen una reautenticación reciente: el JWT lleva
-la marca `rat`. En producción Keycloak está **apagado** hasta el corte: ver [infra/PRODUCCION.md](infra/PRODUCCION.md) y, para el entorno local con
+la marca `rat`. La recuperación de contraseña por correo necesita un proveedor SMTP y se activa aparte (desplegar no la activa). En producción Keycloak está **apagado** hasta el corte: ver [infra/PRODUCCION.md](infra/PRODUCCION.md) y, para el entorno local con
 Keycloak, [infra/DESARROLLO-LOCAL.md](infra/DESARROLLO-LOCAL.md). Endpoints y subcomandos (`idp-migrate`, `idp-admin`) en [docs/referencia.md](docs/referencia.md).
 
 ## Producción
