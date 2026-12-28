@@ -93,6 +93,8 @@ Lo que **no** queda garantizado:
 
 ### RF-07 Correo de recuperación
 
+Cambiado en parte el 27-12-2026: el correo HTML lleva una imagen, el logo ([ficha 018](../018-correo-de-recuperacion-con-logo/odd.md)).
+
 Criterios de aceptación:
 
 - Asunto «Restablece tu contraseña de Cotorra», en español, con versión HTML y de texto plano y el mismo contenido.

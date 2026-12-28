@@ -187,7 +187,7 @@ Propuestas por el plan que **no** se le plantearon expresamente al usuario. Se c
 - **D-11 SMTP solo por entorno** (`SMTP_*` en `infra/.env`). La contraseña se lee del almacén (*vault*) de Keycloak, para que no acabe en su base ni en las copias, que no van cifradas. La prueba de concepto lo confirmó (Q8). Coste: cambiarla obliga a recrear Keycloak con `--force-recreate`.
 - **D-12 El comando es idempotente y la única definición del flujo**, `idp-admin recovery` (D-27), tanto en local como en producción. Cambiar el JSON no cambia un realm ya importado (`infra/PRODUCCION.md:444-445`).
 - **D-15 Solo modo `oidc`.** En `local` y `dual` no aparece y no se crea ninguna alternativa.
-- **D-18 El correo no lleva el nombre visible, la dirección ni imágenes.** El nombre lo elige el usuario y podría usarse para colar texto engañoso.
+- **D-18 El correo no lleva el nombre visible, la dirección ni imágenes.** El nombre lo elige el usuario y podría usarse para colar texto engañoso. Cambiada en parte el 27-12-2026: el correo HTML lleva una imagen, el logo ([ficha 018](../018-correo-de-recuperacion-con-logo/odd.md)).
 - **D-19 Los correos nuevos tampoco se verifican**, ni en el registro ni al cambiar el correo de la cuenta. Vale el mismo razonamiento de D-05. Consecuencia: quien escriba mal su correo no podrá recuperarse solo.
 - **D-20 Sin avisos por correo** del tipo «tu contraseña ha cambiado».
 - **D-26 `--off` no devuelve el plazo de entrada a 30 minutos.** Solo apaga la recuperación: los 600 s protegen la entrada normal, que sigue en uso.
