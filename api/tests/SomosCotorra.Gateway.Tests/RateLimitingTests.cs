@@ -341,4 +341,166 @@ public class RateLimitingTests
 
         await Assert.That(message).Contains("IdpLogin");
     }
+
+    // ---- Recuperación de contraseña (plan 015, RNF-02) -----------------------------------------------------------------
+
+    private const string Reset = "/idp/realms/cotorra/login-actions/reset-credentials";
+
+    private static async Task<HttpStatusCode> SendAsync(HttpClient http, HttpMethod method, string path, string? forwardedFor = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (forwardedFor is not null) request.Headers.Add("X-Forwarded-For", forwardedFor);
+        using var response = await http.SendAsync(request);
+        return response.StatusCode;
+    }
+
+    private static async Task SpendResetAsync(HttpClient http, int count = 10)
+    {
+        for (var i = 0; i < count; i++)
+            await Assert.That(await SendAsync(http, i % 2 == 0 ? HttpMethod.Get : HttpMethod.Post, Reset + "?tab_id=x"))
+                .IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task La_recuperacion_admite_10_peticiones_en_15_minutos_mezclando_get_y_post()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        var http = factory.CreateClient();
+
+        await SpendResetAsync(http);
+
+        await Assert.That(backend.Count).IsEqualTo(10);
+        var options = factory.Services.GetRequiredService<IOptions<GatewayRateLimitingOptions>>().Value;
+        await Assert.That(options.IdpResetPermitLimit).IsEqualTo(10);
+        await Assert.That(options.IdpResetWindowSeconds).IsEqualTo(900);
+    }
+
+    [Test]
+    [Arguments("GET")]
+    [Arguments("POST")]
+    [Arguments("HEAD")]
+    [Arguments("PUT")]
+    [Arguments("DELETE")]
+    [Arguments("OPTIONS")]
+    public async Task La_peticion_11_a_la_recuperacion_da_429_con_cualquier_metodo_y_no_llega_a_keycloak(string method)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        var http = factory.CreateClient();
+        await SpendResetAsync(http);
+
+        await Assert.That(await SendAsync(http, new HttpMethod(method), Reset)).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(backend.Count).IsEqualTo(10);
+    }
+
+    [Test]
+    public async Task Tras_un_post_los_get_repetidos_se_cortan_al_agotar_el_cupo()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        var http = factory.CreateClient();
+        await SendAsync(http, HttpMethod.Post, Reset);
+
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 40; i++) statuses.Add(await SendAsync(http, HttpMethod.Get, Reset + "?client_id=x"));
+
+        await Assert.That(statuses.Count(s => s == HttpStatusCode.OK)).IsEqualTo(9);
+        await Assert.That(statuses.Count(s => s == HttpStatusCode.TooManyRequests)).IsEqualTo(31);
+        await Assert.That(backend.Count).IsEqualTo(10);
+    }
+
+    [Test]
+    [Arguments(Reset + "/")]
+    [Arguments("/idp/realms/cotorra/login-actions/reset%2Dcredentials")]
+    [Arguments("/idp/realms/cotorra/login%2Dactions/reset-credentials")]
+    [Arguments("/IDP/Realms/Cotorra/LOGIN-ACTIONS/Reset-Credentials")]
+    public async Task Las_variantes_de_la_ruta_de_recuperacion_comparten_el_cupo(string path)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        var http = factory.CreateClient();
+        await SpendResetAsync(http);
+
+        await Assert.That(await SendAsync(http, HttpMethod.Get, path)).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(await SendAsync(http, HttpMethod.Post, path)).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(backend.Count).IsEqualTo(10);
+    }
+
+    [Test]
+    [Arguments(Reset + ";x=1")]
+    [Arguments("/idp/realms/cotorra/login-actions//reset-credentials")]
+    public async Task Los_post_de_variantes_que_no_son_la_ruta_siguen_bajo_el_limite_de_formularios(string path)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["RateLimiting:IdpLoginPermitLimit"] = "2";
+        var http = factory.CreateClient();
+
+        await Assert.That(await PostAsync(http, path)).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await PostAsync(http, path)).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await PostAsync(http, path)).IsEqualTo(HttpStatusCode.TooManyRequests);
+    }
+
+    [Test]
+    public async Task El_limite_de_entrada_y_el_de_recuperacion_no_se_gastan_entre_si()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["RateLimiting:IdpLoginPermitLimit"] = "2";
+        var http = factory.CreateClient();
+
+        await SpendResetAsync(http);
+        await Assert.That(await PostAsync(http)).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await PostAsync(http)).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await PostAsync(http)).IsEqualTo(HttpStatusCode.TooManyRequests);
+
+        await using var other = WithIdp(backend);
+        other.Settings["RateLimiting:IdpLoginPermitLimit"] = "1";
+        var client = other.CreateClient();
+        await PostAsync(client);
+        await Assert.That(await PostAsync(client)).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await SpendResetAsync(client);
+    }
+
+    [Test]
+    public async Task Otra_ip_y_las_demas_rutas_no_se_ven_afectadas_por_el_cupo_de_recuperacion()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["ForwardedHeaders:Enabled"] = "true";
+        factory.Settings["ForwardedHeaders:KnownProxies:0"] = "127.0.0.1";
+        var http = factory.CreateClient();
+        for (var i = 0; i < 10; i++) await SendAsync(http, HttpMethod.Get, Reset, "203.0.113.1");
+
+        await Assert.That(await SendAsync(http, HttpMethod.Get, Reset, "203.0.113.1")).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(await SendAsync(http, HttpMethod.Get, Reset, "203.0.113.2")).IsEqualTo(HttpStatusCode.OK);
+        foreach (var path in new[] { "/idp/realms/cotorra/login-actions/action-token?key=x", "/idp/realms/cotorra/login-actions/required-action", "/api/x" })
+            await Assert.That(await SendAsync(http, HttpMethod.Get, path, "203.0.113.1")).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task Con_el_limite_desactivado_la_recuperacion_no_tiene_limite()
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend);
+        factory.Settings["RateLimiting:Enabled"] = "false";
+        factory.Settings["RateLimiting:IdpResetPermitLimit"] = "0";
+        var http = factory.CreateClient();
+
+        for (var i = 0; i < 15; i++)
+            await Assert.That(await SendAsync(http, HttpMethod.Get, Reset)).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    [Arguments("RateLimiting:IdpResetPermitLimit", "0")]
+    [Arguments("RateLimiting:IdpResetPermitLimit", "-1")]
+    [Arguments("RateLimiting:IdpResetWindowSeconds", "0")]
+    [Arguments("RateLimiting:IdpResetWindowSeconds", "-5")]
+    public async Task Un_limite_de_recuperacion_no_positivo_impide_arrancar(string key, string value)
+    {
+        var message = await StartupErrorAsync(s => s[key] = value);
+
+        await Assert.That(message).Contains("IdpReset");
+    }
 }

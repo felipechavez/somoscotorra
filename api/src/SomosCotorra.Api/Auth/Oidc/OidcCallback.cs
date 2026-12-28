@@ -21,6 +21,10 @@ internal static class OidcCallback
     /// <summary>Nivel mínimo de autenticación (<c>acr</c>) que da la contraseña más el segundo factor.</summary>
     public const int RequiredAcrLevel = 2;
 
+    // Keycloak fija auth_time al terminar el flujo, así que en un cambio de contraseña propio dista 0 o 1 s del createdDate
+    // (medido en 26.8.2: 59 y 1 de 60). Si dista más, la contraseña la puso otra cosa y la fecha no se da por conocida.
+    private const long OwnPasswordChangeSeconds = 2;
+
     // Margen entre el reloj de la API y el de Keycloak al comparar auth_time con el inicio del flujo.
     private static readonly TimeSpan AuthTimeSkew = TimeSpan.FromSeconds(5);
 
@@ -107,6 +111,27 @@ internal static class OidcCallback
             return failure;
         }
 
+        // RF-06 (solo en oidc): al entrar, la autenticación no puede ser anterior al último cambio de contraseña. Sin esto, una
+        // sesión de SSO que siguiera viva recuperaría el acceso. Va antes del alta para no gastar la invitación al rechazar.
+        var options = sp.GetRequiredService<IOptions<AuthOptions>>().Value;
+        var passwords = sp.GetRequiredService<IdpPasswordChanges>();
+        DateTimeOffset? passwordChangedAt = null;
+        if (purpose == OidcEndpoints.PurposeLogin && options.Mode == AuthMode.Oidc
+            && linked is not { DeletedAt: not null } && linked is not { IdpDisabledAt: not null })
+        {
+            // Si Keycloak no responde, la entrada sigue (lo corrige la reconciliación), salvo que ya se supiera de un cambio.
+            passwordChangedAt = await TryReadPasswordDateAsync(passwords, linked?.Id, sub, logger, ct);
+            var latest = linked?.IdpPasswordChangedAt is { } stored && !(passwordChangedAt >= stored) ? stored : passwordChangedAt;
+            if (!TryAuthTime(principal, out var authenticatedAt)
+                || (latest is { } changed && authenticatedAt.ToUnixTimeSeconds() < changed.ToUnixTimeSeconds()))
+            {
+                logger.LogInformation("Acceso OIDC anterior al último cambio de contraseña o sin auth_time: rechazado (usuario {UserId}).",
+                    linked?.Id);
+                await CloseIdpSessionAsync(sp.GetRequiredService<IIdpAdminClient>(), linked?.Id, SessionId(principal), logger, ct);
+                return failure;
+            }
+        }
+
         User user;
         if (linked is null)
         {
@@ -137,7 +162,6 @@ internal static class OidcCallback
 
         if (linked is not null) await SyncEmailAsync(users, user, principal.FindFirstValue("email"), logger);
 
-        var options = sp.GetRequiredService<IOptions<AuthOptions>>().Value;
         switch (purpose)
         {
             case OidcEndpoints.PurposeReauth:
@@ -160,6 +184,8 @@ internal static class OidcCallback
                 logger.LogInformation("Acción de segundo factor OIDC del usuario {UserId}: {Result}.", user.Id, mfaResult);
                 return ReturnTo.WithQuery(returnTo, "mfa", mfaResult);
             default:
+                // Primero se cierran las sesiones anteriores al cambio y después se abre la nueva.
+                if (passwordChangedAt is { } changedAt) await passwords.ApplyAsync(user.Id, sub, changedAt, SessionId(principal), ct);
                 await AuthEndpoints.StartSessionAsync(user, tokens, http, options, ct, SessionId(principal));
                 logger.LogInformation("Sesión OIDC abierta para el usuario {UserId}.", user.Id);
                 return returnTo;
@@ -169,7 +195,10 @@ internal static class OidcCallback
     /// <summary>
     /// Cambio de contraseña con <c>UPDATE_PASSWORD</c> (RF-11). Con <c>kc_action_status=success</c>: rota el stamp, revoca las
     /// demás familias, cierra en Keycloak las demás sesiones (mejor esfuerzo) y desconecta SignalR. Con <c>cancelled</c> o
-    /// cualquier otro valor no cambia nada. Un estado falso solo provoca más revocación: va en el sentido seguro.
+    /// cualquier otro valor no cambia nada. El estado viaja en la URL y se puede falsear: por eso la fecha nueva solo se guarda,
+    /// y la sesión actual sobrevive a la reconciliación, si la contraseña se puso al terminar este mismo flujo
+    /// (<see cref="OwnPasswordChangeSeconds"/>). Queda un residuo: quien cancele y falsee el estado en esos segundos tras un
+    /// restablecimiento ajeno conserva su sesión.
     /// </summary>
     private static async Task<string> ChangePasswordAsync(
         HttpContext http, User user, UserManager<User> users, TokenService tokens, ClaimsPrincipal principal, Guid familyId,
@@ -183,12 +212,21 @@ internal static class OidcCallback
             return ReturnTo.WithQuery(returnTo, "password", status == "cancelled" ? "cancelled" : "error");
         }
 
+        // La fecha de la contraseña nueva se lee antes de revocar, para guardarla justo después: la reconciliación no debe tomarla por externa.
+        var passwords = http.RequestServices.GetRequiredService<IdpPasswordChanges>();
+        var changedAt = http.RequestServices.GetRequiredService<IOptions<AuthOptions>>().Value.Mode == AuthMode.Oidc
+            ? await TryReadPasswordDateAsync(passwords, user.Id, principal.FindFirstValue("sub")!, logger, ct)
+            : null;
+
         // Lo local primero y sin depender de Keycloak: tras esto ninguna otra sesión puede refrescar ni usar su JWT.
         var stamp = await users.UpdateSecurityStampAsync(user);
         if (!stamp.Succeeded)
             logger.LogWarning("No se pudo rotar el sello de seguridad del usuario {UserId} ({Error}); las demás familias se revocan igualmente.",
                 user.Id, stamp.Errors.FirstOrDefault()?.Code ?? "desconocido");
         await tokens.RevokeAllAsync(user.Id, familyId, ct);
+        // Sin esto la reconciliación cerraría la sesión que se conserva. Solo si el sello se rotó y el cambio es de este flujo:
+        // si no, que la cierre ella.
+        if (stamp.Succeeded && changedAt is { } at && ChangedInThisFlow(principal, at)) await passwords.RememberAsync(user.Id, at, ct);
         await http.RequestServices.GetRequiredService<RealtimeNotifier>().DisconnectUserAsync(user.Id);
 
         // Después, las demás sesiones de Keycloak. Se conservan la de esta familia y la del id_token actual.
@@ -201,15 +239,54 @@ internal static class OidcCallback
         return ReturnTo.WithQuery(returnTo, "password", "changed");
     }
 
-    /// <summary>Cierra en Keycloak todas las sesiones del usuario salvo las de <paramref name="keep"/>. Mejor esfuerzo, solo IDs en el log.</summary>
+    private static bool ChangedInThisFlow(ClaimsPrincipal principal, DateTimeOffset changedAt) =>
+        TryAuthTime(principal, out var authTime)
+        && authTime.ToUnixTimeSeconds() - changedAt.ToUnixTimeSeconds() is >= 0 and <= OwnPasswordChangeSeconds;
+
+    /// <summary>Fecha de la contraseña en Keycloak, o null si no tiene o no se puede leer.</summary>
+    private static async Task<DateTimeOffset?> TryReadPasswordDateAsync(
+        IdpPasswordChanges passwords, Guid? userId, string idpUserId, ILogger logger, CancellationToken ct)
+    {
+        try
+        {
+            return await passwords.ReadAsync(idpUserId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("No se pudo leer la fecha de la contraseña del usuario {UserId} en Keycloak ({Kind}).", userId, ex.GetType().Name);
+            return null;
+        }
+    }
+
+    /// <summary>Cierra en Keycloak una sesión concreta. Mejor esfuerzo, solo IDs en el log.</summary>
+    private static async Task CloseIdpSessionAsync(
+        IIdpAdminClient idp, Guid? userId, string? sessionId, ILogger logger, CancellationToken ct)
+    {
+        if (sessionId is null) return;
+        try
+        {
+            await idp.LogoutSessionAsync(sessionId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("No se pudo cerrar una sesión de Keycloak del usuario {UserId} ({Kind}).", userId, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Cierra en Keycloak todas las sesiones del usuario salvo las de <paramref name="keep"/> y, si se indica
+    /// <paramref name="keepStartedFrom"/>, las iniciadas desde ese segundo. Mejor esfuerzo, solo IDs en el log.
+    /// </summary>
     internal static async Task CloseOtherIdpSessionsAsync(
-        IIdpAdminClient idp, Guid userId, string idpUserId, ISet<string> keep, ILogger logger, CancellationToken ct)
+        IIdpAdminClient idp, Guid userId, string idpUserId, ISet<string> keep, ILogger logger, CancellationToken ct,
+        DateTimeOffset? keepStartedFrom = null)
     {
         try
         {
             foreach (var session in await idp.ListUserSessionsAsync(idpUserId, ct))
             {
                 if (keep.Contains(session.Id)) continue;
+                if (keepStartedFrom is { } since && session.Start.ToUnixTimeSeconds() >= since.ToUnixTimeSeconds()) continue;
                 try
                 {
                     await idp.LogoutSessionAsync(session.Id, ct);

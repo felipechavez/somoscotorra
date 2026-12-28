@@ -197,6 +197,7 @@ Las pruebas de voz (`e2e/voz.spec.ts`) usan el LiveKit real del compose y el mic
 - Puesta en marcha: `AUTH_MODE=oidc` en `infra/.env`, `AUTH_COOKIE_SECURE=false` y `RATE_LIMITING_ENABLED=false` como siempre, y la base **vacía** (`docker compose -f infra/docker-compose.yml down -v` y `up -d --build`): el usuario base se registra por el formulario de la app y el primer usuario no necesita invitación. Un realm ya importado con una versión anterior del JSON (con el registro abierto) hay que reimportarlo (ver `infra/DESARROLLO-LOCAL.md`). Con un usuario base propio: `E2E_BASE_EMAIL`, `E2E_BASE_PASSWORD` y `E2E_BASE_TOTP_SECRET` (la clave base32 de su app de autenticación).
 - Segundo factor: el generador TOTP de `web/e2e/keycloak.ts` es el de RFC 6238 con `node:crypto`, sin dependencias. Keycloak rechaza un código usado dos veces y admite el paso anterior y el siguiente, así que cada cuenta recuerda los pasos gastados. Las passkeys usan el autenticador virtual de Chromium (CDP `WebAuthn.addVirtualAuthenticator`), sin hardware.
 - `e2e/keycloak.spec.ts` (registro cerrado con invitación, sin invitación y con correo repetido, formulario de la app con indicador de fortaleza, que Keycloak no ofrece su propio registro, cambio de contraseña, reautenticación para el correo) y `e2e/mfa.spec.ts` (TOTP, código erróneo, códigos de recuperación, passkey, quitar un factor, regenerar los códigos y `mfa-reset`) solo corren en `oidc`; en `local` y `dual` se saltan. Las pruebas del formulario de contraseña de la app se saltan en `oidc` (su equivalente está en esos archivos).
+- `e2e/recuperacion.spec.ts` (recuperación por correo, solo `oidc`) lee el correo de Mailpit por su API (`E2E_MAILPIT_URL`, por defecto `http://127.0.0.1:8025`) y necesita la recuperación activada en el realm (`idp-admin recovery --apply`; lo hace `infra/levantar-local.ps1`, ver `infra/DESARROLLO-LOCAL.md`). Tras borrar la base o reimportar el realm hay que activarla otra vez.
 - La prueba de `mfa-reset` ejecuta `idp-admin`: define `E2E_IDP_ADMIN_COMMAND` con el comando que lo lanza contra esta API (p. ej. `docker compose -f infra/docker-compose.yml run --rm -T api idp-admin`); sin él se salta.
 - Para no chocar con otra instancia de Vite, `E2E_PORT` cambia el puerto (y `VITE_API_TARGET` apunta al gateway de ese stack); el origen web debe coincidir con `WEB_ORIGIN` del compose, porque de él salen la URI de retorno de OIDC y el `KC_HOSTNAME`.
 
@@ -219,6 +220,13 @@ JWT (con `sst` y, tras una reautenticación, `rat`) y cookie de refresh de siemp
 
 `local` y `dual` conservan `POST /api/auth/register`, `/login`, `/refresh` y `/logout`; en `oidc` solo siguen `refresh` y `logout`. `logout` cierra también la sesión de SSO en Keycloak (mejor esfuerzo).
 
+**Recuperación de contraseña por correo** (plan 015, solo `oidc`, apagada hasta activarla). La hace Keycloak: «¿La olvidaste?» en su entrada,
+correo con un enlace de un solo uso (15 minutos), segundo factor obligatorio y contraseña nueva; no abre sesión. No tiene endpoints en la API.
+La API cierra las sesiones de la app cuando la contraseña cambia fuera de «Cambiar contraseña» (por correo o desde la consola): compara la fecha de
+la credencial en cada entrada y en la reconciliación, y rechaza las entradas autenticadas antes del cambio o sin `auth_time`. El gateway limita
+`/idp/realms/cotorra/login-actions/reset-credentials`, con cualquier método, a 10 peticiones por 15 minutos e IP. Activación, apagado y límites de lo
+que detecta: [PRODUCCION.md](../infra/PRODUCCION.md), «Recuperación de contraseña por correo».
+
 **Reconciliación y borrado.** Un servicio en segundo plano (cada `Oidc__ReconcileMinutes`, 5; no hace nada en `local`) compara los vínculos locales con Keycloak: expulsa a quien
 ya no está en Keycloak o está deshabilitado y, con `Oidc__DeleteOrphans=true` (fijo en producción; por defecto `false`), borra de Keycloak a quien no tenga perfil local pasadas
 `Oidc__OrphanGraceHours` (24 h). Salvaguardas: un listado vacío o con más del 10 % de ausencias (`Oidc__MaxMissingRatio`) no actúa. Borrar la cuenta en la app la borra también en Keycloak (con reintentos).
@@ -230,6 +238,7 @@ ya no está en Keycloak o está deshabilitado y, con `Oidc__DeleteOrphans=true` 
 | `idp-migrate [--dry-run] [--sync]` | Crea en Keycloak los usuarios locales con su hash importado (Identity v3) y los vincula. Idempotente. `--dry-run` no escribe. `--sync` sobrescribe en Keycloak contraseña, correo y nombre con los locales (no vale en `oidc`) |
 | `idp-migrate --verify` | Comprueba vínculo, usuario habilitado y contraseña de cada usuario activo; informa de quién tiene segundo factor. Salida 1 si hay huecos |
 | `idp-migrate --report-local-gaps [--since <ISO 8601>]` | Cuentas que la base local no puede atender si se vuelve a `local` (sin hash local o con la contraseña cambiada en Keycloak después de `--since`) |
+| `idp-admin recovery --apply\|--check\|--off` | Activa, comprueba o apaga la recuperación por correo en el realm. Se ejecuta con el servicio de compose `keycloak-recovery`, con un administrador de `master` y las `SMTP_*`. Salida 0, 1 (`--check` con diferencias), 2 o 64 |
 | `idp-admin mfa-reset <userId>` | Borra los segundos factores de un usuario, revoca sus sesiones y cierra su SSO |
 | `idp-admin revoke-all-sessions --yes` | Rota el sello de seguridad y revoca los refresh de **todos** los usuarios (sin `--yes`, no cambia nada y sale con 64) |
 | `idp-admin local-password-reset <userId>` | Fija una contraseña local nueva (red de seguridad de la vuelta atrás; no toca Keycloak). La contraseña se lee de la entrada estándar, nunca por argumento; cumple la política (10 a 128), quita el bloqueo, revoca sesiones y no quita `IdpDisabledAt` |

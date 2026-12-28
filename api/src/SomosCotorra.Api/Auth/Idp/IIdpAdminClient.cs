@@ -39,7 +39,7 @@ public interface IIdpAdminClient
     Task<string> CreateUserAsync(string email, string displayName, string localUserId, CancellationToken ct);
 
     /// <summary>
-    /// Alta cerrada (RF-29): crea el usuario con correo verificado (<c>emailVerified=true</c>, no hay SMTP), los atributos
+    /// Alta cerrada (RF-29): crea el usuario con correo verificado (<c>emailVerified=true</c>), los atributos
     /// <c>displayName</c> y <c>cotorra_user_id</c> y la contraseña recibida como credencial no temporal, y devuelve su id de
     /// Keycloak. La contraseña solo viaja en el cuerpo de esta petición: nunca va a un mensaje, una excepción ni un log.
     /// Errores tipados en <see cref="IdpAdminException"/>: 400 con <see cref="IdpAdminException.Field"/> <c>password</c> (Keycloak

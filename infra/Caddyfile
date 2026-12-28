@@ -24,6 +24,17 @@
 	servers :80 {
 		protocols h1
 	}
+	# El enlace de recuperación de contraseña lleva en `key` un JWT con el correo, y los errores de reverse_proxy registran la
+	# petición completa (plan 015, poc.md, Q6): se oculta en la URL y en Referer.
+	log default {
+		format filter {
+			request>uri query {
+				replace key REDACTED
+			}
+			request>headers>Referer regexp key=[^&]+ key=REDACTED
+			wrap json
+		}
+	}
 
 	layer4 {
 		:443 {

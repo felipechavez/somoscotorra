@@ -80,6 +80,25 @@ public sealed class IdpAdminOptions
     public int RequestTimeoutSeconds { get; set; } = 3;
 }
 
+/// <summary>Credencial y datos de <c>idp-admin recovery</c>. Solo los lee ese comando: la API en servicio no los enlaza.</summary>
+public sealed class RecoveryOptions
+{
+    public const string Section = "Recovery";
+
+    /// <summary>Administrador local del realm <c>master</c> (desarrollo).</summary>
+    public string AdminUsername { get; set; } = string.Empty;
+    public string AdminPassword { get; set; } = string.Empty;
+
+    /// <summary>Cuenta de servicio temporal del realm <c>master</c> (producción).</summary>
+    public string AdminClientId { get; set; } = string.Empty;
+    public string AdminClientSecret { get; set; } = string.Empty;
+
+    /// <summary><c>true</c> si el Keycloak en marcha tiene la contraseña SMTP en su almacén (D-30).</summary>
+    public string SmtpPasswordReady { get; set; } = string.Empty;
+
+    public bool UsesServiceAccount => AdminClientId.Length > 0 && AdminClientSecret.Length > 0;
+}
+
 public sealed class RateLimitingOptions
 {
     public const string Section = "RateLimiting";

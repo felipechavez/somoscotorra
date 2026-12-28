@@ -550,4 +550,113 @@ public class OidcAccountTests
         await Assert.That(await DeletionService(new FixedTime(now.AddMinutes(2))).RunOnceAsync(CancellationToken.None)).IsEqualTo(1);
         await Assert.That(Idp.Count("DeleteUser", sub)).IsEqualTo(1);
     }
+
+    // ================= RF-06: el cambio desde la app conserva la sesión actual =================
+
+    private static readonly DateTimeOffset OldPassword = new(2026, 5, 1, 8, 0, 0, 123, TimeSpan.Zero);
+
+    private void SetPassword(string sub, DateTimeOffset at) => Idp.Credentials[sub] = [new IdpCredential("cred", "password", null, at)];
+
+    private Task<DateTimeOffset?> StoredDateAsync(Guid userId) =>
+        Factory.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.IdpPasswordChangedAt).SingleAsync());
+
+    /// <summary>Una pasada de reconciliación en la que Keycloak lista a todos los vinculados de la fixture.</summary>
+    private async Task ReconcileAsync()
+    {
+        var subs = await Factory.WithDbAsync(db => db.UserLogins.Select(l => l.ProviderKey).ToListAsync());
+        foreach (var sub in subs) Idp.Users[sub] = new IdpUser(sub, null, null, true);
+        await Factory.Services.GetRequiredService<IdpReconciliationService>().RunOnceAsync(CancellationToken.None);
+    }
+
+    /// <summary>Usuario con la fecha de su contraseña ya anotada y, después, una contraseña nueva en Keycloak.</summary>
+    private async Task<(JoinedUser User, DateTimeOffset Changed)> ChangedInKeycloakAsync()
+    {
+        var user = await JoinAsync(fx);
+        SetPassword(user.Sub, OldPassword);
+        await ReconcileAsync();
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(OldPassword);
+        var changed = OldPassword.AddDays(3).AddMilliseconds(864); // .987: se compara en segundos enteros
+        SetPassword(user.Sub, changed);
+        return (user, changed);
+    }
+
+    /// <summary>id_token de la sesión actual con un <c>auth_time</c> a tantos segundos del de la contraseña (null: sin él).</summary>
+    private static IdTokenSpec ChangeSpec(JoinedUser user, DateTimeOffset changed, int? seconds) =>
+        Spec(user.Sub, user.Email) with
+        {
+            Sid = user.Sid,
+            AuthTime = DateTimeOffset.FromUnixTimeSeconds(changed.ToUnixTimeSeconds() + (seconds ?? 0)),
+            OmitAuthTime = seconds is null,
+        };
+
+    [Test]
+    [Arguments(0, true)]
+    [Arguments(2, true)]     // justo dentro del margen
+    [Arguments(3, false)]    // justo fuera
+    [Arguments(60, false)]   // «success» falseado tras un restablecimiento anterior
+    [Arguments(-1, false)]   // autenticación anterior a la contraseña
+    [Arguments(null, false)] // sin auth_time
+    public async Task Con_success_la_fecha_solo_se_guarda_si_la_contrasena_es_de_este_flujo(int? seconds, bool own)
+    {
+        var (user, changed) = await ChangedInKeycloakAsync();
+
+        var callback = await PasswordCallbackAsync(user, user.RefreshCookie, "success", spec: ChangeSpec(user, changed, seconds));
+
+        await Assert.That(Location(callback)).IsEqualTo("/settings/account?password=changed");
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(own ? changed : OldPassword);
+        var session = own ? null : await RefreshSessionAsync(fx, user.RefreshCookie);
+        await ReconcileAsync();
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(changed);
+        if (session is null)
+        {
+            await Assert.That(await RefreshWorksAsync(user.RefreshCookie)).IsTrue();
+        }
+        else
+        {
+            await Assert.That((await session.Get("/api/me")).StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+            await Assert.That(await RefreshWorksAsync(session.RefreshCookie)).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task Cambiar_la_contrasena_desde_la_app_guarda_la_fecha_y_la_siguiente_pasada_conserva_la_sesion()
+    {
+        var (user, changed) = await ChangedInKeycloakAsync();
+
+        var callback = await PasswordCallbackAsync(user, user.RefreshCookie, "success", spec: ChangeSpec(user, changed, 0));
+
+        await Assert.That(Location(callback)).IsEqualTo("/settings/account?password=changed");
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(changed);
+        var stamp = await StampAsync(user.UserId);
+        await ReconcileAsync();
+        await Assert.That(await StampAsync(user.UserId)).IsEqualTo(stamp);
+        await Assert.That(await RefreshWorksAsync(user.RefreshCookie)).IsTrue();
+    }
+
+    [Test]
+    public async Task Si_al_cambiarla_desde_la_app_no_se_puede_leer_la_fecha_la_siguiente_pasada_cierra_la_sesion()
+    {
+        var (user, _) = await ChangedInKeycloakAsync();
+        Idp.FailOps["ListCredentials"] = new IdpAdminException("Keycloak respondió 500.");
+
+        var callback = await PasswordCallbackAsync(user, user.RefreshCookie, "success");
+
+        await Assert.That(Location(callback)).IsEqualTo("/settings/account?password=changed");
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(OldPassword);
+        Idp.FailOps.Clear();
+        await ReconcileAsync();
+        await Assert.That(await RefreshWorksAsync(user.RefreshCookie)).IsFalse();
+    }
+
+    [Test]
+    public async Task Si_al_cambiarla_desde_la_app_no_se_rota_el_sello_no_se_guarda_la_fecha()
+    {
+        var (user, changed) = await ChangedInKeycloakAsync();
+
+        fx.Fault.Armed = true;
+        try { await PasswordCallbackAsync(user, user.RefreshCookie, "success", spec: ChangeSpec(user, changed, 0)); }
+        finally { fx.Fault.Armed = false; }
+
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(OldPassword);
+    }
 }

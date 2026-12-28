@@ -10,6 +10,7 @@ import LoginConfigTotp from "./pages/LoginConfigTotp";
 import LoginOtp from "./pages/LoginOtp";
 import LoginRecoveryAuthnCodeConfig from "./pages/LoginRecoveryAuthnCodeConfig";
 import LoginRecoveryAuthnCodeInput from "./pages/LoginRecoveryAuthnCodeInput";
+import LoginResetPassword from "./pages/LoginResetPassword";
 import LoginUpdatePassword from "./pages/LoginUpdatePassword";
 import Register from "./pages/Register";
 import SelectAuthenticator from "./pages/SelectAuthenticator";
@@ -29,6 +30,7 @@ export default function KcPage({ kcContext }: { kcContext: KcContext }) {
   function page() {
     switch (kcContext.pageId) {
       case "login.ftl": return <Login {...common} kcContext={kcContext} />;
+      case "login-reset-password.ftl": return <LoginResetPassword {...common} kcContext={kcContext} />;
       case "register.ftl": return <Register {...common} kcContext={kcContext} />;
       case "login-update-password.ftl": return <LoginUpdatePassword {...common} kcContext={kcContext} />;
       case "error.ftl": return <ErrorPage {...common} kcContext={kcContext} />;

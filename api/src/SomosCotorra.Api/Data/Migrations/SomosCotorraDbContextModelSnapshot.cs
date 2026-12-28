@@ -275,6 +275,9 @@ namespace SomosCotorra.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("IdpDisabledAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("IdpPasswordChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("boolean");
 

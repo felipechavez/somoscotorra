@@ -78,12 +78,15 @@ public static class IdpCommandHost
         var config = builder.Configuration;
         services.AddOptions<AuthOptions>().Bind(config.GetSection(AuthOptions.Section));
         services.AddOptions<IdpAdminOptions>().Bind(config.GetSection(IdpAdminOptions.Section));
+        services.AddOptions<RecoveryOptions>().Bind(config.GetSection(RecoveryOptions.Section));
         services.AddDbContext<SomosCotorraDbContext>(options =>
             options.UseNpgsql(config.GetConnectionString("Default") ?? throw new InvalidOperationException("Falta ConnectionStrings:Default.")));
         // Identity (hasher, validadores y UserManager) con las mismas opciones que la API: lo usa local-password-reset.
         services.AddIdentityCore<User>(IdentitySetup.Configure).AddEntityFrameworkStores<SomosCotorraDbContext>();
         services.AddHttpClient(KeycloakAdminClient.HttpClientName).ConfigureHttpClient((sp, client) =>
             client.Timeout = TimeSpan.FromSeconds(Math.Max(1, sp.GetRequiredService<IOptions<IdpAdminOptions>>().Value.RequestTimeoutSeconds)));
+        // idp-admin recovery: se ejecuta a mano y guarda el realm entero, así que admite más que los 3 s de las llamadas normales.
+        services.AddHttpClient(RecoveryAdminApi.HttpClientName).ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(30));
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IIdpAdminClient, KeycloakAdminClient>();
         configure?.Invoke(builder);

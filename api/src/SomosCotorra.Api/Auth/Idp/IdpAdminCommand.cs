@@ -8,7 +8,7 @@ using SomosCotorra.Api.Data;
 namespace SomosCotorra.Api.Auth.Idp;
 
 /// <summary>
-/// <c>idp-admin</c> (RF-27): <c>mfa-reset &lt;userId&gt;</c>, <c>revoke-all-sessions --yes</c> y
+/// <c>idp-admin</c> (RF-27): <c>recovery</c> (plan 015, en <see cref="IdpRecoveryCommand"/>), <c>mfa-reset &lt;userId&gt;</c>, <c>revoke-all-sessions --yes</c> y
 /// <c>local-password-reset &lt;userId&gt;</c> (red de seguridad de la vuelta atrás, decisión 21). Como son un proceso aparte no
 /// pueden cerrar las conexiones de SignalR: caen en la siguiente reconciliación de stamps o con el reinicio de la API. Las
 /// salidas solo llevan IDs internos y totales.
@@ -22,12 +22,16 @@ public static class IdpAdminCommand
     public const string Usage =
         "Uso: idp-admin mfa-reset <userId>\n" +
         "     idp-admin revoke-all-sessions --yes\n" +
-        "     idp-admin local-password-reset <userId>   (la contraseña nueva se lee de la entrada estándar; nunca por argumento)";
+        "     idp-admin local-password-reset <userId>   (la contraseña nueva se lee de la entrada estándar; nunca por argumento)\n" +
+        "     idp-admin recovery --apply|--check|--off";
 
     public static async Task<int> RunAsync(
         string[] args, IServiceProvider services, TextWriter output, CancellationToken ct,
         TextReader? input = null, bool? interactive = null)
     {
+        if (args is ["recovery", .. var recovery])
+            return await IdpRecoveryCommand.RunAsync(recovery, services, output, ct);
+
         if (args is ["local-password-reset", var rawLocalId])
         {
             if (!Guid.TryParse(rawLocalId, out var localId))

@@ -17,6 +17,14 @@ const builder = i18nBuilder
       accountPermanentlyDisabledMessage: "Usuario o contraseña incorrectos.",
       accountTemporarilyDisabledMessageTotp: "El código de autenticación no es válido.",
       accountPermanentlyDisabledMessageTotp: "El código de autenticación no es válido.",
+      // Recuperación por correo (plan 015). El aviso es igual exista o no la cuenta: no debe confirmarlo (RNF-01).
+      emailSentMessage:
+        "Si hay una cuenta con ese correo, recibirás un enlace para elegir una contraseña nueva. Caduca en 15 minutos. Revisa también el correo no deseado.",
+      missingUsernameMessage: "Escribe tu correo electrónico.",
+      expiredActionTokenNoSessionMessage: "Este enlace ha caducado. Para pedir otro, entra en Cotorra y pulsa «¿La olvidaste?».",
+      expiredActionTokenSessionExistsMessage: "Este enlace ha caducado. Para pedir otro, entra en Cotorra y pulsa «¿La olvidaste?».",
+      // Sirve tanto para el enlace ya usado como para el que caduca a mitad del recorrido.
+      expiredActionMessage: "Este enlace ya se ha usado o ha caducado. Para pedir otro, entra en Cotorra y pulsa «¿La olvidaste?».",
       // Passkeys: Keycloak 26.8 no trae en español los errores nuevos y Keycloakify las llama «clave de seguridad».
       "webauthn-display-name": "Passkey",
       "webauthn-help-text": "Confirma con tu huella, tu cara, el PIN del equipo o una llave de seguridad.",

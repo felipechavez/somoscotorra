@@ -761,4 +761,146 @@ public class OidcTests(OidcFixture fx)
         var callback = await flow.CallbackAsync(flow.CreateClient(), started, Spec());
         await Assert.That(Location(callback)).IsEqualTo("/privado");
     }
+
+    // ================= RF-06: la entrada frente al último cambio de contraseña =================
+
+    // Fecha ficticia del cambio, con milisegundos como el createdDate de Keycloak.
+    private static readonly DateTimeOffset PasswordChanged = new(2026, 5, 20, 8, 0, 10, 700, TimeSpan.Zero);
+
+    private void SetPassword(string sub, DateTimeOffset at) =>
+        Factory.IdpAdmin.Credentials[sub] = [new SomosCotorra.Api.Auth.Idp.IdpCredential("cred", "password", null, at)];
+
+    private Task<DateTimeOffset?> StoredDateAsync(Guid userId) =>
+        Factory.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.IdpPasswordChangedAt).SingleAsync());
+
+    private async Task<HttpResponseMessage> EnterAsync(Joined user, string sid, DateTimeOffset? authTime, bool omit = false) =>
+        (await Flow.RunAsync(Flow.CreateClient(),
+            Spec(user.Sub, user.Email) with { Sid = sid, AuthTime = authTime, OmitAuthTime = omit })).Callback;
+
+    private async Task<bool> RefreshWorksAsync(string cookie) =>
+        (await Session.RefreshWith(Factory.CreateAnonymous(), cookie)).StatusCode == HttpStatusCode.OK;
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Una_autenticacion_anterior_al_cambio_o_sin_auth_time_no_abre_sesion_y_cierra_esa_sesion_de_keycloak(bool omit)
+    {
+        var user = await JoinAsync();
+        SetPassword(user.Sub, PasswordChanged);
+        var families = await FamiliesAsync(user.UserId);
+        var sid = Guid.NewGuid().ToString();
+
+        var callback = await EnterAsync(user, sid, PasswordChanged.AddMinutes(-3), omit);
+
+        await Assert.That(Location(callback)).IsEqualTo("/login?error=oidc");
+        await Assert.That(Session.RefreshCookieOf(callback)).IsNull();
+        await Assert.That(await FamiliesAsync(user.UserId)).IsEqualTo(families);
+        await Assert.That(Factory.IdpAdmin.Count("LogoutSession", sid)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task El_mismo_segundo_del_cambio_se_admite_y_el_anterior_se_rechaza()
+    {
+        var user = await JoinAsync();
+        SetPassword(user.Sub, PasswordChanged);
+        var sameSecond = DateTimeOffset.FromUnixTimeSeconds(PasswordChanged.ToUnixTimeSeconds());
+
+        var before = await EnterAsync(user, "sid-antes", sameSecond.AddSeconds(-1));
+        var same = await EnterAsync(user, "sid-mismo", sameSecond);
+
+        await Assert.That(Location(before)).IsEqualTo("/login?error=oidc");
+        await Assert.That(Session.RefreshCookieOf(before)).IsNull();
+        await Assert.That(Location(same)).IsEqualTo("/");
+        await Assert.That(Session.RefreshCookieOf(same)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Sin_fecha_guardada_la_entrada_la_anota_y_no_cierra_nada()
+    {
+        var user = await JoinAsync();
+        await Assert.That(await StoredDateAsync(user.UserId)).IsNull();
+        SetPassword(user.Sub, PasswordChanged);
+
+        var callback = await EnterAsync(user, "sid-2", DateTimeOffset.UtcNow);
+
+        await Assert.That(Session.RefreshCookieOf(callback)).IsNotNull();
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(PasswordChanged);
+        await Assert.That(await RefreshWorksAsync(user.RefreshCookie)).IsTrue();
+    }
+
+    [Test]
+    public async Task Si_keycloak_no_responde_la_entrada_sigue_salvo_que_ya_se_supiera_de_un_cambio_posterior()
+    {
+        var user = await JoinAsync();
+        Factory.IdpAdmin.FailOps["ListCredentials"] = new SomosCotorra.Api.Auth.Idp.IdpAdminException($"Keycloak respondió 500 para {user.Email}.");
+        try
+        {
+            var unknown = await EnterAsync(user, "sid-caido", DateTimeOffset.UtcNow);
+            await Assert.That(Session.RefreshCookieOf(unknown)).IsNotNull();
+            await Assert.That(await StoredDateAsync(user.UserId)).IsNull();
+            await Assert.That(await RefreshWorksAsync(user.RefreshCookie)).IsTrue();
+            await Assert.That(Factory.Logs.Any(l => l.Contains("No se pudo leer la fecha de la contraseña"))).IsTrue();
+            await Assert.That(Factory.Logs.Any(l => l.Contains(user.Email))).IsFalse();
+
+            // La fecha ya la anotó la reconciliación: una sesión de SSO anterior no entra aunque ahora no se pueda leer.
+            await Factory.WithDbAsync(db => db.Users.Where(u => u.Id == user.UserId)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.IdpPasswordChangedAt, PasswordChanged)));
+            var old = await EnterAsync(user, "sid-vieja", PasswordChanged.AddMinutes(-3));
+            await Assert.That(Location(old)).IsEqualTo("/login?error=oidc");
+        }
+        finally { Factory.IdpAdmin.FailOps.TryRemove("ListCredentials", out _); }
+    }
+
+    [Test]
+    public async Task Si_no_se_puede_rotar_el_sello_al_entrar_la_sesion_se_abre_y_la_fecha_queda_pendiente()
+    {
+        var user = await JoinAsync();
+        SetPassword(user.Sub, PasswordChanged);
+        await EnterAsync(user, "sid-anota", DateTimeOffset.UtcNow);
+        SetPassword(user.Sub, PasswordChanged.AddDays(1));
+
+        fx.Fault.Armed = true;
+        HttpResponseMessage callback;
+        try { callback = await EnterAsync(user, "sid-nueva", DateTimeOffset.UtcNow); }
+        finally { fx.Fault.Armed = false; }
+
+        await Assert.That(Session.RefreshCookieOf(callback)).IsNotNull();
+        await Assert.That(await StoredDateAsync(user.UserId)).IsEqualTo(PasswordChanged);
+        await Assert.That(await RefreshWorksAsync(user.RefreshCookie)).IsTrue();
+    }
+
+    [Test]
+    public async Task Un_alta_rechazada_por_auth_time_no_crea_perfil_ni_gasta_la_invitacion()
+    {
+        var invite = await InviteAsync(new { maxUses = 1 });
+        var spec = Spec() with { AuthTime = PasswordChanged.AddMinutes(-3) };
+        SetPassword(spec.Sub, PasswordChanged);
+
+        var (_, callback) = await Flow.RunAsync(Flow.CreateClient(), spec, $"invite={invite}");
+
+        await Assert.That(Location(callback)).IsEqualTo("/login?error=oidc");
+        await Assert.That(await Factory.WithDbAsync(db => db.UserLogins.AnyAsync(l => l.ProviderKey == spec.Sub))).IsFalse();
+        var uses = await Factory.WithDbAsync(db => db.Invites.Where(i => i.Code == invite).Select(i => i.Uses).SingleAsync());
+        await Assert.That(uses).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task La_entrada_de_una_cuenta_borrada_o_deshabilitada_no_consulta_su_credencial()
+    {
+        var deleted = await JoinAsync();
+        var disabled = await JoinAsync();
+        await Factory.WithDbAsync(async db =>
+        {
+            await db.Users.Where(u => u.Id == deleted.UserId).ExecuteUpdateAsync(s => s.SetProperty(u => u.DeletedAt, DateTimeOffset.UtcNow));
+            await db.Users.Where(u => u.Id == disabled.UserId).ExecuteUpdateAsync(s => s.SetProperty(u => u.IdpDisabledAt, DateTimeOffset.UtcNow));
+        });
+
+        foreach (var user in new[] { deleted, disabled })
+        {
+            var before = Factory.IdpAdmin.Count("ListCredentials", user.Sub);
+            var callback = await EnterAsync(user, "sid", DateTimeOffset.UtcNow);
+            await Assert.That(Location(callback)).IsEqualTo("/login?error=account_unavailable");
+            await Assert.That(Factory.IdpAdmin.Count("ListCredentials", user.Sub)).IsEqualTo(before);
+        }
+    }
 }

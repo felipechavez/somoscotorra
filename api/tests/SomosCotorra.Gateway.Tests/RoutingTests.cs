@@ -257,4 +257,23 @@ public class RoutingTests
 
         await Assert.That(error!.ToString()).Contains(IdpDestinationOptions.AddressKey);
     }
+
+    [Test]
+    [Arguments("GET")]
+    [Arguments("POST")]
+    public async Task La_pagina_de_recuperacion_va_a_keycloak_con_su_query_y_las_cabeceras_reenviadas(string method)
+    {
+        await using var backend = await FakeBackend.StartAsync();
+        await using var idp = await FakeBackend.StartAsync();
+        await using var factory = WithIdp(backend, idp.Address);
+        const string path = "/idp/realms/cotorra/login-actions/reset-credentials?client_id=x&tab_id=y";
+
+        var response = await factory.CreateClient().SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(idp.Last!.Path + idp.Last.Query).IsEqualTo(path);
+        await Assert.That(idp.Last.Headers.ContainsKey("X-Forwarded-For")).IsTrue();
+        await Assert.That(idp.Last.Headers.ContainsKey("X-Forwarded-Proto")).IsTrue();
+        await Assert.That(backend.Count).IsEqualTo(0);
+    }
 }

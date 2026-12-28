@@ -146,10 +146,13 @@ export async function primeraEntradaEnKeycloak(page: Page, cuenta: CuentaConFact
 
 /** Contraseña en la pantalla de entrada de Keycloak. */
 export async function escribirCredenciales(page: Page, cuenta: Pick<CuentaConFactores, "email" | "password">): Promise<void> {
+  // El tema pinta el formulario después de cargar y `count()` no espera: primero tiene que estar el campo de la contraseña.
+  const contraseña = page.getByLabel("Contraseña", { exact: true });
+  await contraseña.waitFor();
   // En una reautenticación Keycloak ya conoce la cuenta y puede ocultar el correo.
   const correo = page.getByLabel("Correo electrónico");
   if ((await correo.count()) > 0) await correo.fill(cuenta.email);
-  await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
+  await contraseña.fill(cuenta.password);
   await page.getByRole("button", { name: "Entrar" }).click();
 }
 
@@ -248,4 +251,80 @@ export async function entrarConPasskey(page: Page, cuenta: CuentaConFactores): P
  */
 export async function dejarPasarUnSegundo(page: Page): Promise<void> {
   await page.waitForTimeout(1100);
+}
+
+// Recuperación de contraseña por correo (plan 015). El correo se lee del buzón de pruebas (Mailpit) por su API HTTP; el
+// realm tiene que estar configurado con `idp-admin recovery --apply` (lo hace `infra/levantar-local.ps1`).
+
+const MAILPIT = (process.env.E2E_MAILPIT_URL ?? "http://127.0.0.1:8025").replace(/\/$/, "");
+
+export interface CorreoRecibido {
+  asunto: string;
+  remitente: string;
+  texto: string;
+  html: string;
+}
+
+async function mailpit<T>(ruta: string): Promise<T> {
+  const respuesta = await fetch(`${MAILPIT}${ruta}`);
+  if (!respuesta.ok) throw new Error(`Mailpit: HTTP ${respuesta.status} en ${ruta.split("?")[0]} (¿E2E_MAILPIT_URL?).`);
+  return (await respuesta.json()) as T;
+}
+
+async function idsDeCorreosPara(email: string): Promise<string[]> {
+  const consulta = encodeURIComponent(`to:"${email.toLowerCase()}"`);
+  const { messages } = await mailpit<{ messages: { ID: string }[] }>(`/api/v1/search?query=${consulta}`);
+  return messages.map((m) => m.ID);
+}
+
+export async function numeroDeCorreosPara(email: string): Promise<number> {
+  return (await idsDeCorreosPara(email)).length;
+}
+
+/** Espera a que haya un correo para la cuenta y devuelve el más reciente. */
+export async function correoPara(email: string): Promise<CorreoRecibido> {
+  await expect.poll(() => numeroDeCorreosPara(email), { message: "No ha llegado el correo de recuperación a Mailpit.", timeout: 20_000 }).toBeGreaterThan(0);
+  const [id] = await idsDeCorreosPara(email);
+  const m = await mailpit<{ Subject: string; From: { Name: string }; Text: string; HTML: string }>(`/api/v1/message/${id}`);
+  return { asunto: m.Subject, remitente: m.From.Name, texto: m.Text, html: m.HTML };
+}
+
+/** El enlace de recuperación, tomado de la versión de texto. */
+export function enlaceDe(correo: CorreoRecibido): string {
+  const enlace = /https?:\/\/\S+\/login-actions\/action-token\?\S+/.exec(correo.texto)?.[0];
+  if (!enlace) throw new Error("El correo no trae un enlace de recuperación.");
+  return enlace;
+}
+
+export const AVISO_DE_ENVIO =
+  "Si hay una cuenta con ese correo, recibirás un enlace para elegir una contraseña nueva. Caduca en 15 minutos. Revisa también el correo no deseado.";
+
+/** Desde `/login`: entrada de Keycloak, «¿La olvidaste?», el correo y «Enviar enlace». Termina en el aviso de envío. */
+export async function pedirEnlaceDeRecuperacion(page: Page, email: string): Promise<void> {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await esperarKeycloak(page);
+  await page.getByRole("link", { name: "¿La olvidaste?" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Recupera tu contraseña." })).toBeVisible();
+  await page.getByLabel("Correo electrónico").fill(email);
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
+  await expect(page.getByRole("status")).toHaveText(AVISO_DE_ENVIO);
+}
+
+/** Con el segundo factor ya superado: escribe la contraseña nueva y termina en «Contraseña cambiada». */
+export async function elegirContraseñaNueva(page: Page, nueva: string): Promise<void> {
+  await expect(page.getByRole("heading", { level: 1, name: "Elige una contraseña nueva." })).toBeVisible();
+  await page.getByLabel("Contraseña nueva", { exact: true }).fill(nueva);
+  await page.getByLabel("Repite la contraseña nueva", { exact: true }).fill(nueva);
+  await page.getByRole("button", { name: "Guardar contraseña" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Contraseña cambiada" })).toBeVisible();
+}
+
+/** La entrada de Keycloak rechaza esas credenciales: se queda en el formulario con el error. */
+export async function esperarContraseñaRechazada(page: Page, cuenta: Pick<CuentaConFactores, "email" | "password">): Promise<void> {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await esperarKeycloak(page);
+  await escribirCredenciales(page, cuenta);
+  await expect(page.locator(".field-error")).toBeVisible();
 }
