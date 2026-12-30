@@ -842,6 +842,28 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .soundboard-grid button:hover:not(:disabled) { background: var(--surface-4); }
 .soundboard-emoji { display: grid; place-items: center; min-height: 1.5rem; font-size: 1.25rem; line-height: 1; }
 .soundboard-name { max-width: 100%; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.soundboard-grid button.soundboard-remove { position: relative; box-shadow: inset 0 0 0 1px var(--danger); }
+.soundboard-trash { position: absolute; top: 4px; right: 4px; color: var(--danger); }
+.soundboard-manage { display: flex; gap: 6px; }
+.soundboard-manage > button { flex: 1 1 0; }
+.soundboard-manage > button[aria-pressed="true"], .soundboard-manage > button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-contrast); }
+.soundboard-manage > button[aria-disabled="true"], .add-sound .actions button[aria-disabled="true"], .add-sound input[type="file"]:disabled, .sound-emoji:has(input:disabled), .sound-emoji input:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Alta de un sonido. Se desplaza por dentro en ventanas bajas. */
+.add-sound { max-height: calc(100dvh - 8rem); overflow-y: auto; padding: 3px; }
+/* El selector de archivos tiene un ancho propio que, sin esto, ensancha el diálogo en ventanas estrechas. */
+.add-sound input[type="file"] { width: 100%; min-width: 0; }
+.add-sound-status { margin-bottom: 0.9rem; }
+.add-sound-status:empty { position: absolute; }
+.add-sound .alert { margin-bottom: 0; }
+.sound-emojis { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sound-emojis legend { padding: 0; margin-bottom: 0.25rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.sound-emojis > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr)); gap: 4px; }
+.sound-emoji { position: relative; display: grid; place-items: center; height: 2.25rem; border: 2px solid transparent; border-radius: var(--r-md); background: var(--surface-3); font-size: 1.15rem; line-height: 1; cursor: pointer; }
+/* El botón de opción cubre la casilla sin verse: conserva el teclado y el nombre accesible. */
+.sound-emoji input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sound-emoji:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.sound-emoji:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 1px; }
 
 /* Supresión de ruido: interruptor, sensibilidad y medidor (panel de voz y Configuración). */
 .noise-slider { display: flex; align-items: center; gap: 0.75rem; }

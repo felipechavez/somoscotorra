@@ -1,8 +1,11 @@
 import {
-  cambiarSilencioDeServidor, crearCanalDeVoz, crearInvitacion, crearServidor, crearSonido, crearUsuario, expect, secretoAleatorio, sufijo, test,
-  type ServidorCreado, type Sesion, type Usuario,
+  borrarCanal, cambiarRol, cambiarSilencioDeServidor, crearCanalDeVoz, crearInvitacion, crearServidor, crearSonido, crearUsuario, expect, secretoAleatorio,
+  sufijo, test, wavDeTono, type ServidorCreado, type Sesion, type Usuario,
 } from "./support";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page, Request } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { SOUND_EMOJIS } from "../src/voice/soundboard/names";
 
 // Panel de sonidos (plan 021) contra la API, S3 y LiveKit reales. Para saber que algo suena no basta con el evento: se cuelga un
 // AnalyserNode de la ganancia que va al altavoz y se mide la señal. Eso no demuestra que se oiga por un altavoz (T-20).
@@ -307,6 +310,7 @@ test("apagar los sonidos o cambiar de canal corta lo que suena", async ({ nuevaS
 
 test("con default-src y connect-src impuestas suena sin violaciones, y un <audio> a S3 sí la produce", async ({ nuevaSesion, request }) => {
   const { dueno, servidor, canales: [sala], miembros: [a] } = await escenario(nuevaSesion, request, 1);
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
   const creado = await crearSonido(request, dueno, servidor.id, "Bocina");
   // Los orígenes de S3 y de LiveKit salen de la propia API, sean cuales sean los puertos.
   const headers = { Authorization: `Bearer ${dueno.token}` };
@@ -338,6 +342,12 @@ test("con default-src y connect-src impuestas suena sin violaciones, y un <audio
   await abrirSonidos(a!.page);
   await sonido(a!.page, "Bocina").click();
   await esperarTono(a!.page, 1);
+  expect(await violaciones()).toEqual([]);
+
+  // Añadir (leer el archivo y decodificarlo) y quitar tampoco necesitan nada que la política no permita.
+  await anadirDesdeElPanel(a!.page, { name: "nuevo.wav", mimeType: "audio/wav", buffer: wavEstereo(1_000) });
+  await expect(sonido(a!.page, "nuevo")).toBeVisible();
+  await quitarDesdeElPanel(a!.page, "nuevo");
   expect(await violaciones()).toEqual([]);
 
   // La política se aplica de verdad: el camino que no se usa queda bloqueado, igual que un destino ajeno.
@@ -413,3 +423,327 @@ for (const e2ee of [false, true]) {
     }
   });
 }
+
+type Archivo = { name: string; mimeType: string; buffer: Buffer };
+
+/** WAV de PCM de 16 bits con el mismo tono en sus dos canales: un formato que la API no admite tal cual. */
+function wavEstereo(ms: number, hz = 1000, frecuencia = 44_100): Buffer {
+  const muestras = Math.round((frecuencia * ms) / 1000);
+  const wav = Buffer.alloc(44 + muestras * 4);
+  wav.write("RIFF", 0, "ascii");
+  wav.writeUInt32LE(36 + muestras * 4, 4);
+  wav.write("WAVEfmt ", 8, "ascii");
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(frecuencia, 24);
+  wav.writeUInt32LE(frecuencia * 4, 28);
+  wav.writeUInt16LE(4, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36, "ascii");
+  wav.writeUInt32LE(muestras * 4, 40);
+  for (let i = 0; i < muestras; i++) {
+    const v = Math.round(Math.sin((2 * Math.PI * hz * i) / frecuencia) * AMPLITUD * 32_767);
+    wav.writeInt16LE(v, 44 + i * 4);
+    wav.writeInt16LE(v, 46 + i * 4);
+  }
+  return wav;
+}
+
+/** Un archivo comprimido de verdad (Opus en WebM), grabado por el propio navegador en tiempo real. */
+async function grabarOpus(page: Page, ms: number): Promise<Buffer> {
+  const base64 = await page.evaluate(async (duracion) => {
+    const context = new AudioContext();
+    await context.resume();
+    const destino = context.createMediaStreamDestination();
+    const oscilador = context.createOscillator();
+    oscilador.frequency.value = 1000;
+    oscilador.connect(destino);
+    const grabador = new MediaRecorder(destino.stream, { mimeType: "audio/webm;codecs=opus" });
+    const trozos: Blob[] = [];
+    grabador.ondataavailable = (e) => trozos.push(e.data);
+    const fin = new Promise((resolve) => (grabador.onstop = resolve));
+    oscilador.start();
+    grabador.start();
+    await new Promise((resolve) => setTimeout(resolve, duracion));
+    grabador.stop();
+    await fin;
+    await context.close();
+    const url = await new Promise<string>((resolve) => {
+      const lector = new FileReader();
+      lector.onload = () => resolve(lector.result as string);
+      lector.readAsDataURL(new Blob(trozos));
+    });
+    return url.slice(url.indexOf(",") + 1);
+  }, ms);
+  return Buffer.from(base64, "base64");
+}
+
+const dialogoAlta = (page: Page) => page.getByRole("dialog", { name: "Añadir sonido" });
+const anadir = (page: Page) => panel(page).getByRole("button", { name: "Añadir", exact: true });
+const quitar = (page: Page) => panel(page).getByRole("button", { name: "Quitar", exact: true });
+const enviar = (dialogo: Locator) => dialogo.getByRole("button", { name: "Añadir", exact: true });
+const elegir = (page: Page, archivo: Archivo) => dialogoAlta(page).getByLabel("Archivo de audio").setInputFiles(archivo);
+const esAlta = (r: Request) => r.method() === "POST" && /\/api\/servers\/[^/]+\/sounds$/.test(r.url());
+
+async function anadirDesdeElPanel(page: Page, archivo: Archivo): Promise<void> {
+  await anadir(page).click();
+  await elegir(page, archivo);
+  await enviar(dialogoAlta(page)).click();
+  await expect(dialogoAlta(page)).toHaveCount(0);
+  await expect(anadir(page)).toBeFocused();
+}
+
+async function quitarDesdeElPanel(page: Page, nombre: string): Promise<void> {
+  await quitar(page).click();
+  await panel(page).getByRole("button", { name: `Quitar «${nombre}»` }).click();
+  await page.getByRole("dialog", { name: "Quitar sonido" }).getByRole("button", { name: "Quitar" }).click();
+  await expect(panel(page).getByRole("button", { name: `Quitar «${nombre}»` })).toHaveCount(0);
+}
+
+async function sonidosDe(request: APIRequestContext, usuario: Usuario, serverId: string) {
+  const respuesta = await request.get(`/api/servers/${serverId}/sounds`, { headers: { Authorization: `Bearer ${usuario.token}` } });
+  return ((await respuesta.json()) as { sounds: { id: string; name: string; emoji: string | null; durationMs: number }[] }).sounds;
+}
+
+test("un administrador añade un archivo de más de 5 s, los demás lo ven sin recargar y dura 5 s; después lo quita", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, canales: [sala], miembros: [a, b] } = await escenario(nuevaSesion, request, 2);
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+  await entrar(a!, sala!.name);
+  await entrar(b!, sala!.name);
+  await abrirSonidos(a!.page);
+  await abrirSonidos(b!.page);
+  await expect(panel(b!.page)).toContainText("Los añaden sus administradores.");
+  await expect(anadir(b!.page)).toHaveCount(0);
+  await expect(quitar(b!.page)).toHaveCount(0);
+
+  const original: Archivo = { name: "grabacion-original-ficticia.wav", mimeType: "audio/wav", buffer: wavEstereo(7_000) };
+  const enviados: Request[] = [];
+  a!.page.on("request", (r) => void (r.postDataBuffer() && enviados.push(r)));
+  const consola: string[] = [];
+  a!.page.on("console", (m) => void consola.push(m.text()));
+
+  await anadir(a!.page).click();
+  await expect(dialogoAlta(a!.page).getByLabel("Archivo de audio")).toBeFocused();
+  await expect(panel(a!.page)).toHaveCount(0);
+  await elegir(a!.page, original);
+  await expect(dialogoAlta(a!.page).getByLabel("Nombre")).toHaveValue("grabacion-original-ficticia");
+  await expect(dialogoAlta(a!.page)).toContainText("Audio preparado: 5 s (recortado).");
+  await dialogoAlta(a!.page).getByLabel("Nombre").fill("<b>Sirena</b>");
+  await dialogoAlta(a!.page).getByRole("radio", { name: "Sirena" }).check();
+  await enviar(dialogoAlta(a!.page)).click();
+  await expect(anadir(a!.page)).toBeFocused();
+
+  // El otro lo ve sin recargar, y el nombre es texto.
+  await expect(sonido(b!.page, "<b>Sirena</b>")).toHaveText("🚨<b>Sirena</b>");
+  expect(await sonidosDe(request, dueno, servidor.id)).toMatchObject([{ name: "<b>Sirena</b>", emoji: "🚨", durationMs: 5000 }]);
+
+  // Sale un único cuerpo: el JSON con el WAV recortado. Ni el archivo ni su nombre.
+  expect(enviados.filter(esAlta)).toHaveLength(1);
+  const cuerpo = enviados.find(esAlta)!.postDataJSON() as Record<string, string>;
+  expect(Object.keys(cuerpo).sort()).toEqual(["audio", "emoji", "name"]);
+  const wav = Buffer.from(cuerpo.audio!, "base64");
+  expect(wav.length).toBe(480_044);
+  expect(wav.subarray(0, 44).equals(wavDeTono(5_000).subarray(0, 44))).toBe(true);
+  expect(wav.readInt16LE(480_042)).toBe(0); // fundido final
+  for (const r of enviados) {
+    expect(r.postDataBuffer()!.includes(original.buffer.subarray(44, 4_044))).toBe(false);
+    expect(r.postData()).not.toContain("grabacion-original");
+  }
+  expect(consola.join("\n")).not.toContain("grabacion-original");
+
+  // Suena en los dos: estéreo a 44 100 Hz convertido sin cambiar el tono.
+  await sonido(a!.page, "<b>Sirena</b>").click();
+  await esperarTono(a!.page, 1);
+  await esperarTono(b!.page, 1);
+
+  // Cancelar la confirmación no borra y vuelve a la papelera; confirmar lo quita a todos.
+  await quitar(a!.page).click();
+  const papelera = panel(a!.page).getByRole("button", { name: "Quitar «<b>Sirena</b>»" });
+  await papelera.click();
+  await a!.page.keyboard.press("Escape");
+  await expect(papelera).toBeFocused();
+  expect(await sonidosDe(request, dueno, servidor.id)).toHaveLength(1);
+  await papelera.press("Enter");
+  await a!.page.getByRole("dialog", { name: "Quitar sonido" }).getByRole("button", { name: "Quitar" }).click();
+  await expect(panel(a!.page)).toContainText("puedes añadir el primero");
+  await expect(anadir(a!.page)).toBeVisible();
+  await expect(panel(b!.page)).toContainText("Los añaden sus administradores.");
+  expect(await sonidosDe(request, dueno, servidor.id)).toEqual([]);
+});
+
+test("formatos reales: comprimidos, largos y cortos se convierten; lo que no vale no sale del navegador", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, canales: [sala], miembros: [a] } = await escenario(nuevaSesion, request, 1);
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+  await entrar(a!, sala!.name);
+  await abrirSonidos(a!.page);
+  const altas: string[] = [];
+  a!.page.on("request", (r) => void (esAlta(r) && altas.push(r.url())));
+
+  const delRepositorio = (nombre: string): Archivo => ({
+    name: nombre, mimeType: nombre.endsWith(".mp3") ? "audio/mpeg" : "audio/wav",
+    buffer: readFileSync(fileURLToPath(new URL(`../public/sounds/${nombre}`, import.meta.url))),
+  });
+  await anadirDesdeElPanel(a!.page, delRepositorio("mute.mp3"));
+  await anadirDesdeElPanel(a!.page, delRepositorio("entrada.wav"));
+  await anadirDesdeElPanel(a!.page, { name: "largo.webm", mimeType: "audio/webm", buffer: await grabarOpus(a!.page, 6_500) });
+  await anadirDesdeElPanel(a!.page, { name: "corto.wav", mimeType: "audio/wav", buffer: wavEstereo(300, 1000, 22_050) });
+
+  const creados = await sonidosDe(request, dueno, servidor.id);
+  console.log(`[formatos] ${JSON.stringify(creados.map((s) => [s.name, s.durationMs]))}`);
+  expect(creados.map((s) => s.name)).toEqual(["mute", "entrada", "largo", "corto"]);
+  const [mp3, , opus, corto] = creados;
+  // Los cortos conservan su duración, sin relleno; el largo se queda en 5 s exactos.
+  expect(mp3!.durationMs).toBeGreaterThan(0);
+  expect(mp3!.durationMs).toBeLessThan(5000);
+  expect(opus!.durationMs).toBe(5000);
+  expect(corto!.durationMs).toBe(300);
+  expect(altas).toHaveLength(4);
+
+  await anadir(a!.page).click();
+  for (const [archivo, motivo] of [
+    [{ name: "texto.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("esto no es audio") }, "El navegador no puede leer este archivo como audio."],
+    [{ name: "vacio.wav", mimeType: "audio/wav", buffer: Buffer.alloc(0) }, "El archivo está vacío."],
+    [{ name: "enorme.wav", mimeType: "audio/wav", buffer: Buffer.alloc(10 * 1024 * 1024 + 1) }, "El archivo supera los 10 MB."],
+  ] as const) {
+    await elegir(a!.page, archivo);
+    await expect(dialogoAlta(a!.page).getByRole("alert")).toHaveText(motivo);
+    await expect(enviar(dialogoAlta(a!.page))).toBeDisabled();
+  }
+  expect(altas).toHaveLength(4);
+});
+
+test("la paleta entera la admite la API y con la cuota llena «Añadir» lo explica", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, canales: [sala], miembros: [a] } = await escenario(nuevaSesion, request, 1);
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+  expect(SOUND_EMOJIS).toHaveLength(24);
+  // Las 24 altas van repartidas entre dos administradores: cada uno puede 10 por minuto.
+  const otros = [dueno, await crearUsuario(request, (await crearInvitacion(request, dueno, servidor.id)).code, "adm")];
+  await cambiarRol(request, dueno, servidor.id, otros[1]!.id, "Admin");
+  otros.push(await crearUsuario(request, (await crearInvitacion(request, dueno, servidor.id)).code, "adm"));
+  await cambiarRol(request, dueno, servidor.id, otros[2]!.id, "Admin");
+  for (const [i, [emoji, nombre]] of SOUND_EMOJIS.entries()) await crearSonido(request, otros[i % 3]!, servidor.id, nombre, { emoji, ms: 20 });
+
+  await entrar(a!, sala!.name);
+  await abrirSonidos(a!.page);
+  await expect(anadir(a!.page)).toBeDisabled();
+  await expect(anadir(a!.page)).toHaveAccessibleDescription("El servidor ya tiene el máximo de 24 sonidos. Quita uno para añadir otro.");
+  await anadir(a!.page).click({ force: true });
+  await expect(dialogoAlta(a!.page)).toHaveCount(0);
+  await quitarDesdeElPanel(a!.page, "Altavoz");
+  await expect(anadir(a!.page)).toBeEnabled();
+});
+
+test("el diálogo: teclado, 360 px, doble envío, cierre a medias, pérdida del rol y fin de la llamada", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, canales: [sala], miembros: [a] } = await escenario(nuevaSesion, request, 1);
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+  await entrar(a!, sala!.name);
+  await abrirSonidos(a!.page);
+  const archivo: Archivo = { name: "uno.wav", mimeType: "audio/wav", buffer: wavEstereo(1_000) };
+  const altas: string[] = [];
+  a!.page.on("request", (r) => void (esAlta(r) && altas.push(r.url())));
+
+  // Teclado: Enter abre, Escape vuelve a «Añadir», y la paleta se recorre con las flechas.
+  await anadir(a!.page).press("Enter");
+  await elegir(a!.page, archivo);
+  await a!.page.keyboard.press("Escape");
+  await expect(dialogoAlta(a!.page)).toHaveCount(0);
+  await expect(anadir(a!.page)).toBeFocused();
+  expect(altas).toEqual([]);
+  await a!.page.keyboard.press("Enter");
+  const radio = (nombre: string) => dialogoAlta(a!.page).getByRole("radio", { name: nombre });
+  await radio("Altavoz").focus();
+  await a!.page.keyboard.press("ArrowRight");
+  await expect(radio("Megáfono")).toBeChecked();
+  await expect(radio("Megáfono")).toBeFocused();
+
+  // A 360 px el diálogo cabe entero y se llega al botón de enviar.
+  await a!.page.setViewportSize({ width: 360, height: 640 });
+  const caja = (await dialogoAlta(a!.page).boundingBox())!;
+  expect(caja.x).toBeGreaterThanOrEqual(0);
+  expect(caja.y).toBeGreaterThanOrEqual(0);
+  expect(caja.x + caja.width).toBeLessThanOrEqual(360);
+  expect(caja.y + caja.height).toBeLessThanOrEqual(640);
+  await enviar(dialogoAlta(a!.page)).scrollIntoViewIfNeeded();
+  await expect(enviar(dialogoAlta(a!.page))).toBeInViewport();
+  await a!.page.setViewportSize({ width: 1280, height: 720 });
+
+  // Doble clic con la subida retenida: un solo alta, y lo que se envió no se puede cambiar.
+  let soltar!: () => void;
+  const retenida = new Promise<void>((resolve) => (soltar = resolve));
+  await a!.page.route("**/api/servers/*/sounds", async (route) => {
+    if (route.request().method() === "POST") await retenida;
+    await route.continue();
+  });
+  await elegir(a!.page, archivo);
+  await enviar(dialogoAlta(a!.page)).dblclick();
+  await expect(dialogoAlta(a!.page).getByRole("button", { name: "Subiendo…" })).toBeFocused();
+  await expect(dialogoAlta(a!.page).getByLabel("Archivo de audio")).toBeDisabled();
+  await expect(radio("Megáfono")).toBeDisabled();
+  await expect(dialogoAlta(a!.page).getByRole("button", { name: "Cancelar" })).toHaveCount(0);
+  await expect(dialogoAlta(a!.page).getByRole("button", { name: "Cerrar" })).toBeEnabled();
+  soltar();
+  await expect(dialogoAlta(a!.page)).toHaveCount(0);
+  await expect(sonido(a!.page, "uno")).toBeVisible();
+  expect(altas).toHaveLength(1);
+  expect(await sonidosDe(request, dueno, servidor.id)).toHaveLength(1);
+  await a!.page.unroute("**/api/servers/*/sounds");
+
+  // Perder el rol con el diálogo abierto lo cierra y lo explica; recuperarlo devuelve los botones.
+  await anadir(a!.page).click();
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Member");
+  await expect(dialogoAlta(a!.page)).toHaveCount(0);
+  await expect(panel(a!.page).getByRole("alert")).toHaveText("Ya no eres administrador de este servidor: no puedes añadir ni quitar sonidos.");
+  await expect(anadir(a!.page)).toHaveCount(0);
+  await expect(quitar(a!.page)).toHaveCount(0);
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+  await expect(anadir(a!.page)).toBeVisible();
+
+  // Si la llamada termina con el diálogo abierto, no queda nada en pantalla.
+  await anadir(a!.page).click();
+  await borrarCanal(request, dueno, servidor.id, sala!.id);
+  await expect(a!.page.getByRole("dialog")).toHaveCount(0);
+  expect(altas).toHaveLength(1);
+});
+
+test("con la subida retenida se cierra el diálogo, se silencia y se vuelve a hablar, y el sonido aparece una sola vez", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, canales: [sala], miembros: [a] } = await escenario(nuevaSesion, request, 1);
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+  await entrar(a!, sala!.name);
+  await abrirSonidos(a!.page);
+  let soltar!: () => void;
+  const retenida = new Promise<void>((resolve) => (soltar = resolve));
+  let altas = 0;
+  await a!.page.route("**/api/servers/*/sounds", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    altas++;
+    await retenida;
+    await route.continue();
+  });
+
+  await anadir(a!.page).click();
+  await elegir(a!.page, { name: "retenido.wav", mimeType: "audio/wav", buffer: wavEstereo(500) });
+  await enviar(dialogoAlta(a!.page)).click();
+  await expect(dialogoAlta(a!.page)).toContainText("Puedes cerrar: la subida sigue.");
+  await dialogoAlta(a!.page).getByRole("button", { name: "Cerrar" }).click();
+  await expect(dialogoAlta(a!.page)).toHaveCount(0);
+  await expect(anadir(a!.page)).toBeFocused();
+  await expect(anadir(a!.page)).toBeDisabled();
+  await expect(anadir(a!.page)).toHaveAccessibleDescription("Se está subiendo un sonido: espera a que termine para añadir otro.");
+
+  // La barra de la llamada vuelve a estar a mano con la subida todavía en marcha.
+  const silenciar = panelVoz(a!.page).getByRole("button", { name: "Silenciar" });
+  await silenciar.click();
+  await expect(silenciar).toHaveAttribute("aria-pressed", "true");
+  await silenciar.click();
+  await expect(silenciar).toHaveAttribute("aria-pressed", "false");
+  await abrirSonidos(a!.page);
+  await expect(anadir(a!.page)).toBeDisabled();
+  await expect(sonido(a!.page, "retenido")).toHaveCount(0);
+
+  soltar();
+  await expect(sonido(a!.page, "retenido")).toHaveCount(1);
+  await expect(anadir(a!.page)).toBeEnabled();
+  expect(altas).toBe(1);
+  expect((await sonidosDe(request, dueno, servidor.id)).map((s) => s.name)).toEqual(["retenido"]);
+});

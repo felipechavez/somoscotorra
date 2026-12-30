@@ -1,22 +1,28 @@
-import { useContext, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { soundsApi } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { hasRole, type Sound } from "../../api/types";
+import { hasRole, type Sound, type SoundList } from "../../api/types";
 import { Alert } from "../../components/Alert";
-import { SoundboardIcon, SpeakerIcon } from "../../components/icons";
+import { ConfirmDialog } from "../../components/Dialogs";
+import { SoundboardIcon, SpeakerIcon, TrashIcon } from "../../components/icons";
 import { useAnchoredPosition } from "../../components/useAnchoredPosition";
-import { useLoad } from "../../hooks";
+import { useLoad, type Loaded } from "../../hooks";
 import { ServersContext } from "../../pages/ServersContext";
 import { useRealtimeEvent } from "../../realtime/RealtimeContext";
 import type { VoiceSession } from "../controller";
+import { AddSoundDialog } from "./AddSoundDialog";
 import { soundboardSettings, useSoundboardSettings } from "./settings";
+import type { Uploads } from "./useUploads";
 
 export const E2EE_SOUNDS_TEXT = "Los sonidos no van cifrados: el servidor sabe cuál se pulsa y cuándo.";
 export const DEAFENED_TEXT = "Estás ensordecido: no oyes los sonidos ni puedes reproducirlos.";
 export const MUTED_BY_MOD_TEXT = "Un moderador te ha silenciado: oyes los sonidos, pero no puedes reproducirlos.";
 export const DISABLED_TEXT = "Has apagado los sonidos: no los oyes ni puedes reproducirlos.";
 export const NOT_CONNECTED_TEXT = "Los sonidos estarán disponibles al recuperar la conexión.";
+export const ROLE_LOST_TEXT = "Ya no eres administrador de este servidor: no puedes añadir ni quitar sonidos.";
+export const UPLOAD_PENDING_TEXT = "Se está subiendo un sonido: espera a que termine para añadir otro.";
+const fullText = (max: number) => `El servidor ya tiene el máximo de ${max} sonidos. Quita uno para añadir otro.`;
 
 interface Props {
   session: VoiceSession;
@@ -24,10 +30,12 @@ interface Props {
   serverMuted: boolean;
   /** Dentro del gesto de pulsar: deja sonar el audio si el navegador lo tenía suspendido. */
   onPress: () => void;
+  /** Viene de arriba porque este componente se vuelve a montar con una subida en curso (ver `useUploads`). */
+  uploads: Uploads;
 }
 
 /** Botón «Sonidos» de la barra de la llamada y su panel flotante. */
-export function Soundboard({ session, serverMuted, onPress }: Props) {
+export function Soundboard({ session, serverMuted, onPress, uploads }: Props) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   return (
@@ -42,40 +50,165 @@ export function Soundboard({ session, serverMuted, onPress }: Props) {
         aria-expanded={open}
         // Con el panel abierto sigue activo aunque se corte la conexión: hace falta para cerrarlo y devolverle el foco.
         disabled={session.status !== "connected" && !open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          uploads.forget();
+          setOpen(!open);
+        }}
       >
         <SoundboardIcon />
         <span className="visually-hidden">Sonidos</span>
       </button>
       {open &&
         createPortal(
-          <SoundboardPanel session={session} serverMuted={serverMuted} onPress={onPress} anchorRef={buttonRef} onClose={() => setOpen(false)} />,
+          <SoundboardSurface
+            session={session}
+            serverMuted={serverMuted}
+            onPress={onPress}
+            anchorRef={buttonRef}
+            onClose={() => setOpen(false)}
+            uploads={uploads}
+          />,
           document.body,
         )}
     </>
   );
 }
 
-function SoundboardPanel({ session, serverMuted, onPress, anchorRef, onClose }: Props & { anchorRef: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
-  const { serverId } = session;
-  const panelRef = useRef<HTMLDivElement>(null);
-  const switchRef = useRef<HTMLInputElement>(null);
-  const { enabled, volume } = useSoundboardSettings();
+type SurfaceProps = Props & { anchorRef: RefObject<HTMLButtonElement | null>; onClose: () => void };
+type Dialog = { kind: "add" } | { kind: "delete"; sound: Sound };
+/** `data-focus` del control del panel al que vuelve el foco; sin él, o si ya no está, al interruptor. */
+type FocusTarget = string | null;
+
+/**
+ * Lo que se ve con «Sonidos» abierto: el panel o uno de sus diálogos, nunca los dos (así Escape o un clic no cierran dos
+ * cosas). La lista vive aquí para que el panel vuelva ya cargado.
+ */
+function SoundboardSurface(props: SurfaceProps) {
+  const { serverId } = props.session;
   // El servidor de la llamada, que puede no ser el que se está viendo.
   const role = useContext(ServersContext)?.servers.find((s) => s.id === serverId)?.role;
+  const canManage = !!role && hasRole(role, "Admin");
   const list = useLoad(() => soundsApi.list(serverId), serverId);
-  const [error, setError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [roleLost, setRoleLost] = useState(false);
+  const [focus, setFocus] = useState<FocusTarget>(null);
 
-  useAnchoredPosition(true, anchorRef, panelRef, { minWidth: 288, maxHeight: 420 });
   useRealtimeEvent("SoundsChanged", (event) => {
     if (event.serverId === serverId) list.reload();
   });
   // Tras una reconexión pudieron perderse cambios.
   useRealtimeEvent("Ready", () => list.reload());
-
+  const { settled } = props.uploads;
+  const reload = list.reload;
+  const seen = useRef(settled);
   useEffect(() => {
-    switchRef.current?.focus();
+    if (seen.current === settled) return;
+    seen.current = settled;
+    reload();
+  }, [settled, reload]);
+
+  // Sin el rol (o sin nada que quitar), la gestión se cierra sola.
+  if (!canManage && (dialog || removing)) {
+    setDialog(null);
+    setRemoving(false);
+    setRoleLost(true);
+    setFocus(null);
+  } else if (removing && list.data && !list.data.sounds.length) {
+    setRemoving(false);
+  }
+
+  if (dialog?.kind === "add") {
+    return (
+      <AddSoundDialog
+        upload={props.uploads.start}
+        onAdded={() => {
+          setRemoving(false);
+          setDialog(null);
+        }}
+        onClose={() => setDialog(null)}
+      />
+    );
+  }
+  if (dialog?.kind === "delete") {
+    const { sound } = dialog;
+    return (
+      <ConfirmDialog
+        key={sound.id}
+        title="Quitar sonido"
+        message={`¿Quitar «${sound.name}»? Dejará de estar disponible para todo el servidor.`}
+        confirmLabel="Quitar"
+        onConfirm={async () => {
+          try {
+            await soundsApi.remove(serverId, sound.id);
+          } catch (failure) {
+            list.reload();
+            throw failure;
+          }
+          list.setData((data) => data && { ...data, sounds: data.sounds.filter((s) => s.id !== sound.id) });
+          setFocus("remove-toggle");
+        }}
+        // Si se canceló mientras se borraba, el cierre que llega al terminar no debe cerrar otro diálogo.
+        onClose={() => setDialog((current) => (current === dialog ? null : current))}
+      />
+    );
+  }
+  return (
+    <SoundboardPanel
+      {...props}
+      list={list}
+      canManage={canManage}
+      roleLost={roleLost && !canManage}
+      removing={removing}
+      focus={focus}
+      onAdd={() => {
+        setFocus("add");
+        setDialog({ kind: "add" });
+      }}
+      onToggleRemoving={() => setRemoving(!removing)}
+      onRemove={(sound) => {
+        setFocus(`sound-${sound.id}`);
+        setDialog({ kind: "delete", sound });
+      }}
+    />
+  );
+}
+
+interface PanelProps extends SurfaceProps {
+  list: Loaded<SoundList>;
+  canManage: boolean;
+  roleLost: boolean;
+  removing: boolean;
+  focus: FocusTarget;
+  onAdd: () => void;
+  onToggleRemoving: () => void;
+  onRemove: (sound: Sound) => void;
+}
+
+function SoundboardPanel({
+  session, serverMuted, onPress, anchorRef, onClose, uploads, list, canManage, roleLost, removing, focus, onAdd, onToggleRemoving, onRemove,
+}: PanelProps) {
+  const { serverId } = session;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const switchRef = useRef<HTMLInputElement>(null);
+  const { enabled, volume } = useSoundboardSettings();
+  const [error, setError] = useState<string | null>(null);
+  const fullId = useId();
+
+  useAnchoredPosition(true, anchorRef, panelRef, { minWidth: 288, maxHeight: 420 });
+
+  const initialFocus = useRef(focus);
+  useEffect(() => {
+    const target = initialFocus.current && panelRef.current?.querySelector<HTMLElement>(`[data-focus="${initialFocus.current}"]`);
+    (target || switchRef.current)?.focus();
   }, []);
+  // Un sonido borrado o un botón que desaparece con el foco lo dejarían en la página: se lleva a un control que sigue.
+  const focused = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const last = focused.current;
+    if (!last || last.isConnected || document.activeElement !== document.body) return;
+    (panelRef.current?.querySelector<HTMLElement>('[data-focus="remove-toggle"]') ?? switchRef.current)?.focus();
+  });
 
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -135,8 +268,11 @@ function SoundboardPanel({ session, serverMuted, onPress, anchorRef, onClose }: 
   }
 
   const sounds = list.data?.sounds;
+  const max = list.data?.max ?? 0;
+  const full = !!sounds && sounds.length >= max;
+  const addBlocked = uploads.pending ? UPLOAD_PENDING_TEXT : full ? fullText(max) : null;
   return (
-    <div ref={panelRef} className="soundboard" role="dialog" aria-label="Sonidos" tabIndex={-1} onKeyDown={onTab}>
+    <div ref={panelRef} className="soundboard" role="dialog" aria-label="Sonidos" tabIndex={-1} onKeyDown={onTab} onFocus={(e) => (focused.current = e.target)}>
       <div className="soundboard-head">
         <h2>Sonidos</h2>
         <label className="soundboard-switch">
@@ -162,6 +298,8 @@ function SoundboardPanel({ session, serverMuted, onPress, anchorRef, onClose }: 
       {/* La región existe siempre para que se anuncie cuando aparece el motivo. */}
       <p className="soundboard-note" role="status">{blocked}</p>
       <Alert message={error} />
+      <Alert message={roleLost ? ROLE_LOST_TEXT : null} />
+      <Alert message={uploads.failure} />
       {list.loading ? (
         <p className="soundboard-note" role="status">Cargando sonidos…</p>
       ) : list.error ? (
@@ -171,21 +309,57 @@ function SoundboardPanel({ session, serverMuted, onPress, anchorRef, onClose }: 
         </>
       ) : !sounds?.length ? (
         <p className="soundboard-note">
-          {role && hasRole(role, "Admin")
+          {canManage
             ? "Este servidor todavía no tiene sonidos. Como administrador, puedes añadir el primero."
             : "Este servidor todavía no tiene sonidos. Los añaden sus administradores."}
         </p>
       ) : (
         <ul className="soundboard-grid">
-          {sounds.map((sound) => (
-            <li key={sound.id}>
-              <button type="button" className="ghost" aria-label={`Reproducir «${sound.name}»`} title={sound.name} disabled={blocked !== null} onClick={() => void play(sound)}>
-                <span className="soundboard-emoji" aria-hidden="true">{sound.emoji ?? <SpeakerIcon />}</span>
-                <span className="soundboard-name">{sound.name}</span>
-              </button>
-            </li>
-          ))}
+          {sounds.map((sound) => {
+            const label = removing ? `Quitar «${sound.name}»` : `Reproducir «${sound.name}»`;
+            return (
+              <li key={sound.id}>
+                <button
+                  type="button"
+                  className={removing ? "ghost soundboard-remove" : "ghost"}
+                  data-focus={`sound-${sound.id}`}
+                  aria-label={label}
+                  title={removing ? label : sound.name}
+                  // Quitar no depende de poder oír ni pulsar.
+                  disabled={!removing && blocked !== null}
+                  onClick={() => (removing ? onRemove(sound) : void play(sound))}
+                >
+                  <span className="soundboard-emoji" aria-hidden="true">{sound.emoji ?? <SpeakerIcon />}</span>
+                  <span className="soundboard-name">{sound.name}</span>
+                  {removing && <TrashIcon size={14} className="soundboard-trash" />}
+                </button>
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {canManage && sounds && (
+        <>
+          <div className="soundboard-manage">
+            {/* `aria-disabled` y no `disabled`: sigue en el recorrido del teclado y explica por qué no se puede. */}
+            <button
+              type="button"
+              className="dock-solid ghost"
+              data-focus="add"
+              aria-disabled={addBlocked !== null || undefined}
+              aria-describedby={addBlocked ? fullId : undefined}
+              onClick={() => !addBlocked && onAdd()}
+            >
+              Añadir
+            </button>
+            {sounds.length > 0 && (
+              <button type="button" className="dock-solid ghost" data-focus="remove-toggle" aria-pressed={removing} onClick={onToggleRemoving}>
+                Quitar
+              </button>
+            )}
+          </div>
+          {addBlocked && <p className="soundboard-note" id={fullId}>{addBlocked}</p>}
+        </>
       )}
     </div>
   );

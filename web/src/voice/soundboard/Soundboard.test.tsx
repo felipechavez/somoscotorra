@@ -5,8 +5,14 @@ import { ApiError } from "../../api/errors";
 import type { Role } from "../../api/types";
 import { ServersContext } from "../../pages/ServersContext";
 import type { VoiceSession } from "../controller";
-import { DEAFENED_TEXT, DISABLED_TEXT, E2EE_SOUNDS_TEXT, MUTED_BY_MOD_TEXT, NOT_CONNECTED_TEXT, Soundboard } from "./Soundboard";
+import { DEAFENED_TEXT, DISABLED_TEXT, E2EE_SOUNDS_TEXT, MUTED_BY_MOD_TEXT, NOT_CONNECTED_TEXT, ROLE_LOST_TEXT, Soundboard, UPLOAD_PENDING_TEXT } from "./Soundboard";
 import { soundboardSettings } from "./settings";
+import { useUploads } from "./useUploads";
+
+vi.mock("./prepareSound", async (original) => ({
+  ...(await original<typeof import("./prepareSound")>()),
+  prepareSound: async () => ({ audio: "AAAA", durationMs: 1000, trimmed: false }),
+}));
 
 const handlers = vi.hoisted(() => new Map<string, Set<(payload: unknown) => void>>());
 vi.mock("../../realtime/RealtimeContext", async () => {
@@ -31,10 +37,12 @@ const onPress = vi.fn();
 
 let list: ReturnType<typeof vi.fn<typeof soundsApi.list>>;
 let play: ReturnType<typeof vi.fn<typeof soundsApi.play>>;
+let remove: ReturnType<typeof vi.fn<typeof soundsApi.remove>>;
 
 beforeEach(() => {
   list = vi.spyOn(soundsApi, "list").mockResolvedValue({ sounds: SOUNDS, max: 24 });
   play = vi.spyOn(soundsApi, "play").mockResolvedValue(undefined);
+  remove = vi.spyOn(soundsApi, "remove").mockResolvedValue(undefined);
   onPress.mockClear();
 });
 
@@ -46,10 +54,17 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** Lo que hace `VoicePanel`: la subida por encima del botón, que solo está con la llamada viva y es otro en cada canal. */
+function Call({ session, serverMuted }: { session: VoiceSession; serverMuted: boolean }) {
+  const uploads = useUploads(session);
+  if (session.status === "disconnected") return null;
+  return <Soundboard key={session.channelId} session={session} serverMuted={serverMuted} onPress={onPress} uploads={uploads} />;
+}
+
 function view(changes: Partial<VoiceSession> = {}, { serverMuted = false, role = "Member" as Role } = {}) {
   return (
     <ServersContext value={{ servers: [{ id: "s0", name: "Otro", role: "Owner" }, { id: "s1", name: "Servidor ficticio", role }] as never, refresh: vi.fn(), upsert: vi.fn(), remove: vi.fn() }}>
-      <Soundboard session={{ ...session, ...changes }} serverMuted={serverMuted} onPress={onPress} />
+      <Call session={{ ...session, ...changes }} serverMuted={serverMuted} />
       <button type="button">Fuera</button>
     </ServersContext>
   );
@@ -249,5 +264,330 @@ describe("Panel de sonidos: foco y cierre", () => {
     screen.getByRole("switch").focus();
     fireEvent.keyDown(screen.getByRole("switch"), { key: "Tab" });
     expect(document.activeElement).toBe(screen.getByRole("switch"));
+  });
+});
+
+const addButton = () => screen.queryByRole("button", { name: "Añadir" });
+const removeToggle = () => screen.queryByRole("button", { name: "Quitar" });
+const confirm = () => screen.getByRole("dialog", { name: "Quitar sonido" });
+const click = (element: Element) => act(async () => void fireEvent.click(element));
+
+describe("Panel de sonidos: gestión", () => {
+  it("un miembro no ve «Añadir» ni «Quitar»", async () => {
+    await open();
+    expect(addButton()).toBeNull();
+    expect(removeToggle()).toBeNull();
+  });
+
+  it.each(["Admin", "Owner"] as Role[])("%s los ve, y aparecen y desaparecen al cambiar el rol", async (role) => {
+    const rendered = await open({}, { role: "Member" });
+    rendered.rerender(view({}, { role }));
+    expect(addButton()).toBeTruthy();
+    expect(removeToggle()!.getAttribute("aria-pressed")).toBe("false");
+    rendered.rerender(view({}, { role: "Member" }));
+    expect(addButton()).toBeNull();
+    expect(removeToggle()).toBeNull();
+  });
+
+  it("sin sonidos solo hay «Añadir»", async () => {
+    list.mockResolvedValue({ sounds: [], max: 24 });
+    await open({}, { role: "Admin" });
+    expect(addButton()).toBeTruthy();
+    expect(removeToggle()).toBeNull();
+  });
+
+  it("«Añadir» sustituye el panel por el diálogo; al cancelar o con Escape vuelve, con el foco en «Añadir»", async () => {
+    await open({}, { role: "Admin" });
+    for (const close of [
+      () => click(screen.getByRole("button", { name: "Cancelar" })),
+      () => act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Escape" })),
+    ]) {
+      await click(addButton()!);
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(screen.getByRole("dialog", { name: "Añadir sonido" })).toBeTruthy();
+      // Un clic dentro del diálogo no cierra nada.
+      fireEvent.pointerDown(screen.getByLabelText("Nombre"));
+      await close();
+      expect(screen.getAllByRole("dialog")).toEqual([dialog()]);
+      expect(document.activeElement).toBe(addButton());
+    }
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("con la cuota llena «Añadir» no abre nada y explica el máximo", async () => {
+    list.mockResolvedValue({ sounds: SOUNDS, max: 2 });
+    await open({}, { role: "Admin" });
+    const button = addButton()!;
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent)
+      .toBe("El servidor ya tiene el máximo de 2 sonidos. Quita uno para añadir otro.");
+    await click(button);
+    expect(screen.getAllByRole("dialog")).toEqual([dialog()]);
+  });
+
+  it("«Quitar» convierte cada sonido en una papelera con su nombre, también ensordecido", async () => {
+    await open({ deafened: true }, { role: "Admin" });
+    fireEvent.click(removeToggle()!);
+    expect(removeToggle()!.getAttribute("aria-pressed")).toBe("true");
+    const trash = screen.getByRole("button", { name: "Quitar «Bocina»" }) as HTMLButtonElement;
+    expect(trash.disabled).toBe(false);
+    expect(trash.querySelector(".soundboard-trash")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Quitar «<img src=x>»" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Reproducir/ })).toBeNull();
+    fireEvent.click(removeToggle()!);
+    expect(soundButton("Bocina").disabled).toBe(true);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  async function askToRemove() {
+    const rendered = await open({}, { role: "Admin" });
+    fireEvent.click(removeToggle()!);
+    await click(screen.getByRole("button", { name: "Quitar «Bocina»" }));
+    expect(screen.getAllByRole("dialog")).toEqual([confirm()]);
+    expect(confirm().textContent).toContain("¿Quitar «Bocina»?");
+    expect(remove).not.toHaveBeenCalled();
+    return rendered;
+  }
+
+  it("confirmar borra, vuelve al panel en modo quitar y enfoca «Quitar»", async () => {
+    await askToRemove();
+    await click(within(confirm()).getByRole("button", { name: "Quitar" }));
+    expect(remove).toHaveBeenCalledExactlyOnceWith("s1", "a");
+    expect(screen.queryByRole("button", { name: "Quitar «Bocina»" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Quitar «<img src=x>»" })).toBeTruthy();
+    expect(document.activeElement).toBe(removeToggle());
+  });
+
+  it("cancelar no borra y devuelve el foco a la papelera", async () => {
+    await askToRemove();
+    await click(within(confirm()).getByRole("button", { name: "Cancelar" }));
+    expect(remove).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Quitar «Bocina»" }));
+  });
+
+  it("un 403 al borrar se muestra en la confirmación", async () => {
+    remove.mockRejectedValueOnce(new ApiError(403, "Prohibido", "No tienes permiso para realizar esta acción."));
+    await askToRemove();
+    await click(within(confirm()).getByRole("button", { name: "Quitar" }));
+    expect(within(confirm()).getByRole("alert").textContent).toBe("No tienes permiso para realizar esta acción.");
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("dos clics en la confirmación borran una sola vez", async () => {
+    remove.mockReturnValue(new Promise(() => undefined));
+    await askToRemove();
+    const button = within(confirm()).getByRole("button", { name: "Quitar" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Añadir sonido", "Quitar sonido"])("al perder el rol con «%s» abierto, se cierra, lo dice y no hay gestión", async (name) => {
+    const rendered = await open({}, { role: "Admin" });
+    if (name === "Añadir sonido") await click(addButton()!);
+    else {
+      fireEvent.click(removeToggle()!);
+      await click(screen.getByRole("button", { name: "Quitar «Bocina»" }));
+    }
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    await act(async () => rendered.rerender(view({}, { role: "Member" })));
+    expect(screen.getAllByRole("dialog")).toEqual([dialog()]);
+    expect(screen.getByRole("alert").textContent).toBe(ROLE_LOST_TEXT);
+    expect(soundButton("Bocina")).toBeTruthy();
+    expect(addButton()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("al terminar la llamada con el diálogo abierto, desaparece y suelta sus suscripciones", async () => {
+    const rendered = await open({}, { role: "Admin" });
+    await click(addButton()!);
+    rendered.unmount();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect([...handlers.values()].every((set) => set.size === 0)).toBe(true);
+  });
+});
+
+describe("Panel de sonidos: cerrar mientras sube", () => {
+  let resolve: () => void;
+  let reject: (error: unknown) => void;
+  let create: ReturnType<typeof vi.fn<typeof soundsApi.create>>;
+
+  beforeEach(() => {
+    create = vi.spyOn(soundsApi, "create").mockImplementation(
+      () =>
+        new Promise((ok, fail) => {
+          resolve = () => ok({ id: "n", name: "Nuevo", emoji: null, durationMs: 1000 });
+          reject = fail;
+        }),
+    );
+  });
+
+  async function uploadAndClose(how: "button" | "escape" = "button") {
+    const rendered = await open({}, { role: "Admin" });
+    await click(addButton()!);
+    await act(async () => void fireEvent.change(screen.getByLabelText("Archivo de audio"), { target: { files: [new File(["x"], "Nuevo.wav")] } }));
+    const form = screen.getByRole("button", { name: "Añadir" }).closest("form")!;
+    await act(async () => void fireEvent.submit(form));
+    if (how === "button") await click(screen.getByRole("button", { name: "Cerrar" }));
+    else await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+    expect(screen.getAllByRole("dialog")).toEqual([dialog()]);
+    return rendered;
+  }
+  const newSound = { id: "n", name: "Nuevo", emoji: null, durationMs: 1000 };
+
+  it.each(["button", "escape"] as const)("vuelve al panel (%s), que no deja lanzar otra y dice por qué", async (how) => {
+    await uploadAndClose(how);
+    const button = addButton()!;
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toBe(UPLOAD_PENDING_TEXT);
+    await click(button);
+    expect(screen.getAllByRole("dialog")).toEqual([dialog()]);
+    // Tampoco al cerrar el panel y volver a abrirlo.
+    await click(trigger());
+    await click(trigger());
+    await screen.findByRole("list");
+    expect(addButton()!.getAttribute("aria-disabled")).toBe("true");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("si sale bien, el sonido aparece una sola vez y se puede añadir otro", async () => {
+    await uploadAndClose();
+    list.mockResolvedValue({ sounds: [...SOUNDS, newSound], max: 24 });
+    await act(async () => resolve());
+    expect(screen.getAllByRole("button", { name: "Reproducir «Nuevo»" })).toHaveLength(1);
+    expect(addButton()!.getAttribute("aria-disabled")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    [409, "El servidor ya tiene el máximo de 24 sonidos.", "No se ha añadido «Nuevo»: El servidor ya tiene el máximo de 24 sonidos."],
+    [0, "x", "«Nuevo»: No se pudo confirmar si el sonido se ha guardado. Antes de repetirlo, comprueba en el panel que no esté ya."],
+  ])("si falla (%i) con el panel abierto, lo dice y vuelve a pedir la lista", async (status, detail, text) => {
+    await uploadAndClose();
+    await act(async () => reject(new ApiError(status, "Error", detail)));
+    expect(screen.getByRole("alert").textContent).toBe(text);
+    expect(list).toHaveBeenCalledTimes(2);
+    // Con el panel cerrado y vuelto a abrir ya no está.
+    await click(trigger());
+    await click(trigger());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("si falla con el panel cerrado, al abrirlo no arrastra el error", async () => {
+    await uploadAndClose();
+    await click(trigger());
+    await act(async () => reject(new ApiError(500, "Error", "Error del servidor.")));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await click(trigger());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("un fallo que ya se ve en el diálogo no se repite en el panel", async () => {
+    await open({}, { role: "Admin" });
+    await click(addButton()!);
+    await act(async () => void fireEvent.change(screen.getByLabelText("Archivo de audio"), { target: { files: [new File(["x"], "Nuevo.wav")] } }));
+    await act(async () => void fireEvent.submit(screen.getByRole("button", { name: "Añadir" }).closest("form")!));
+    await act(async () => reject(new ApiError(409, "Error", "El servidor ya tiene el máximo de 24 sonidos.")));
+    expect(screen.getByRole("alert").textContent).toBe("El servidor ya tiene el máximo de 24 sonidos.");
+    await click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.getAllByRole("dialog")).toEqual([dialog()]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  const elsewhere = { "otro canal": { channelId: "c2" }, "otro servidor": { serverId: "s0", channelId: "c9" }, "fin de la llamada": { status: "disconnected" as const } };
+
+  it.each(["otro canal", "otro servidor", "fin de la llamada"] as const)("la respuesta que llega tras %s no hace nada", async (change) => {
+    const rendered = await uploadAndClose();
+    rendered.rerender(view(elsewhere[change], { role: "Admin" }));
+    if (change !== "fin de la llamada") await click(trigger());
+    const calls = list.mock.calls.length;
+    await act(async () => reject(new ApiError(500, "Error", "Error del servidor.")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(list).toHaveBeenCalledTimes(calls);
+    if (change !== "fin de la llamada") expect(addButton()!.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it.each(["otro canal", "fin de la llamada"] as const)("volver al mismo canal tras %s no recupera la subida pendiente", async (change) => {
+    const rendered = await uploadAndClose();
+    rendered.rerender(view(elsewhere[change], { role: "Admin" }));
+    rendered.rerender(view({}, { role: "Admin" }));
+    await click(trigger());
+    expect(addButton()!.getAttribute("aria-disabled")).toBeNull();
+    await act(async () => reject(new ApiError(500, "Error", "Error del servidor.")));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Panel de sonidos: foco y modo quitar", () => {
+  async function cancelWithDeleteSent() {
+    let done!: () => void;
+    remove.mockReturnValueOnce(new Promise<void>((ok) => (done = () => ok())));
+    await open({}, { role: "Admin" });
+    fireEvent.click(removeToggle()!);
+    await click(screen.getByRole("button", { name: "Quitar «Bocina»" }));
+    await click(within(confirm()).getByRole("button", { name: "Quitar" }));
+    await click(within(confirm()).getByRole("button", { name: "Cancelar" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Quitar «Bocina»" }));
+    return () => act(async () => done());
+  }
+
+  it("si el borrado enviado hace desaparecer el botón con el foco, este pasa a «Quitar»", async () => {
+    const done = await cancelWithDeleteSent();
+    await done();
+    expect(screen.queryByRole("button", { name: "Quitar «Bocina»" })).toBeNull();
+    expect(document.activeElement).toBe(removeToggle());
+  });
+
+  it("si el foco estaba en otro sitio, no se mueve", async () => {
+    const done = await cancelWithDeleteSent();
+    // Fuera del panel: lo último enfocado dentro sigue siendo el botón que va a desaparecer.
+    screen.getByRole("button", { name: "Fuera" }).focus();
+    await done();
+    expect(screen.queryByRole("button", { name: "Quitar «Bocina»" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Fuera" }));
+  });
+
+  it("si era el último sonido, pasa al interruptor", async () => {
+    list.mockResolvedValue({ sounds: [SOUNDS[0]!], max: 24 });
+    const done = await cancelWithDeleteSent();
+    await done();
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
+  });
+
+  it("si al perder el rol desaparece «Añadir» con el foco, este pasa al interruptor", async () => {
+    const rendered = await open({}, { role: "Admin" });
+    act(() => addButton()!.focus());
+    await act(async () => rendered.rerender(view({}, { role: "Member" })));
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
+  });
+
+  it("el cierre que llega tarde de un borrado cancelado no cierra la confirmación siguiente", async () => {
+    const done = await cancelWithDeleteSent();
+    await click(screen.getByRole("button", { name: "Quitar «<img src=x>»" }));
+    await done();
+    expect(screen.getByRole("dialog", { name: "Quitar sonido" }).textContent).toContain("<img src=x>");
+  });
+
+  it("al vaciarse la lista se sale del modo quitar: lo que llegue después se puede reproducir", async () => {
+    await open({}, { role: "Admin" });
+    fireEvent.click(removeToggle()!);
+    list.mockResolvedValue({ sounds: [], max: 24 });
+    await emit("SoundsChanged", { serverId: "s1" });
+    list.mockResolvedValue({ sounds: SOUNDS, max: 24 });
+    await emit("SoundsChanged", { serverId: "s1" });
+    expect(soundButton("Bocina")).toBeTruthy();
+    expect(removeToggle()!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("al perder el rol se sale del modo quitar, también al recuperarlo", async () => {
+    const rendered = await open({}, { role: "Admin" });
+    fireEvent.click(removeToggle()!);
+    await act(async () => rendered.rerender(view({}, { role: "Member" })));
+    expect(soundButton("Bocina")).toBeTruthy();
+    await act(async () => rendered.rerender(view({}, { role: "Admin" })));
+    expect(soundButton("Bocina")).toBeTruthy();
+    expect(removeToggle()!.getAttribute("aria-pressed")).toBe("false");
   });
 });

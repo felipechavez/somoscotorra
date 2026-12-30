@@ -17,6 +17,7 @@ import { useVoice } from "./VoiceContext";
 import { useVoiceDockTarget } from "./VoiceDock";
 import { Soundboard } from "./soundboard/Soundboard";
 import { useSoundPlayback } from "./soundboard/useSoundPlayback";
+import { useUploads } from "./soundboard/useUploads";
 import { NoiseFallbackNotice } from "./noise/NoiseControls";
 
 const STATUS_TEXT: Record<VoiceStatus, string> = {
@@ -43,6 +44,8 @@ export function VoicePanel() {
   const [expanded, setExpanded] = useState(false);
   // Antes del `return`: oye los sonidos del panel mientras dure la llamada, con el panel abierto o cerrado.
   const sounds = useSoundPlayback();
+  // Aquí y no en el botón: el portal de abajo lo vuelve a montar al entrar o salir de la barra lateral.
+  const uploads = useUploads(session);
   if (!session) {
     if (expanded) setExpanded(false);
     return null;
@@ -134,7 +137,7 @@ export function VoicePanel() {
                 <span className="visually-hidden">{shareLabel}</span>
               </button>
             )}
-            <Soundboard key={session.channelId} session={session} serverMuted={micBlocked} onPress={sounds.resume} />
+            <Soundboard key={session.channelId} session={session} serverMuted={micBlocked} onPress={sounds.resume} uploads={uploads} />
             {expandButton}
             <button type="button" className="dock-btn dock-leave ghost" aria-label="Desconectar" title="Desconectar" onClick={leave}>
               <HangUpIcon />
