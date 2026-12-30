@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: en curso (10 de 21), a 29-12-2026. El usuario confirmó ese día las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
+Estado: en curso (15 de 21), a 30-12-2026. El usuario confirmó el 29-12-2026 las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
 
 <!-- tablero: en-curso -->
 
@@ -92,41 +92,46 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
 
 ## 3. Oír y pulsar en la web
 
-- [ ] **T-11** Tipos, cliente de la API, eventos y preferencias.
+- [x] **T-11** Tipos, cliente de la API, eventos y preferencias.
   - Requisitos: RF-02, RF-08, RF-09, RF-12.
   - Archivos: `src/api/types.ts`, `src/api/client.ts`, `src/realtime/events.ts`, `src/voice/soundboard/settings.ts` y su prueba (nuevos).
   - Dependencias: T-10. Antes, el usuario trae `main` con 019, 020 y 022 si ya están fusionadas.
   - Pruebas unitarias: valores por defecto, límites del volumen, valores guardados no válidos, persistencia, aviso a los suscritos y `localStorage` bloqueado.
   - Pruebas e2e: No aplica, sin interfaz.
   - Hecho cuando: pasa la verificación común y los dos eventos están en `HUB_EVENT_NAMES`.
-- [ ] **T-12** Reproductor.
+  - Resultado (30-12-2026): `npm run build`, `npm run lint` y `npm test` pasan (937 de 937) y `SoundsChanged` y `SoundPlayed` están en `HUB_EVENT_NAMES`.
+- [x] **T-12** Reproductor.
   - Requisitos: RF-11, RF-12, RNF-01, RNF-06.
   - Archivos: `src/voice/soundboard/player.ts` y su prueba (nuevos).
   - Dependencias: T-02, T-11.
   - Pruebas unitarias: con dobles de Web Audio y de `fetch`: caché, descarga compartida, más de 3 s, máximo de 4, volumen en vivo, cortar todo, URL no válida, fallo de red y de decodificación, audio suspendido, con y sin `setSinkId`, y cierre sin restos.
   - Pruebas e2e: se cubre en T-15.
   - Hecho cuando: se cumplen los criterios de RF-11 que dependen del reproductor y ningún fallo se propaga.
-- [ ] **T-13** Conectar el reproductor con la llamada.
+  - Resultado (30-12-2026): `player.test.ts` pasa. El audio suspendido, que T-02 no probó, se comprobó en el Chromium de Playwright exigiendo gesto (`--autoplay-policy=document-user-activation-required`, script temporal, no versionado): sin gesto no suena, no encola nada ni lanza; tras un clic y `resume`, suena.
+- [x] **T-13** Conectar el reproductor con la llamada.
   - Requisitos: RF-11, RF-12, RF-13.
   - Archivos: `src/voice/soundboard/useSoundPlayback.ts` y su prueba (nuevos), `src/voice/VoicePanel.tsx`, `VoicePanel.test.tsx`.
   - Dependencias: T-12.
   - Pruebas unitarias: solo el canal de la llamada, ensordecer corta en el acto, apagar corta y no descarga, cambio de canal, salida, cambio de altavoz y que ensordecerse durante la descarga impide que suene.
   - Pruebas e2e: se cubre en T-15.
   - Hecho cuando: RF-13 se cumple al oír, sin cambios en `VoiceContext.tsx`, `controller.ts` ni `sounds.ts`.
-- [ ] **T-14** Botón de la barra y panel.
+  - Resultado (30-12-2026): `useSoundPlayback.test.tsx` y la e2e pasan. Al quitar en una copia las condiciones o los cortes de ensordecido, apagado y canal, falla al menos una prueba de Vitest en cada caso.
+- [x] **T-14** Botón de la barra y panel.
   - Requisitos: RF-13, RF-14, RF-17, RNF-02, RNF-03.
   - Archivos: `src/voice/soundboard/Soundboard.tsx` y su prueba (nuevos), `src/voice/VoicePanel.tsx`, `src/components/icons.tsx`, `src/styles.css`.
   - Dependencias: T-13.
   - Pruebas unitarias: lista, vacío para administrador y para miembro, carga y error, cada motivo de bloqueo, 403, 409 y 429 dentro del panel, aviso de cifrado, recarga con `SoundsChanged`, cierre por cada vía, vuelta del foco y nombres accesibles.
   - Pruebas e2e: se cubre en T-15.
   - Hecho cuando: se cumplen RF-14 y RF-17, y la barra mide lo que pide RNF-03.
-- [ ] **T-15** E2e de reproducción y cierre del incremento.
+  - Resultado (30-12-2026): `Soundboard.test.tsx` y la e2e pasan. Barra medida en el navegador (ancho útil / líneas / botón): 272 px, 230 / 1 / 32 px sin candado y 29 px con él; 13rem, 182 / 1 / 24 px sin candado y 2 líneas con él; a 360 px de ventana, 274 / 1.
+- [x] **T-15** E2e de reproducción y cierre del incremento.
   - Requisitos: RF-09, RF-11, RF-12, RF-13, RF-14, RF-17, RNF-01, RNF-03.
   - Archivos: `e2e/sonidos.spec.ts` (nuevo), `e2e/support.ts` (crear un sonido por la API).
   - Dependencias: T-14.
   - Pruebas unitarias: No aplica, la tarea es de e2e.
   - Pruebas e2e: los seis escenarios del incremento 3 de [plan.md](plan.md), incluido el de la CSP impuesta.
   - Hecho cuando: pasan los escenarios nuevos y los de `voz.spec.ts`, `e2ee.spec.ts` y `moderacion.spec.ts`, salvo fallos que ya existieran y se nombren, y `supervisor` aprueba el incremento 3.
+  - Resultado (30-12-2026): `supervisor` aprobó el incremento 3, sin hallazgos que bloqueen. `sonidos.spec.ts` (8 casos) pasa 40 de 40 con `--repeat-each=5`; con `voz`, `e2ee` y `moderacion`, 36 pasan y 1 falla: «el indicador de quién habla» (`voz.spec.ts:276`), que ya fallaba antes de tocar `web/`.
 
 ## 4. Añadir y borrar en la web
 
@@ -169,6 +174,8 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
   - Pruebas unitarias: No aplica, es manual.
   - Pruebas e2e: No aplica: hay que oírlo y usar navegadores que Playwright no cubre aquí.
   - Hecho cuando: consta el resultado de cada punto, o que no se probó: (a) la pila de producción local, añadir, oír y borrar sin violaciones de CSP; (b) dos personas en una llamada, con altavoces y sin auriculares, sin eco apreciable; (c) altavoz elegido distinto del predeterminado; (d) Firefox; (e) Safari; (f) app de escritorio; (g) compartir pantalla con audio del sistema mientras suena.
+  - A vigilar (30-12-2026, incremento 3), en (d) y (e): en Safari y quizá Firefox, un `AudioContext` creado al llegar el evento, sin gesto, podría quedar suspendido; «Activar audio» solo aparece si LiveKit marca `audioBlocked`, así que quien solo escucha podría no oír nada ni saber por qué.
+  - A comprobar además: con un lector de pantalla, que se anuncian los motivos de bloqueo del panel.
 - [ ] **T-21** Revisión final.
   - Requisitos: todos.
   - Archivos: [tasks.md](tasks.md).
