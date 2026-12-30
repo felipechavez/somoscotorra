@@ -93,6 +93,17 @@ export function SpeakerIcon(props: IconProps) {
   );
 }
 
+/** Panel de sonidos: nota musical. */
+export function SoundboardIcon(props: IconProps) {
+  return (
+    <Glyph strokeWidth={2.2} {...props}>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </Glyph>
+  );
+}
+
 export function SendIcon(props: IconProps) {
   return (
     <Glyph strokeWidth={2.4} {...props}>

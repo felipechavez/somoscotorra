@@ -100,6 +100,20 @@ export interface DownloadTarget {
   expiresAt: string;
 }
 
+/** Sonido del panel de un servidor. */
+export interface Sound {
+  id: string;
+  name: string;
+  emoji: string | null;
+  durationMs: number;
+}
+
+/** `GET /sounds`: `max` es la cuota del servidor. */
+export interface SoundList {
+  sounds: Sound[];
+  max: number;
+}
+
 export interface UnreadCount {
   channelId: string;
   unreadCount: number;

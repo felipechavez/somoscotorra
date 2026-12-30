@@ -14,6 +14,8 @@ const session = {
 };
 const defaults = { ...session };
 const noop = vi.fn();
+const resumeSounds = vi.hoisted(() => vi.fn());
+vi.mock("./soundboard/useSoundPlayback", () => ({ useSoundPlayback: () => ({ resume: resumeSounds }) }));
 
 vi.mock("./VoiceContext", () => ({
   useVoice: () => ({
@@ -21,6 +23,8 @@ vi.mock("./VoiceContext", () => ({
     toggleScreenShare: noop, openStage: noop, startAudio: noop, setDevice: noop,
   }),
 }));
+// Los sonidos del panel (botón y reproducción) tienen sus propias pruebas; aquí no hay conexión de tiempo real.
+vi.mock("../realtime/RealtimeContext", () => ({ useRealtimeEvent: () => undefined }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", displayName: "Usuario Ficticio" } }) }));
 
 afterEach(() => {
@@ -75,6 +79,27 @@ describe("VoicePanel y su ranura en la barra lateral", () => {
       expect(button.getAttribute("title")).toBe(name);
       expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     }
+  });
+
+  it("el botón «Sonidos» está en la barra solo con la llamada activa, y deshabilitado mientras no esté conectada", () => {
+    renderApp(false);
+    expect((screen.getByRole("button", { name: "Sonidos" }) as HTMLButtonElement).disabled).toBe(false);
+    cleanup();
+    session.status = "connecting";
+    renderApp(false);
+    expect((screen.getByRole("button", { name: "Sonidos" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    session.status = "disconnected";
+    renderApp(false);
+    expect(screen.queryByRole("button", { name: "Sonidos" })).toBeNull();
+  });
+
+  it("«Activar audio» reanuda también los sonidos del panel", () => {
+    session.audioBlocked = true;
+    renderApp(false);
+    fireEvent.click(screen.getByRole("button", { name: "Activar audio" }));
+    expect(resumeSounds).toHaveBeenCalledTimes(1);
+    expect(noop).toHaveBeenCalled();
   });
 
   it("el interruptor de supresión de ruido está en el panel expandido y cambia la preferencia", () => {

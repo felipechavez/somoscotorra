@@ -15,6 +15,8 @@ import { LockIcon } from "./icons";
 import { participantsOf } from "./state";
 import { useVoice } from "./VoiceContext";
 import { useVoiceDockTarget } from "./VoiceDock";
+import { Soundboard } from "./soundboard/Soundboard";
+import { useSoundPlayback } from "./soundboard/useSoundPlayback";
 import { NoiseFallbackNotice } from "./noise/NoiseControls";
 
 const STATUS_TEXT: Record<VoiceStatus, string> = {
@@ -26,7 +28,7 @@ const STATUS_TEXT: Record<VoiceStatus, string> = {
 
 /**
  * Barra de la llamada: punto con pulso con el estado de la conexión (canal y servidor en su tooltip), silencio, ensordecido, pantalla,
- * expandir y salida, y debajo solo los avisos que apliquen. Expandida, encima de la fila muestra el estado en texto, el canal,
+ * sonidos, expandir y salida, y debajo solo los avisos que apliquen. Expandida, encima de la fila muestra el estado en texto, el canal,
  * el servidor y los ajustes de audio. La elección dura lo que la sesión de voz.
  * Con una ranura de barra lateral registrada (ver VoiceDock) se pinta ahí mediante un portal; si no, en `.app-main`.
  */
@@ -39,6 +41,8 @@ export function VoicePanel() {
   const dock = useVoiceDockTarget();
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
+  // Antes del `return`: oye los sonidos del panel mientras dure la llamada, con el panel abierto o cerrado.
+  const sounds = useSoundPlayback();
   if (!session) {
     if (expanded) setExpanded(false);
     return null;
@@ -130,6 +134,7 @@ export function VoicePanel() {
                 <span className="visually-hidden">{shareLabel}</span>
               </button>
             )}
+            <Soundboard key={session.channelId} session={session} serverMuted={micBlocked} onPress={sounds.resume} />
             {expandButton}
             <button type="button" className="dock-btn dock-leave ghost" aria-label="Desconectar" title="Desconectar" onClick={leave}>
               <HangUpIcon />
@@ -171,7 +176,16 @@ export function VoicePanel() {
       {session.audioBlocked && active && (
         <p className="voice-notice">
           El navegador ha bloqueado el audio hasta que interactúes con la página.{" "}
-          <button type="button" className="dock-solid ghost" onClick={startAudio}>Activar audio</button>
+          <button
+            type="button"
+            className="dock-solid ghost"
+            onClick={() => {
+              sounds.resume();
+              startAudio();
+            }}
+          >
+            Activar audio
+          </button>
         </p>
       )}
 

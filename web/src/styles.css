@@ -756,6 +756,9 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .app-main > .voice-panel { margin: 0 12px 12px; max-width: 22rem; }
 .voice-panel p { margin: 0; }
 .voice-controls { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* Con el botón de sonidos son seis: en la barra de 272 px solo caben con 28 px de mínimo y 2 px de separación. */
+.voice-controls:has(.dock-sounds) { gap: 2px; }
+.voice-controls:has(.dock-sounds) .dock-btn { flex-basis: 28px; min-width: 28px; }
 /* Panel expandido: si no cabe, se desplaza esta parte y la fila de botones sigue a la vista. */
 .voice-panel:has(.voice-details) { max-height: 60vh; }
 .voice-details { flex: 0 1 auto; min-height: 3rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem; margin: -4px; padding: 4px; /* hueco para el contorno de foco, que el desplazamiento recortaría */ }
@@ -815,6 +818,31 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .dock-text { align-self: flex-start; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-family: var(--font-mono); font-size: 11px; font-weight: 400; text-decoration: underline; }
 .dock-text:hover:not(:disabled) { background: transparent; opacity: 0.8; }
 
+/* Panel de sonidos: portal en `body`, colocado por useAnchoredPosition. Por debajo de los diálogos (z-index 10). */
+.soundboard {
+  position: fixed; z-index: 9; overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
+  box-shadow: 0 12px 32px var(--shadow); font-size: 0.875rem;
+}
+.soundboard > * { flex: none; margin: 0; }
+.soundboard-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.soundboard h2 { margin: 0; font-size: 15px; font-weight: 800; }
+.soundboard-switch, .soundboard-volume { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.soundboard-volume input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.soundboard-value { min-width: 3rem; text-align: right; font-family: var(--font-mono); font-size: 0.8rem; }
+.soundboard-note { font-size: 12px; color: var(--muted); }
+/* Vacía sale del flujo (ni alto ni hueco), pero sin `display: none`: la región `status` debe seguir en el árbol de accesibilidad. */
+.soundboard-note:empty { position: absolute; }
+.soundboard .alert { font-size: 12px; padding: 0.4rem 0.6rem; }
+.soundboard-grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 6px; }
+.soundboard-grid button {
+  width: 100%; height: 100%; min-height: 4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 6px 4px; border: 0; border-radius: var(--r-md); background: var(--surface-3); color: var(--text); font-weight: 600;
+}
+.soundboard-grid button:hover:not(:disabled) { background: var(--surface-4); }
+.soundboard-emoji { display: grid; place-items: center; min-height: 1.5rem; font-size: 1.25rem; line-height: 1; }
+.soundboard-name { max-width: 100%; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Supresión de ruido: interruptor, sensibilidad y medidor (panel de voz y Configuración). */
 .noise-slider { display: flex; align-items: center; gap: 0.75rem; }
 .noise-slider input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
@@ -837,7 +865,8 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
   .voice-dock-slot { padding: 0 6px 8px; }
   .voice-dock-slot .voice-panel { padding: 6px; }
   .voice-dock-slot .voice-controls { gap: 2px; }
-  .voice-dock-slot .dock-btn { flex-basis: 24px; min-width: 24px; }
+  .voice-dock-slot .voice-controls .dock-btn { flex-basis: 24px; min-width: 24px; }
+  .voice-dock-slot .voice-state-icon { width: 24px; }
   /* El cajón se superpone al chat en vez de quitarle ancho. */
   .members-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; max-width: 100%; box-shadow: -12px 0 40px var(--shadow); }
 }
