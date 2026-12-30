@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: en curso (7 de 21), a 29-12-2026. El usuario confirmó ese día las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
+Estado: en curso (10 de 21), a 29-12-2026. El usuario confirmó ese día las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
 
 <!-- tablero: en-curso -->
 
@@ -64,28 +64,31 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
 
 ## 2. Reproducir desde la API
 
-- [ ] **T-08** Envío a una lista de usuarios y límites de reproducción.
+- [x] **T-08** Envío a una lista de usuarios y límites de reproducción.
   - Requisitos: RF-09, RF-10.
   - Archivos: `Realtime/RealtimeNotifier.cs`, `Voice/VoiceState.cs`, `Common/Options.cs`, `Program.cs`, `SoundPlayTests.cs` (nuevo).
   - Dependencias: T-03.
   - Pruebas unitarias: el evento llega a las conexiones indicadas, varias por usuario (1); el límite del canal corta en el máximo y se recupera (2); lista vacía y usuario sin conexiones (3); un fallo al enviar se registra solo con IDs y no lanza (4); quien no está en la lista no lo recibe (5); la clave de Redis siempre tiene caducidad (6).
   - Pruebas e2e: No aplica, piezas internas.
   - Hecho cuando: las pruebas pasan y las de `HubTests` y `VoiceStateTests` siguen verdes.
-- [ ] **T-09** Endpoint `play` y evento `SoundPlayed`.
+  - Resultado (29-12-2026): comprobado con la suite completa de la API (1184 de 1184, con `HubTests` y `VoiceStateTests`). Las pruebas del límite del canal fallan al mutar en una copia el contador (no atómico, en memoria o sin reponer la caducidad).
+- [x] **T-09** Endpoint `play` y evento `SoundPlayed`.
   - Requisitos: RF-09, RF-10, RF-13.
   - Archivos: `Sounds/SoundEndpoints.cs`, `Realtime/RealtimeEvents.cs`, `SoundPlayTests.cs`, `EndpointMapTests.cs`.
   - Dependencias: T-05, T-08.
   - Pruebas unitarias: dos participantes lo reciben, incluido quien pulsa (1); fuera del canal, ensordecido y silencio de servidor (2); silencio propio, canal cifrado, dos pestañas y usuario en otro canal del servidor (3); sonido borrado e ID mal formado (4); ajeno, expulsado que sigue en Redis, vetado, sonido de otro servidor y miembro que no está en la llamada (5); límites por usuario y por canal, y que un rechazo no gasta el del canal (6).
   - Pruebas e2e: No aplica todavía, sin interfaz; lo cubre T-15.
   - Hecho cuando: se cumplen RF-09 y RF-10.
-- [ ] **T-10** Documentar el contrato de la API y cerrar el incremento.
+  - Resultado (29-12-2026): `SoundPlayTests.cs` (28 pruebas, con las de T-08) y el inventario de endpoints (64 filas) pasan. Las mutaciones que quitan el filtro de miembros, los rechazos por ensordecido o silencio, los dos límites o el orden del límite del canal hacen fallar alguna prueba.
+- [x] **T-10** Documentar el contrato de la API y cerrar el incremento.
   - Requisitos: RNF-05.
-  - Archivos: `docs/referencia.md` (apartado nuevo tras «Moderación (API)»).
+  - Archivos: `docs/referencia.md` (apartado nuevo tras «Moderación (API)»); con la ampliación, `infra/docker-compose.yml`, `infra/docker-compose.prod.yml`, `infra/.env.example`, `infra/env.prod.example`, `infra/PRODUCCION.md` y `Program.cs` (validación al arrancar).
   - Dependencias: T-07, T-09.
-  - Pruebas unitarias: No aplica, es documentación; pasa toda la suite de la API.
+  - Pruebas unitarias: la validación al arrancar de la cuota y de los límites (`SoundPlayTests.cs:497-510`); pasa toda la suite de la API.
   - Pruebas e2e: No aplica, es documentación.
   - Hecho cuando: están los cinco endpoints, los dos eventos, los límites y las variables, y `supervisor` aprueba el incremento 2.
-  - Nota (29-12-2026): los compose de `infra/` no pasan `Sounds__*` a la API; al documentar las variables hay que decirlo (o decidir si se añaden).
+  - Nota (29-12-2026): los compose de `infra/` no pasaban `Sounds__*` a la API. **Cambio respecto al plan, aprobado por el usuario el 29-12-2026** («sí, empieza el incremento 2 y añade las variables»): los dos compose y los `.env` de ejemplo pasan la cuota y los límites por persona y por canal (cantidad y ventana) como variables opcionales; sin definir o vacías, 24, 5 y 10 cada 10 s; un valor que no sea un entero positivo impide que la API arranque.
+  - Resultado (29-12-2026): `supervisor` aprobó el incremento 2 y la ampliación de `infra/`, sin hallazgos que bloqueen. Comprobado: apartado «Sonidos (API)» en `docs/referencia.md` y nota en `infra/PRODUCCION.md`; `docker compose config` de los dos archivos sin variables, con ellas vacías y con otros valores; API 1184 de 1184 y gateway 171 de 171.
 
 ## 3. Oír y pulsar en la web
 
@@ -158,6 +161,7 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
   - Pruebas unitarias: No aplica, es documentación.
   - Pruebas e2e: No aplica, es documentación.
   - Hecho cuando: la documentación coincide con lo implementado, incluidos los límites conocidos, y `node .githooks/scan-leaks.mjs --all` sale limpio.
+  - Límite conocido que documentar (29-12-2026, incremento 2): si LiveKit falla durante un cambio de canal y el usuario consta en dos canales, `play` puede usar el anterior, como `PUT voice/me`. `supervisor` lo reprodujo y no exige corregirlo.
 - [ ] **T-20** Comprobación manual.
   - Requisitos: RF-11, RF-13, RF-17, RNF-01, RNF-06.
   - Archivos: ninguno.

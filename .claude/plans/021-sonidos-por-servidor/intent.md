@@ -30,7 +30,7 @@ Un botón «Sonidos» en la barra de la llamada abre un panel con los sonidos de
 
 - En `api/`: biblioteca de sonidos por servidor (listar, añadir, borrar y descargar), endpoint de reproducción y dos eventos de SignalR.
 - En `web/`: panel con volumen, interruptor y rejilla; para los administradores, además, «Añadir» y «Quitar».
-- Sin cambios en `infra/` ni en `desktop/`, si la validación de T-02 sale bien.
+- Sin cambios en `desktop/`. En `infra/`, si la validación de T-02 sale bien, solo las variables opcionales de la cuota y de los límites de reproducción en los compose y los `.env` de ejemplo (aprobado por el usuario el 29-12-2026).
 - Las pruebas de la API, Vitest y Playwright en verde, con una e2e nueva (`sonidos.spec.ts`).
 
 ## Decisiones del usuario

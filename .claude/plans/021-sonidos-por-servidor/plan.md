@@ -138,7 +138,7 @@ Carpeta nueva `src/voice/soundboard/`.
 | Web, cambios | `src/voice/VoicePanel.tsx` y su prueba, `src/api/client.ts`, `src/api/types.ts`, `src/realtime/events.ts`, `src/components/icons.tsx`, `src/styles.css`, `e2e/support.ts` |
 | Documentación | `docs/referencia.md`, `infra/PRODUCCION.md`, `AGENTS.md` |
 
-`infra/` (salvo esa documentación) y `desktop/` no cambian.
+`desktop/` no cambia. En `infra/`, además de esa documentación, los dos compose y los `.env` de ejemplo pasan a la API las variables opcionales de la cuota y de los límites de reproducción (aprobado por el usuario el 29-12-2026).
 
 ## Solapamiento con otras ramas y orden de fusión
 
