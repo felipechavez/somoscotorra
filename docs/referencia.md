@@ -68,6 +68,35 @@ Modera quien es Admin u Owner del servidor, con la jerarquía de la expulsión: 
 
 **Si LiveKit falla al aplicar en vivo** un silencio, lo persistido manda: la petición responde 204 igualmente y el permiso se reaplica en el webhook `participant_joined` y en la reconciliación periódica (que compara el permiso real de cada participante con la tabla). El borrar mensajes ajenos ya existía (`DELETE .../messages/{messageId}`, autor o Admin+); ahora solo añade la entrada del registro.
 
+## Sonidos (API)
+
+Cada servidor tiene su biblioteca de sonidos cortos: la cambian Admin y propietario, y cualquiera que esté en un canal de voz puede pulsarlos para que suenen en ese canal. El panel del cliente web todavía no existe. Comunes a todas las rutas: 401 sin sesión y 404 a quien no es miembro (también expulsado o vetado). Errores con ProblemDetails.
+
+| Qué | Contrato |
+|---|---|
+| `GET /api/servers/{serverId}/sounds` | Cualquier miembro. `{sounds: [{id, name, emoji, durationMs}], max}`, por orden de creación; `max` es la cuota del servidor. |
+| `POST /api/servers/{serverId}/sounds` | Admin u Owner. `{name, emoji, audio}`, con `audio` en base64: WAV PCM de 16 bits, mono, a 48 000 Hz, con la cabecera de 44 bytes y nada más, de 5 s como máximo (480 044 bytes). La duración la calcula la API. 201 con `{id, name, emoji, durationMs}`; 400 (`errors.name`: vacío, más de 32 caracteres o con caracteres de control; `errors.emoji`: no es un único símbolo visible, opcional; `errors.audio`); 403 a un Member; 409 con la cuota llena; 413 si el cuerpo es demasiado grande; 429 con más de 10 subidas por minuto (política `uploads`). |
+| `DELETE /api/servers/{serverId}/sounds/{soundId}` | Admin u Owner. 204; 404 si no existe o es de otro servidor. El objeto se encola para borrarlo. Al borrar el servidor se encolan todos. |
+| `GET /api/servers/{serverId}/sounds/{soundId}/audio` | Cualquier miembro. `{url, expiresAt}`: URL prefirmada de 5 minutos que fuerza la descarga. |
+| `POST /api/servers/{serverId}/sounds/{soundId}/play` | Cualquier miembro que esté en un canal de voz del servidor (lo dice el estado en Redis, no el cliente). Sin cuerpo. 204; 404 si el sonido no existe o es de otro servidor; 409 si no está en un canal de voz del servidor o está ensordecido; 403 si tiene silencio de servidor (tabla `VoiceMutes`); 429 si se supera un límite. El silencio propio no lo impide. |
+| Evento SignalR `SoundsChanged` | `{serverId}`, a todos los miembros, al añadir o borrar un sonido: el cliente vuelve a pedir la lista. |
+| Evento SignalR `SoundPlayed` | `{serverId, channelId, soundId}`, solo a las conexiones de los participantes de ese canal que siguen siendo miembros, incluido quien pulsa. No dice quién ha pulsado. Cada cliente descarga y reproduce el sonido por su cuenta: no pasa por LiveKit. |
+
+**Límites al reproducir.** Por persona, 5 pulsaciones cada 10 s (política `sound-play`; cuenta también las que la API rechaza por otro motivo, se cuenta por instancia y se desactiva con `RateLimiting__Enabled=false`). Por canal de voz, 10 cada 10 s, contadas en Redis entre todas las instancias; solo gastan las que van a sonar y no se desactiva. Si Redis no responde, `play` falla con 500 y no suena nada.
+
+**Canales cifrados.** Los sonidos funcionan también en canales e2ee, pero no van cifrados: el servidor sabe qué sonido se pulsa, en qué canal y cuándo.
+
+**Configuración** (variables de entorno de la API; entre paréntesis, el valor por defecto y el nombre en `infra/.env`). Los límites y la cuota deben ser enteros positivos: si no, la API no arranca.
+
+| API | `infra/.env` |
+|---|---|
+| `Sounds__MaxPerServer` (24) | `SOUNDS_MAX_PER_SERVER` |
+| `RateLimiting__SoundPlayPermitLimit` (5) | `RATE_LIMITING_SOUND_PLAY_PERMIT_LIMIT` |
+| `RateLimiting__SoundPlayWindowSeconds` (10) | `RATE_LIMITING_SOUND_PLAY_WINDOW_SECONDS` |
+| `Sounds__ChannelPlayPermitLimit` (10) | `SOUNDS_CHANNEL_PLAY_PERMIT_LIMIT` |
+| `Sounds__ChannelPlayWindowSeconds` (10) | `SOUNDS_CHANNEL_PLAY_WINDOW_SECONDS` |
+| `Sounds__DownloadUrlMinutes` (5) | No la pasan los compose |
+
 ## Perfil y cuenta
 
 **Política de contraseñas.** Las contraseñas nuevas (registro y `POST /api/auth/password`) tienen entre 10 y 128 caracteres, con al menos una mayúscula (A-Z), una minúscula (a-z), un número (0-9) y un símbolo (cualquier otro carácter; la ñ, las letras con tilde y el espacio cuentan como símbolo). Si no se cumple, 400 en `errors.password` o `errors.newPassword`. El inicio de sesión, el cambio de correo y el borrado de cuenta no la aplican, así que las cuentas anteriores siguen funcionando. La web la replica en `web/src/components/passwordPolicy.ts`.

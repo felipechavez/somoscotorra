@@ -233,6 +233,20 @@ public sealed class VoiceState(IConnectionMultiplexer redis, IOptions<RedisOptio
         return Guid.TryParseExact(value.ToString(), "N", out var id) ? id : null;
     }
 
+    /// <summary>
+    /// Tope de sonidos reproducidos por canal y ventana, entre todas las instancias (plan 021). False si ya se ha superado.
+    /// </summary>
+    public async Task<bool> TryConsumeSoundBudgetAsync(Guid channelId, int limit, TimeSpan window)
+    {
+        // Atómico, como el de «escribiendo»: la clave nunca queda sin caducidad y, si la perdiera, se repone.
+        var count = (long)await Db.ScriptEvaluateAsync(
+            "local c = redis.call('INCR', KEYS[1]) " +
+            "if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end " +
+            "return c",
+            [$"{_prefix}:voice:sound-budget:{channelId:N}"], [(long)window.TotalMilliseconds]);
+        return count <= limit;
+    }
+
     private string WebhookKey(string eventId) => $"{_prefix}:voice:wh:{eventId}";
 
     /// <summary>True si el webhook ya se procesó (reenvío o repetición de una petición firmada).</summary>

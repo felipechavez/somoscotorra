@@ -8,7 +8,7 @@ namespace SomosCotorra.Api.Realtime;
 /// <summary>
 /// Contrato de eventos de SignalR (hub «/hubs/chat»). Cada evento llega con UN solo argumento, un objeto JSON
 /// en camelCase con los enums como texto. Todos se difunden al grupo del servidor, es decir, a todas las
-/// conexiones de sus miembros, salvo «Typing» (excluye a quien lo envía).
+/// conexiones de sus miembros, salvo «Typing» (excluye a quien lo envía) y «SoundPlayed» (solo a un canal de voz).
 /// <list type="bullet">
 /// <item>Ready: <see cref="ReadyEvent"/> {serverIds}. Solo a quien conecta, cuando ya está en los grupos de sus
 /// servidores y registrado como online. Tras recibirlo, el cliente puede cargar historial y no leídos sin perder eventos.</item>
@@ -36,6 +36,8 @@ namespace SomosCotorra.Api.Realtime;
 /// ninguno, solo a sus propias conexiones. No lleva el correo.</item>
 /// <item>SoundsChanged: <see cref="SoundsChangedEvent"/> {serverId}. Se ha añadido o borrado un sonido del servidor: el cliente
 /// vuelve a pedir la lista.</item>
+/// <item>SoundPlayed: <see cref="SoundPlayedEvent"/> {serverId, channelId, soundId}. Alguien ha pulsado un sonido: llega solo a las
+/// conexiones de los participantes de ese canal de voz que siguen siendo miembros, incluido quien pulsa. No dice quién ha sido.</item>
 /// </list>
 /// Métodos del cliente (invocables): <c>Typing(serverId, channelId)</c>.
 /// </summary>
@@ -57,10 +59,12 @@ public static class ChatEvents
     public const string VoiceStateChanged = "VoiceStateChanged";
     public const string UserUpdated = "UserUpdated";
     public const string SoundsChanged = "SoundsChanged";
+    public const string SoundPlayed = "SoundPlayed";
 }
 
 public sealed record UserUpdatedEvent(Guid UserId, string DisplayName, Guid? AvatarId);
 public sealed record SoundsChangedEvent(Guid ServerId);
+public sealed record SoundPlayedEvent(Guid ServerId, Guid ChannelId, Guid SoundId);
 public sealed record ReadyEvent(IReadOnlyList<Guid> ServerIds);
 public sealed record UserRef(Guid Id, string DisplayName);
 public sealed record MessageEvent(Guid ServerId, MessageDto Message);

@@ -57,7 +57,10 @@ services.AddOptions<OidcOptions>().Bind(config.GetSection(OidcOptions.Section)).
 services.AddOptions<IdpAdminOptions>().Bind(config.GetSection(IdpAdminOptions.Section)).ValidateOnStart();
 services.AddSingleton<IValidateOptions<OidcOptions>, OidcOptionsValidator>();
 services.AddSingleton<IValidateOptions<IdpAdminOptions>, IdpAdminOptionsValidator>();
-services.AddOptions<RateLimitingOptions>().Bind(config.GetSection(RateLimitingOptions.Section));
+services.AddOptions<RateLimitingOptions>().Bind(config.GetSection(RateLimitingOptions.Section))
+    .Validate(o => o.SoundPlayPermitLimit > 0 && o.SoundPlayWindowSeconds > 0,
+        "RateLimiting:SoundPlayPermitLimit y SoundPlayWindowSeconds deben ser positivos.")
+    .ValidateOnStart();
 // Detrás de un proxy inverso (producción) la IP del cliente llega en X-Forwarded-For. Solo se aplica si se activa,
 // y solo desde los proxies/redes indicados: confiar en cualquiera permitiría falsear la IP y esquivar el límite.
 services.AddOptions<ForwardedHeadersSettings>().Bind(config.GetSection(ForwardedHeadersSettings.Section))
@@ -95,7 +98,10 @@ services.AddOptions<S3Options>().Bind(config.GetSection(S3Options.Section))
     .ValidateOnStart();
 services.AddOptions<AttachmentOptions>().Bind(config.GetSection(AttachmentOptions.Section));
 services.AddOptions<AvatarOptions>().Bind(config.GetSection(AvatarOptions.Section));
-services.AddOptions<SoundOptions>().Bind(config.GetSection(SoundOptions.Section));
+services.AddOptions<SoundOptions>().Bind(config.GetSection(SoundOptions.Section))
+    .Validate(o => o.MaxPerServer > 0 && o.ChannelPlayPermitLimit > 0 && o.ChannelPlayWindowSeconds > 0,
+        "Sounds:MaxPerServer, ChannelPlayPermitLimit y ChannelPlayWindowSeconds deben ser positivos.")
+    .ValidateOnStart();
 services.AddOptions<LiveKitOptions>().Bind(config.GetSection(LiveKitOptions.Section))
     .Validate(o => Uri.TryCreate(o.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" or "ws" or "wss",
         "LiveKit:Url es obligatoria (URL interna, p. ej. http://livekit:7880).")
@@ -345,6 +351,7 @@ services.AddRateLimiter(limiter =>
     AddUserPolicy("voice", o => (o.VoicePermitLimit, o.VoiceWindowSeconds));
     AddUserPolicy("voice-state", o => (o.VoiceStatePermitLimit, o.VoiceStateWindowSeconds));
     AddUserPolicy("account", o => (o.AccountPermitLimit, o.AccountWindowSeconds));
+    AddUserPolicy("sound-play", o => (o.SoundPlayPermitLimit, o.SoundPlayWindowSeconds));
     limiter.OnRejected = async (context, ct) =>
     {
         context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;

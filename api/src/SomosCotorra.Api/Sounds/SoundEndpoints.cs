@@ -10,6 +10,7 @@ using SomosCotorra.Api.Common;
 using SomosCotorra.Api.Data;
 using SomosCotorra.Api.Realtime;
 using SomosCotorra.Api.Servers;
+using SomosCotorra.Api.Voice;
 
 namespace SomosCotorra.Api.Sounds;
 
@@ -20,7 +21,8 @@ public sealed record SoundListResponse(IReadOnlyList<SoundResponse> Sounds, int 
 
 /// <summary>
 /// Biblioteca de sonidos de un servidor: la ven sus miembros y la cambian Admin y propietario. El audio va a S3 y se lee
-/// con una URL prefirmada de descarga forzada. Cuota por servidor y cola de borrado de objetos.
+/// con una URL prefirmada de descarga forzada. Cuota por servidor y cola de borrado de objetos. Reproducir solo avisa
+/// (SignalR) a quienes están en el canal de voz: cada cliente hace sonar el archivo por su cuenta.
 /// </summary>
 public static class SoundEndpoints
 {
@@ -37,6 +39,7 @@ public static class SoundEndpoints
         group.MapPost("", Create).RequireRateLimiting("uploads");
         group.MapDelete("/{soundId:guid}", Delete);
         group.MapGet("/{soundId:guid}/audio", Audio);
+        group.MapPost("/{soundId:guid}/play", Play).RequireRateLimiting("sound-play");
     }
 
     private static async Task<IResult> List(
@@ -168,6 +171,44 @@ public static class SoundEndpoints
         var url = storage.CreateDownloadUrl(
             ServerSound.Key(serverId, soundId), SoundAudio.ContentType, "sonido.wav", inline: false, lifetime);
         return Results.Ok(new DownloadResponse(url, time.GetUtcNow().Add(lifetime)));
+    }
+
+    private static async Task<IResult> Play(
+        Guid serverId, Guid soundId, ClaimsPrincipal principal, SomosCotorraDbContext db, VoiceModerationService voice,
+        VoiceState state, IOptions<SoundOptions> options, RealtimeNotifier notifier, CancellationToken ct)
+    {
+        var (member, error) = await ServerAccess.RequireAsync(db, serverId, principal, ServerRole.Member, ct);
+        if (error is not null) return error;
+
+        if (!await db.ServerSounds.AnyAsync(s => s.Id == soundId && s.ServerId == serverId, ct))
+            return ApiResults.NotFound("El sonido no existe.");
+
+        // El canal no lo dice el cliente: es donde consta que está. Sin Redis, la petición falla (500), como PUT voice/me.
+        var userId = member!.UserId;
+        var notInVoice = ApiResults.Conflict("No estás en un canal de voz de este servidor.");
+        var channels = await voice.ChannelsOfUserAsync(serverId, userId);
+        if (channels.Count == 0) return notInVoice;
+        var channelId = channels[0];
+        var participants = (await state.GetAsync(channelId)).Participants;
+        if (participants.FirstOrDefault(p => p.UserId == userId) is not { } self) return notInVoice;
+        if (self.SelfDeaf) return ApiResults.Conflict("No puedes reproducir sonidos mientras estás ensordecido.");
+        // Para el silencio de servidor manda la tabla, no la copia de Redis.
+        if (await db.VoiceMutes.AnyAsync(m => m.ServerId == serverId && m.UserId == userId, ct))
+            return ApiResults.Forbidden("Un moderador te ha silenciado: no puedes reproducir sonidos.");
+
+        // El último de los rechazos: así ninguno de los anteriores gasta el límite del canal.
+        var limits = options.Value;
+        if (!await state.TryConsumeSoundBudgetAsync(
+                channelId, limits.ChannelPlayPermitLimit, TimeSpan.FromSeconds(limits.ChannelPlayWindowSeconds)))
+            return Results.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Demasiadas peticiones",
+                detail: "El canal ha alcanzado el límite de sonidos. Inténtalo en unos segundos.");
+
+        // El envío directo no pasa por los grupos: quien ya no es miembro no lo recibe aunque siga en Redis.
+        var inChannel = participants.Select(p => p.UserId).ToList();
+        var recipients = await db.Members.AsNoTracking().Where(m => m.ServerId == serverId && inChannel.Contains(m.UserId))
+            .Select(m => m.UserId).ToListAsync(ct);
+        await notifier.PublishToUsersAsync(recipients, ChatEvents.SoundPlayed, new SoundPlayedEvent(serverId, channelId, soundId));
+        return Results.NoContent();
     }
 
     private static (byte[]? Wav, int DurationMs) DecodeAudio(string? base64)

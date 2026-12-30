@@ -78,6 +78,13 @@ services:
       # Fijos en producción: no se pueden relajar desde infra/.env.
       Auth__CookieSecure: "true"
       RateLimiting__Enabled: "true"
+      # Sonidos por servidor (plan 021). Opcionales: sin definirlas, o vacías, valen 24 sonidos, 5 pulsaciones por persona y
+      # 10 por canal cada 10 s. Un valor que no sea un entero positivo impide que la API arranque.
+      Sounds__MaxPerServer: ${SOUNDS_MAX_PER_SERVER:-24}
+      RateLimiting__SoundPlayPermitLimit: ${RATE_LIMITING_SOUND_PLAY_PERMIT_LIMIT:-5}
+      RateLimiting__SoundPlayWindowSeconds: ${RATE_LIMITING_SOUND_PLAY_WINDOW_SECONDS:-10}
+      Sounds__ChannelPlayPermitLimit: ${SOUNDS_CHANNEL_PLAY_PERMIT_LIMIT:-10}
+      Sounds__ChannelPlayWindowSeconds: ${SOUNDS_CHANNEL_PLAY_WINDOW_SECONDS:-10}
       Database__MigrateOnStartup: "true"
       # Detrás del gateway (que a su vez va detrás de Caddy): la IP del cliente llega en X-Forwarded-For, ya resuelta
       # por el gateway. Solo se confía en la IP fija del gateway.

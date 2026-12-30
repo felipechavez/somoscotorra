@@ -127,6 +127,10 @@ public sealed class RateLimitingOptions
     public int VoiceStatePermitLimit { get; set; } = 120;
     public int VoiceStateWindowSeconds { get; set; } = 60;
 
+    /// <summary>Reproducir sonidos (plan 021): máximo por usuario y ventana. El del canal está en <see cref="SoundOptions"/>.</summary>
+    public int SoundPlayPermitLimit { get; set; } = 5;
+    public int SoundPlayWindowSeconds { get; set; } = 10;
+
     /// <summary>Contraseña, correo, cierre de sesiones, borrado de cuenta y avatar: máximo por usuario y ventana.</summary>
     public int AccountPermitLimit { get; set; } = 10;
     public int AccountWindowSeconds { get; set; } = 60;
