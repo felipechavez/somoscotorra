@@ -25,6 +25,7 @@ using SomosCotorra.Api.Messages;
 using SomosCotorra.Api.Moderation;
 using SomosCotorra.Api.Realtime;
 using SomosCotorra.Api.Servers;
+using SomosCotorra.Api.Sounds;
 using SomosCotorra.Api.Voice;
 using OpenTelemetry.Metrics;
 using StackExchange.Redis;
@@ -94,6 +95,7 @@ services.AddOptions<S3Options>().Bind(config.GetSection(S3Options.Section))
     .ValidateOnStart();
 services.AddOptions<AttachmentOptions>().Bind(config.GetSection(AttachmentOptions.Section));
 services.AddOptions<AvatarOptions>().Bind(config.GetSection(AvatarOptions.Section));
+services.AddOptions<SoundOptions>().Bind(config.GetSection(SoundOptions.Section));
 services.AddOptions<LiveKitOptions>().Bind(config.GetSection(LiveKitOptions.Section))
     .Validate(o => Uri.TryCreate(o.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" or "ws" or "wss",
         "LiveKit:Url es obligatoria (URL interna, p. ej. http://livekit:7880).")
@@ -416,6 +418,7 @@ MemberEndpoints.Map(app);
 InviteEndpoints.Map(app);
 MessageEndpoints.Map(app);
 AttachmentEndpoints.Map(app);
+SoundEndpoints.Map(app);
 ReadStateEndpoints.Map(app);
 VoiceEndpoints.Map(app);
 VoiceWebhookEndpoint.Map(app);

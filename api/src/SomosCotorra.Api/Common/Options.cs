@@ -257,6 +257,19 @@ public sealed class AvatarOptions
     public int DownloadUrlMinutes { get; set; } = 60;
 }
 
+public sealed class SoundOptions
+{
+    public const string Section = "Sounds";
+
+    /// <summary>Máximo de sonidos por servidor.</summary>
+    public int MaxPerServer { get; set; } = 24;
+    public int DownloadUrlMinutes { get; set; } = 5;
+
+    /// <summary>Reproducciones por canal y ventana, contadas entre todas las instancias.</summary>
+    public int ChannelPlayPermitLimit { get; set; } = 10;
+    public int ChannelPlayWindowSeconds { get; set; } = 10;
+}
+
 public sealed class LiveKitOptions
 {
     public const string Section = "LiveKit";

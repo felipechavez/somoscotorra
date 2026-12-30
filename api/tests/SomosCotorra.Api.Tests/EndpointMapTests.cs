@@ -84,6 +84,11 @@ public class EndpointMapTests(ApiFactory factory)
         Row("POST", S + "/voice/{userId:guid}/disconnect", Auth, "voice-state"),
         Row("POST", S + "/voice/{userId:guid}/stop-screen", Auth, "voice-state"),
         Row("GET", S + "/moderation-log", Auth, "-"),
+        // Sonidos por servidor (plan 021).
+        Row("GET", S + "/sounds/", Auth, "-"),
+        Row("POST", S + "/sounds/", Auth, "uploads"),
+        Row("DELETE", S + "/sounds/{soundId:guid}", Auth, "-"),
+        Row("GET", S + "/sounds/{soundId:guid}/audio", Auth, "-"),
         // Fuera de las 49: salud, webhook de LiveKit (anónimo, firmado) y el hub de SignalR (sin método HTTP en los metadatos).
         Row("GET", "/health", Anon, "-"),
         Row("POST", "/api/livekit/webhook", Anon, "-"),
@@ -111,8 +116,8 @@ public class EndpointMapTests(ApiFactory factory)
     [Test]
     public async Task El_inventario_de_endpoints_es_el_esperado()
     {
-        // 49 filas de RF-05 + health + webhook + hub + negotiate + 4 de OIDC (options, start, callback y registro cerrado) + 2 de MFA (listar y quitar), sin repetidos.
-        await Assert.That(Expected.Length).IsEqualTo(59);
+        // 49 filas de RF-05 + health + webhook + hub + negotiate + 4 de OIDC (options, start, callback y registro cerrado) + 2 de MFA (listar y quitar) + 4 de sonidos, sin repetidos.
+        await Assert.That(Expected.Length).IsEqualTo(63);
         await Assert.That(Expected.Distinct().Count()).IsEqualTo(Expected.Length);
         await Assert.That(Actual().Order(StringComparer.Ordinal).ToList()).IsEquivalentTo(Expected.Order(StringComparer.Ordinal).ToList(), CollectionOrdering.Matching);
     }

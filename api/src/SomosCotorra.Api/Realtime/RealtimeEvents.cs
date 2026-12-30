@@ -34,6 +34,8 @@ namespace SomosCotorra.Api.Realtime;
 /// <item>UserUpdated: <see cref="UserUpdatedEvent"/> {userId, displayName, avatarId}. Cambio de nombre o avatar, o borrado de la
 /// cuenta (nombre «Usuario eliminado», avatarId null). Se envía a los grupos de TODOS los servidores del usuario; si no está en
 /// ninguno, solo a sus propias conexiones. No lleva el correo.</item>
+/// <item>SoundsChanged: <see cref="SoundsChangedEvent"/> {serverId}. Se ha añadido o borrado un sonido del servidor: el cliente
+/// vuelve a pedir la lista.</item>
 /// </list>
 /// Métodos del cliente (invocables): <c>Typing(serverId, channelId)</c>.
 /// </summary>
@@ -54,9 +56,11 @@ public static class ChatEvents
     public const string ServerDeleted = "ServerDeleted";
     public const string VoiceStateChanged = "VoiceStateChanged";
     public const string UserUpdated = "UserUpdated";
+    public const string SoundsChanged = "SoundsChanged";
 }
 
 public sealed record UserUpdatedEvent(Guid UserId, string DisplayName, Guid? AvatarId);
+public sealed record SoundsChangedEvent(Guid ServerId);
 public sealed record ReadyEvent(IReadOnlyList<Guid> ServerIds);
 public sealed record UserRef(Guid Id, string DisplayName);
 public sealed record MessageEvent(Guid ServerId, MessageDto Message);

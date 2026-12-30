@@ -625,6 +625,42 @@ namespace SomosCotorra.Api.Data.Migrations
                     b.ToTable("Servers");
                 });
 
+            modelBuilder.Entity("SomosCotorra.Api.Sounds.ServerSound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Emoji")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("ServerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("ServerId");
+
+                    b.ToTable("ServerSounds");
+                });
+
             modelBuilder.Entity("SomosCotorra.Api.Voice.VoiceCleanup", b =>
                 {
                     b.Property<Guid>("Id")
@@ -858,6 +894,21 @@ namespace SomosCotorra.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SomosCotorra.Api.Sounds.ServerSound", b =>
+                {
+                    b.HasOne("SomosCotorra.Api.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SomosCotorra.Api.Servers.Server", null)
+                        .WithMany()
+                        .HasForeignKey("ServerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SomosCotorra.Api.Messages.Message", b =>

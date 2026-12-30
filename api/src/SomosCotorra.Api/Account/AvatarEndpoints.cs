@@ -30,7 +30,7 @@ public static class AvatarEndpoints
             detail: $"El avatar no puede superar {max} bytes.");
 
     /// <summary>Lee el cuerpo con tope. Devuelve null si lo supera.</summary>
-    private static async Task<byte[]?> ReadBodyAsync(HttpRequest request, long max, CancellationToken ct)
+    internal static async Task<byte[]?> ReadBodyAsync(HttpRequest request, long max, CancellationToken ct)
     {
         if (request.ContentLength > max) return null;
         using var buffer = new MemoryStream();
