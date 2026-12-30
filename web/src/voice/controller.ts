@@ -157,6 +157,7 @@ export class VoiceController {
   private screenBusy = false;
   private readonly listeners = new Set<() => void>();
   private readonly muteListeners = new Set<(muted: boolean) => void>();
+  private readonly deafenListeners = new Set<(deafened: boolean) => void>();
   /** Cola de las operaciones del micrófono: dos `setMicrophoneEnabled` de una sala nunca se solapan. */
   private queue: Promise<void> = Promise.resolve();
   /**
@@ -219,6 +220,12 @@ export class VoiceController {
   onMuteToggled = (listener: (muted: boolean) => void): (() => void) => {
     this.muteListeners.add(listener);
     return () => this.muteListeners.delete(listener);
+  };
+
+  /** Avisa cuando ensordecerse o volver a oír con `toggleDeafen` ya se ha aplicado. Devuelve la función que da de baja. */
+  onDeafenToggled = (listener: (deafened: boolean) => void): (() => void) => {
+    this.deafenListeners.add(listener);
+    return () => this.deafenListeners.delete(listener);
   };
 
   /** Nivel de la puerta de ruido, unas 20 veces por segundo. Suscripción aparte: no pasa por `getSnapshot`. */
@@ -515,8 +522,26 @@ export class VoiceController {
   toggleDeafen(): void {
     this.request(
       (w) => ({ muted: w.muted, deafened: !w.deafened }),
-      (s) => this.applyLocal(s.muted, !s.deafened),
+      async (s) => {
+        const generation = this.generation;
+        const deafened = !s.deafened;
+        await this.applyLocal(s.muted, deafened);
+        this.notifyDeafenToggled(generation, deafened);
+      },
     );
+  }
+
+  /** Solo si lo pedido es lo que ha quedado y en la misma sesión; el micrófono (silenciado, bloqueado o sin abrir) no lo impide. */
+  private notifyDeafenToggled(generation: number, deafened: boolean): void {
+    const s = this.session;
+    if (generation !== this.generation || !s || s.status === "disconnected" || s.deafened !== deafened) return;
+    for (const listener of [...this.deafenListeners]) {
+      try {
+        listener(deafened);
+      } catch {
+        // Un aviso que falla no afecta al ensordecido ni al resto.
+      }
+    }
   }
 
   /** Anota la intención al pulsar y la aplica en su turno. */

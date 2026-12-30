@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Member } from "../api/types";
+import { BanIcon, UserMinusIcon } from "../components/icons";
+import { iconButton } from "../testing/iconButton";
 import { clearAvatarCache } from "../profile/avatarCache";
 import { MembersDrawer } from "./MembersDrawer";
 import { MEMBERS_DRAWER_ID, useMembersOpen } from "./membersOpen";
@@ -130,5 +132,22 @@ describe("MembersDrawer", () => {
     expect(rows[1]?.querySelector(".member-avatar")?.textContent).toBe("Z");
     expect(within(rows[0] as HTMLElement).getByRole("img", { name: "En línea" })).toBeTruthy();
     expect(container.querySelector(".member-avatar-wrap .member-avatar")?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("MembersDrawer: botones de solo icono", () => {
+  it("expulsar y vetar llevan cada uno su icono en rojo y piden su acción", () => {
+    const onAction = vi.fn();
+    render(<Harness onAction={onAction} />);
+    const zoe = members[2];
+    const kick = iconButton("Expulsar a Zoe", <UserMinusIcon />);
+    const ban = iconButton("Vetar a Zoe", <BanIcon />);
+    for (const button of [kick, ban]) expect(button.classList.contains("icon-danger")).toBe(true);
+
+    fireEvent.click(kick);
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "kick", member: zoe });
+    fireEvent.click(ban);
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "ban", member: zoe });
+    expect(onAction).toHaveBeenCalledTimes(2);
   });
 });

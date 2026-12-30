@@ -1,6 +1,8 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Member } from "../api/types";
+import { PencilIcon, TrashIcon } from "../components/icons";
+import { iconButton } from "../testing/iconButton";
 import { clearAvatarCache } from "../profile/avatarCache";
 import { MessageItem } from "./MessageItem";
 import { msg } from "./testData";
@@ -34,5 +36,38 @@ describe("MessageItem: avatar del autor", () => {
     const { container } = renderItem([]);
     expect(container.querySelector(".message-avatar")?.textContent).toBe("L");
     expect(container.querySelector(".message-avatar img")).toBeNull();
+  });
+});
+
+describe("MessageItem: botones", () => {
+  const onDelete = vi.fn();
+  const renderWith = (userId: string, canModerate: boolean) =>
+    render(
+      <ul>
+        <MessageItem serverId="s1" message={msg(1)} grouped={false} members={[luis]} userId={userId} canModerate={canModerate}
+          onEdit={vi.fn()} onDelete={onDelete} onMediaLoad={vi.fn()} />
+      </ul>,
+    );
+
+  it("en un mensaje propio, editar y borrar son de solo icono; el editor conserva el texto", () => {
+    renderWith(msg(1).author.id, false);
+    expect(iconButton("Borrar mensaje", <TrashIcon />).classList.contains("icon-danger")).toBe(true);
+    fireEvent.click(iconButton("Editar mensaje", <PencilIcon />));
+    expect(screen.getByRole("button", { name: "Cancelar" }).textContent).toBe("Cancelar");
+    expect(screen.getByRole("button", { name: "Guardar" }).textContent).toBe("Guardar");
+  });
+
+  it("un moderador solo ve la papelera en un mensaje ajeno", () => {
+    renderWith("otro", true);
+    const remove = iconButton("Borrar mensaje", <TrashIcon />);
+    expect(screen.queryByRole("button", { name: "Editar mensaje" })).toBeNull();
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith(msg(1));
+  });
+
+  it("sin permiso no hay botones en un mensaje ajeno", () => {
+    renderWith("otro", false);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

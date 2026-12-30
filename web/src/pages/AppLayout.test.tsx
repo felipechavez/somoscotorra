@@ -1,8 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../../package.json";
+import { serversApi } from "../api/client";
+import { CloseIcon } from "../components/icons";
+import { iconButton } from "../testing/iconButton";
 import { AppLayout } from "./AppLayout";
 
 const updateUser = vi.fn();
@@ -100,5 +103,20 @@ describe("AppLayout (rail del usuario)", () => {
     await screen.findByRole("button", { name: "Salir" });
     handlers.get("UserUpdated")?.({ userId: "u2", displayName: "Otra Persona", avatarId: null } as never);
     expect(updateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("AppLayout: aviso global", () => {
+  it("al borrarse un servidor aparece el aviso y su botón de solo icono lo cierra", async () => {
+    vi.mocked(serversApi.list).mockResolvedValueOnce([{ id: "s1", name: "Servidor Ficticio", createdAt: "2026-01-01T00:00:00Z", role: "Member" }]);
+    const { container } = renderLayout();
+    await screen.findByRole("link", { name: /Servidor Ficticio/ });
+
+    act(() => handlers.get("ServerDeleted")?.({ serverId: "s1" } as never));
+    expect(container.querySelector(".notice")?.getAttribute("role")).toBe("status");
+    expect(screen.getByText("Se ha borrado el servidor «Servidor Ficticio».")).toBeTruthy();
+
+    fireEvent.click(iconButton("Cerrar aviso", <CloseIcon />));
+    expect(container.querySelector(".notice")).toBeNull();
   });
 });

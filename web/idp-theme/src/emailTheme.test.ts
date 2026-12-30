@@ -21,6 +21,10 @@ const messages = () =>
 const keys = (template: string) => [...template.matchAll(/msg\("([^"]+)"/g)].map((match) => match[1]!);
 /** Expresiones `${...}` de una plantilla. */
 const expressions = (template: string) => [...template.matchAll(/\$\{([^}]+)\}/g)].map((match) => match[1]!);
+/** Lo único que admiten las plantillas, sin contar el logo del HTML. */
+const ALLOWED = /^(link|msg\(".*\)|locale\.language|ltr\?then\('ltr','rtl'\))$/;
+/** El logo sale del origen de Keycloak, nunca del enlace (ficha 018): así la clave no llega a la URL de la imagen. */
+const LOGO = "${url.resourcesUrl?keep_before('/idp/')}/images/cotorra-isotipo-128.png";
 
 describe("correo de recuperación", () => {
   it("hereda de base, para que los demás correos sigan saliendo", () => {
@@ -36,14 +40,46 @@ describe("correo de recuperación", () => {
     expect(html()).not.toContain("no_esc");
   });
 
-  it.each([["HTML", html], ["texto", text]])("la versión %s no lleva URL externas, imágenes ni datos del usuario", (_, template) => {
+  it.each([["HTML", html], ["texto", text]])("la versión %s no lleva URL externas, estilos externos ni datos del usuario", (_, template) => {
     const content = template();
-    expect(content).not.toMatch(/https?:|\/\/|url\(|@import|<img|<link|<style|<script|<svg|src=/i);
+    expect(content).not.toMatch(/https?:|\/\/|url\(|@import|<link|<style|<script|<svg/i);
     expect(content).not.toMatch(/\b(user|realmName|properties)\b\s*[.}?!)]/);
-    for (const expression of expressions(content)) {
-      expect(expression).toMatch(/^(link|msg\(".*\)|locale\.language|ltr\?then\('ltr','rtl'\))$/);
-    }
+    // Sin más directivas ni macros que la cabecera: no se puede copiar el enlace a otra variable.
+    expect([...content.matchAll(/<\/?[#@](?!--)\w*/g)].map((m) => m[0])).toEqual(["<#ftl"]);
     for (const [, href] of content.matchAll(/href="([^"]*)"/g)) expect(href).toBe("${link}");
+  });
+
+  it("la versión de texto no lleva imágenes ni más expresiones que el enlace y los textos", () => {
+    expect(text()).not.toMatch(/<img|src=/i);
+    for (const expression of expressions(text())) expect(expression).toMatch(ALLOWED);
+  });
+
+  it("la única imagen del HTML es el logo, decorativo y de 40 px", () => {
+    const images = html().match(/<img\b[^>]*>/gi) ?? [];
+    expect(images).toHaveLength(1);
+    const attributes = new Map([...images[0]!.matchAll(/\s([\w-]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
+    expect(attributes.get("src")).toBe(LOGO);
+    expect(attributes.get("alt")).toBe("");
+    expect(attributes.get("width")).toBe("40");
+    expect(attributes.get("height")).toBe("40");
+    // Ninguna otra forma de pedir un recurso, tampoco sin comillas ni desde un comentario.
+    expect(html().match(/src\s*=/gi)).toHaveLength(1);
+    expect(html()).not.toMatch(/srcset|background\s*=|background-image|poster\s*=|<picture|<video|<audio|<iframe|<object|<embed/i);
+  });
+
+  it("en el HTML, la única expresión nueva es la del logo y el enlace solo es el destino del botón y del pie", () => {
+    // `keep_before('/idp/')` lleva comillas y paréntesis pero no llaves: la expresión se captura entera.
+    const logoExpression = LOGO.slice(2, LOGO.indexOf("}"));
+    const others = expressions(html()).filter((expression) => expression !== logoExpression);
+    expect(expressions(html())).toHaveLength(others.length + 1);
+    for (const expression of others) expect(expression).toMatch(ALLOWED);
+
+    expect(expressions(html()).filter((expression) => /\blink\b/.test(expression))).toEqual(["link", "link"]);
+    const toLink = expect.stringContaining('href="${link}"');
+    expect(html().match(/<a\b[^>]*>/gi)).toEqual([toLink, toLink]);
+    // Nunca como texto visible ni dentro de otro atributo: quitados los dos destinos, no queda.
+    expect(html().replaceAll('href="${link}"', "")).not.toContain("${link}");
+    expect(html()).toContain('>${msg("cotorraResetFallbackLink")}</a>.');
   });
 
   it("las dos versiones dicen lo mismo: qué es, cuánto dura, el segundo factor y qué hacer si no se pidió", () => {

@@ -1,13 +1,16 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { channelsApi, membersApi } from "../api/client";
 import type { Channel, Member, VoiceChannelSnapshot } from "../api/types";
+import { PencilIcon, TrashIcon } from "../components/icons";
+import { iconButton } from "../testing/iconButton";
 import { clearAvatarCache } from "../profile/avatarCache";
 import { ServerView } from "./ServerView";
 
 const handlers = new Map<string, (payload: never) => void>();
 let voiceStates: Record<string, VoiceChannelSnapshot> = {};
+let role: "Owner" | "Member" = "Owner";
 
 vi.mock("../api/client", () => ({
   channelsApi: { list: vi.fn() },
@@ -32,7 +35,7 @@ vi.mock("../voice/VoiceContext", () => ({
 vi.mock("../voice/VoiceDock", () => ({ useVoiceDockSlot: () => vi.fn() }));
 vi.mock("../voice/StreamStage", () => ({ StreamStage: () => null }));
 vi.mock("../chat/ChatChannel", () => ({ ChatChannel: () => <p>chat</p> }));
-vi.mock("./ServersContext", () => ({ useServers: () => ({ servers: [{ id: "s1", name: "Servidor Ficticio", createdAt: "2026-01-01T00:00:00Z", role: "Owner" }] }) }));
+vi.mock("./ServersContext", () => ({ useServers: () => ({ servers: [{ id: "s1", name: "Servidor Ficticio", createdAt: "2026-01-01T00:00:00Z", role }] }) }));
 
 const channels: Channel[] = [
   { id: "c1", serverId: "s1", name: "general", type: "Text", e2ee: false } as Channel,
@@ -44,6 +47,7 @@ const member = (userId: string, displayName: string, avatarId: string | null = n
 
 beforeEach(() => {
   handlers.clear();
+  role = "Owner";
   clearAvatarCache();
   localStorage.clear();
   vi.mocked(channelsApi.list).mockResolvedValue(channels);
@@ -105,5 +109,31 @@ describe("ServerView: cabecera", () => {
     await screen.findByText("chat");
     const title = screen.getByRole("heading", { level: 2, name: "general" });
     expect(title.getAttribute("title")).toBe("general");
+  });
+});
+
+describe("ServerView: botones de canal", () => {
+  it.each(["general", "sala"])("editar y borrar en «%s» son de solo icono y abren su diálogo", async (name) => {
+    renderView();
+    await screen.findByText("chat");
+    const remove = iconButton(`Borrar ${name}`, <TrashIcon />);
+    expect(remove.classList.contains("icon-danger")).toBe(true);
+    const rename = iconButton(`Renombrar ${name}`, <PencilIcon />);
+    expect(rename.classList.contains("icon-danger")).toBe(false);
+
+    fireEvent.click(rename);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Renombrar canal" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+    fireEvent.click(remove);
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Borrar canal" })).toBeTruthy();
+  });
+
+  it("un Member no tiene los botones", async () => {
+    role = "Member";
+    renderView();
+    await screen.findByText("chat");
+    expect(screen.queryByRole("button", { name: /^(Renombrar|Borrar) / })).toBeNull();
   });
 });
