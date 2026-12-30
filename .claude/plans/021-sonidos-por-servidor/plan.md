@@ -170,7 +170,7 @@ Si 019 se retrasa, el incremento 3 puede empezar sin él: solo T-17 necesita `Tr
 | Migración en conflicto con el plan 015 | Traer `origin/main` antes de T-03 |
 | Quien no usa auriculares reinyecta el sonido por el micrófono | Lo trata la cancelación de eco del navegador; se escucha en T-20 |
 | Quien comparte pantalla con audio del sistema retransmite el sonido y se oye doble | Ya ocurre con los demás sonidos de la llamada; se documenta |
-| Un archivo de 10 MB muy comprimido ocupa mucha memoria al decodificarse | Solo afecta a la pestaña del administrador que lo elige; el tope de 10 MB lo acota |
+| Un archivo de 10 MB muy comprimido ocupa mucha memoria al decodificarse | Solo afecta a la pestaña o la app del administrador que lo elige, que puede cerrarse y sacarle de la llamada. El tope de 10 MB acota lo que se lee, **no** la memoria al decodificar (más de 1 GB medido; detalle en T-19 de [tasks.md](tasks.md)). Se documenta y no se mitiga por ahora |
 | Un sonido molesto o demasiado fuerte | Volumen inicial al 50 %, interruptor propio, límites y borrado por los administradores |
 | La primera vez se oye con retraso y no a la vez en todos | Aceptado (D-15); si molesta, se precarga al abrir el panel |
 | Un participante recién llegado todavía no está en Redis y se pierde un sonido | Aceptado: dura lo que tarda el webhook de LiveKit |

@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: en curso (15 de 21), a 30-12-2026. El usuario confirmó el 29-12-2026 las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
+Estado: en curso (19 de 21), a 30-12-2026. El usuario confirmó el 29-12-2026 las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
 
 <!-- tablero: en-curso -->
 
@@ -135,38 +135,46 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
 
 ## 4. Añadir y borrar en la web
 
-- [ ] **T-16** Preparar el audio en el navegador.
+- [x] **T-16** Preparar el audio en el navegador.
   - Requisitos: RF-04, RF-16, RNF-02, RNF-04.
   - Archivos: `src/voice/soundboard/wav.ts`, `prepareSound.ts` y sus pruebas (nuevos).
   - Dependencias: T-04, T-11.
   - Pruebas unitarias: cabecera byte a byte igual a la que exige la API, muestras fuera de rango, base64 de un archivo grande, recorte a 240 000 muestras, archivo corto sin relleno, fundido solo si se recorta, más de 10 MB, vacío y no decodificable, sin peticiones en esos casos.
   - Pruebas e2e: se cubre en T-18, con un archivo real.
   - Hecho cuando: se cumple RF-16.
-- [ ] **T-17** Diálogo de alta y borrado.
+  - Resultado (30-12-2026): `wav.test.ts` y `prepareSound.test.ts` pasan, y la e2e lo comprueba contra la API real con WAV (estéreo a 44 100 Hz y mono a 22 050 Hz), MP3 y Opus. Las mutaciones que quitan el recorte o el límite de 10 MB hacen fallar una prueba cada una. Límite conocido: los 10 MB acotan lo que se lee, no lo que ocupa al decodificar (medido en Chromium: un MP3 de 10 MB a 32 kbps, 44 minutos, lleva el renderizador a unos 1,15 GB durante 3 s).
+- [x] **T-17** Diálogo de alta y borrado.
   - Requisitos: RF-15, RNF-02, RNF-03.
   - Archivos: `src/voice/soundboard/AddSoundDialog.tsx` y su prueba (nuevos), `Soundboard.tsx`, `src/api/client.ts`, `src/styles.css`.
   - Dependencias: T-14, T-16. Usa `TrashIcon` y `icon-only` del plan 019.
   - Pruebas unitarias: visibilidad por rol y al cambiar el rol, nombre propuesto, emoji opcional, errores por campo sin perder lo escrito, 409 y 429, cuota llena, confirmación al quitar, y vuelta al panel al terminar y al cancelar.
   - Pruebas e2e: se cubre en T-18.
   - Hecho cuando: se cumple RF-15.
-- [ ] **T-18** E2e de gestión y cierre del incremento.
+  - Resultado (30-12-2026): `AddSoundDialog.test.tsx` y `Soundboard.test.tsx` pasan (`npm run build`, `npm run lint` y `npm test`, 990 de 990). Las mutaciones que muestran la gestión sin rol o permiten el doble envío hacen fallar alguna prueba.
+- [x] **T-18** E2e de gestión y cierre del incremento.
   - Requisitos: RF-03, RF-06, RF-15, RF-16.
   - Archivos: `e2e/sonidos.spec.ts`.
   - Dependencias: T-15, T-17.
   - Pruebas unitarias: No aplica, la tarea es de e2e.
   - Pruebas e2e: los dos escenarios del incremento 4 de [plan.md](plan.md).
   - Hecho cuando: pasa `sonidos.spec.ts` entero y `supervisor` aprueba el incremento 4.
+  - Resultado (30-12-2026): `supervisor` aprobó el código del incremento 4 en su segunda revisión. `npm run build`, `npm run lint` y `npm test` pasan (1016 de 1016). E2e sobre el código actual (compose `cotorra-021`, modo local): `sonidos.spec.ts` 13 de 13 (una pasada, sin `--repeat-each`); con `voz`, `e2ee` y `moderacion`, 41 de 42. El fallo es el ya conocido «el indicador de quién habla» (`voz.spec.ts:261`, aserción en la línea 276).
+  - Correcciones de la revisión (30-12-2026): el diálogo se puede cerrar mientras sube y el estado de la subida vive en `VoicePanel` (`useUploads.ts`), así que se conserva al pasar de la barra lateral a Inicio o Ajustes; archivo e icono se desactivan durante la subida; el foco no se pierde si desaparece su control.
+  - Decisión (30-12-2026): si una subida falla con el panel cerrado, no se avisa al abrirlo. `supervisor` recomienda dejarlo así y no contradice [specs.md](specs.md).
 
 ## 5. Documentación y cierre
 
-- [ ] **T-19** Documentación.
+- [x] **T-19** Documentación.
   - Requisitos: RNF-05.
   - Archivos: `docs/referencia.md` (cliente web), `infra/PRODUCCION.md` (qué usa `connect-src`), `AGENTS.md` (estado).
   - Dependencias: T-18.
   - Pruebas unitarias: No aplica, es documentación.
   - Pruebas e2e: No aplica, es documentación.
   - Hecho cuando: la documentación coincide con lo implementado, incluidos los límites conocidos, y `node .githooks/scan-leaks.mjs --all` sale limpio.
-  - Límite conocido que documentar (29-12-2026, incremento 2): si LiveKit falla durante un cambio de canal y el usuario consta en dos canales, `play` puede usar el anterior, como `PUT voice/me`. `supervisor` lo reprodujo y no exige corregirlo.
+  - Resultado (30-12-2026): `docs/referencia.md`, `infra/PRODUCCION.md`, `AGENTS.md` y la tabla de riesgos de [plan.md](plan.md) actualizados y contrastados con el código. `node .githooks/scan-leaks.mjs --all` sale limpio.
+  - Límite conocido, documentado (29-12-2026, incremento 2): si LiveKit falla durante un cambio de canal y el usuario consta en dos canales, `play` puede usar el anterior, como `PUT voice/me`. `supervisor` lo reprodujo y no exige corregirlo.
+  - Límite conocido, documentado (30-12-2026, incremento 4): memoria al decodificar. Los 10 MB acotan la entrada, no lo que ocupa decodificada. Pico del renderizador medido en Chromium (unos 150 MB en vacío): WAV estéreo de 10 MB (1 min), 213 MB; MP3 de 10 MB a 128 kbps (10,9 min), 661 MB; MP3 de 10 MB a 32 kbps (43,9 min), 1150 MB durante 3 s; MP3 de 2,5 MB a 8 kbps (43,7 min), 1127 MB. Sin medir: 10 MB a 8 kbps serían unas 2,9 h y unos 4 GB. Consecuencia: la pestaña o la app pueden cerrarse y sacar al administrador de la llamada. `supervisor` recomienda no mitigarlo ahora.
+  - Sospecha de `supervisor` sin reproducir (30-12-2026): si tras una reconexión falla la recarga de servidores (`web/src/pages/AppLayout.tsx:66` con la comprobación del rol en `web/src/voice/soundboard/Soundboard.tsx`), podría salir «Ya no eres administrador» sin ser cierto.
 - [ ] **T-20** Comprobación manual.
   - Requisitos: RF-11, RF-13, RF-17, RNF-01, RNF-06.
   - Archivos: ninguno.

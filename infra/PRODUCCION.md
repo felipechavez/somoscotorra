@@ -1135,7 +1135,7 @@ frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
   panel muestra «No se pudo activar la supresión de ruido: se usa la del navegador.».
 - `connect-src`: API y SignalR (mismo origen; `wss://APP_DOMAIN` por los navegadores que no cubren `wss` con `'self'`),
   la señalización de LiveKit (`wss`, y `https` porque `livekit-client` consulta `/rtc/v1/validate` por HTTPS al fallar o
-  reintentar la conexión) y MinIO (PUT de las subidas prefirmadas). Los medios viajan por WebRTC (UDP/TCP/TURN), que la
+  reintentar la conexión) y MinIO (PUT de las subidas prefirmadas y GET con `fetch` del audio de los sonidos por servidor). Los medios viajan por WebRTC (UDP/TCP/TURN), que la
   CSP no controla.
 - `img-src`: las imágenes adjuntas se muestran desde MinIO por URL prefirmada. No hacen falta `blob:` ni `data:`.
 - Audio y vídeo de la sala se pintan con `MediaStream` (`srcObject`), que no pasa por `media-src`.
