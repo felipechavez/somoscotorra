@@ -28,10 +28,11 @@ function runAction(serverId: string, userId: string, action: VoiceAction): Promi
 }
 
 /** Estado en texto de un participante (solo apoyo visual: los iconos con texto alternativo siguen siendo la fuente accesible). */
-function stateText(p: VoiceParticipant, talking: boolean): string {
+function stateText(p: VoiceParticipant, talking: boolean, sounding: boolean): string {
   if (p.selfDeaf) return "ensordecido";
   if (p.selfMute || p.serverMuted) return "silenciado";
   if (p.screenSharing) return "en directo";
+  if (sounding) return "sonando";
   return talking ? "hablando" : "conectado";
 }
 
@@ -44,11 +45,13 @@ function SpeakingBars() {
   );
 }
 
-/** Quién está en un canal de voz, con silencio, ensordecido e indicador de quién habla. */
-export function VoiceParticipants({ channelName, participants, speaking, currentUserId, onWatch, moderation, encryption, profileOf }: {
+/** Quién está en un canal de voz, con silencio, ensordecido e indicador de quién habla o ha puesto un sonido. */
+export function VoiceParticipants({ channelName, participants, speaking, sounding, currentUserId, onWatch, moderation, encryption, profileOf }: {
   channelName: string;
   participants: readonly VoiceParticipant[];
   speaking: ReadonlySet<string>;
+  /** Quién ha pulsado un sonido que suena en este equipo. Solo es visual: su micrófono no interviene. */
+  sounding?: ReadonlySet<string>;
   currentUserId: string | undefined;
   /** «Ver» en la marca de transmisión de otro participante. */
   onWatch?: (userId: string) => void;
@@ -82,6 +85,9 @@ export function VoiceParticipants({ channelName, participants, speaking, current
       <ul className="voice-participants" aria-label={`Participantes en ${channelName}`}>
         {participants.map((p) => {
           const talking = speaking.has(p.userId) && !p.selfMute && !p.selfDeaf && !p.serverMuted;
+          // Se ve igual que hablar, también silenciado: el sonido no pasa por su micrófono.
+          const playingSound = !!sounding?.has(p.userId);
+          const active = talking || playingSound;
           const profile = profileOf?.(p.userId);
           // El nombre de los miembros manda: el del estado de voz se fija al unirse y queda desfasado tras un renombrado.
           const name = profile?.displayName ?? p.displayName;
@@ -92,13 +98,14 @@ export function VoiceParticipants({ channelName, participants, speaking, current
           const disconnectLabel = `Desconectar a ${name} de la voz`;
           const stopScreenLabel = `Cortar la pantalla de ${name}`;
           return (
-            <li key={p.userId} data-testid="voice-participant" data-speaking={talking ? "true" : "false"}>
-              <Avatar className={`avatar small${talking ? " speaking" : ""}`} userId={p.userId} avatarId={profile?.avatarId} name={name} />
+            <li key={p.userId} data-testid="voice-participant" data-speaking={talking ? "true" : "false"} data-sounding={playingSound || undefined}>
+              <Avatar className={`avatar small${active ? " speaking" : ""}`} userId={p.userId} avatarId={profile?.avatarId} name={name} />
               <span className="voice-who">
                 <span className="voice-name">{name}{p.userId === currentUserId ? " (tú)" : ""}</span>
-                <span className="voice-state" aria-hidden="true">{stateText(p, talking)}</span>
+                <span className="voice-state" aria-hidden="true">{stateText(p, talking, playingSound)}</span>
               </span>
               {talking && <span className="visually-hidden">Hablando</span>}
+              {playingSound && <span className="visually-hidden">Reproduciendo un sonido</span>}
               {encryption && <EncryptionMark status={encryption[p.userId]} name={name} />}
               {p.screenSharing && <span className="live-badge" data-testid="live-badge">En vivo</span>}
               {p.screenSharing && p.userId !== currentUserId && onWatch && (
@@ -106,7 +113,7 @@ export function VoiceParticipants({ channelName, participants, speaking, current
               )}
               {p.serverMuted && <ServerMutedIcon />}
               {p.selfDeaf ? <DeafenedIcon /> : p.selfMute ? <MutedIcon /> : null}
-              {talking && <SpeakingBars />}
+              {active && <SpeakingBars />}
               {canMod && (
                 <span className="voice-mod" role="group" aria-label={`Moderar a ${name}`}>
                   <button type="button" className="icon icon-only" disabled={busy !== null} aria-label={muteLabel} title={muteLabel} onClick={() => void act(p.userId, p.serverMuted ? "unmute" : "mute")}>

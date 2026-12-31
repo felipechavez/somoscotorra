@@ -1,10 +1,12 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PlaybackStore, soundPlayback } from "./playback";
 import { soundboardSettings } from "./settings";
 import { useSoundPlayback } from "./useSoundPlayback";
 
 type FakePlayer = {
+  playback: PlaybackStore;
   play: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn>;
   setVolume: ReturnType<typeof vi.fn>; setOutput: ReturnType<typeof vi.fn>;
   preview: ReturnType<typeof vi.fn>; stopPreview: ReturnType<typeof vi.fn>;
@@ -18,9 +20,10 @@ const fake = vi.hoisted(() => ({
 
 vi.mock("./player", () => ({
   SoundPlayer: class {
+    playback = new PlaybackStore();
     play = vi.fn(async () => undefined);
-    stop = vi.fn();
-    close = vi.fn();
+    stop = vi.fn(() => this.playback.set([]));
+    close = vi.fn(() => this.playback.set([]));
     resume = vi.fn();
     setVolume = vi.fn();
     setOutput = vi.fn();
@@ -60,7 +63,8 @@ function setup(session: Record<string, unknown> | null = connected) {
   };
 }
 
-const emit = (channelId = "c1", soundId = "a") => act(() => fake.handlers.get("SoundPlayed")!({ serverId: "s1", channelId, soundId }));
+const emit = (channelId = "c1", soundId = "a", userId: string | undefined = "u2") =>
+  act(() => fake.handlers.get("SoundPlayed")!({ serverId: "s1", channelId, soundId, userId }));
 /** La condición que el reproductor vuelve a mirar cuando el audio está listo. */
 const allowedOf = (player: FakePlayer) => player.play.mock.calls[0]![2] as () => boolean;
 
@@ -81,7 +85,7 @@ describe("useSoundPlayback", () => {
     emit();
     expect(players()).toHaveLength(1);
     expect(players()[0]!.setVolume).toHaveBeenCalledWith(30);
-    expect(players()[0]!.play).toHaveBeenCalledWith("s1", "a", expect.any(Function));
+    expect(players()[0]!.play).toHaveBeenCalledWith("s1", "a", expect.any(Function), "u2");
   });
 
   it.each([
@@ -196,6 +200,46 @@ describe("useSoundPlayback", () => {
     expect(players()[0]!.stop).toHaveBeenCalledTimes(1);
     await expect(api.preview!(new Float32Array(1))).resolves.toBe(false);
     expect(players()[0]!.preview).not.toHaveBeenCalled();
+  });
+
+  it("la fuente de lo que suena es la misma al cambiar de canal y sigue al reproductor nuevo", () => {
+    const view = setup();
+    const source = api.playing!;
+    const listener = vi.fn();
+    source.subscribe(listener);
+    const one = [{ id: 1, soundId: "a", startedAt: 0, durationMs: 1000 }];
+    act(() => players()[0]!.playback.set(one));
+    expect(source.getSnapshot()).toBe(one);
+    view.update({ channelId: "c2" });
+    expect(api.playing).toBe(source);
+    expect(source.getSnapshot()).toEqual([]);
+    act(() => players()[1]!.playback.set(one));
+    expect(source.getSnapshot()).toBe(one);
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it("la fuente es la compartida con la lista de la sala", () => {
+    setup();
+    expect(api.playing).toBe(soundPlayback);
+  });
+
+  it.each([
+    ["cambiar de canal", { channelId: "c2" }],
+    ["ensordecerse", { deafened: true }],
+    ["salir", null],
+    ["la desconexión", { status: "disconnected" }],
+  ])("con %s la fuente queda vacía", (_name, change) => {
+    const view = setup();
+    act(() => players()[0]!.playback.set([{ id: 1, soundId: "a", startedAt: 0, durationMs: 1000 }]));
+    view.update(change);
+    expect(api.playing!.getSnapshot()).toEqual([]);
+  });
+
+  it("al apagar los sonidos la fuente queda vacía", () => {
+    setup();
+    act(() => players()[0]!.playback.set([{ id: 1, soundId: "a", startedAt: 0, durationMs: 1000 }]));
+    act(() => soundboardSettings.setEnabled(false));
+    expect(api.playing!.getSnapshot()).toEqual([]);
   });
 
   it("sin llamada la escucha no puede sonar y detenerla no falla", async () => {

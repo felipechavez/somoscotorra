@@ -1,5 +1,6 @@
 import { soundsApi } from "../../api/client";
 import { safeHttpUrl } from "../../chat/content";
+import { PlaybackStore, type Playback } from "./playback";
 import { SAMPLE_RATE } from "./wav";
 
 /** Como mucho suenan a la vez: el siguiente corta el más antiguo. */
@@ -61,7 +62,10 @@ export class SoundPlayer {
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loading = new Map<string, Promise<AudioBuffer | null>>();
   private readonly downloads = new Set<AbortController>();
-  private readonly playing: AudioBufferSourceNode[] = [];
+  private readonly playing: { source: AudioBufferSourceNode; playback: Playback }[] = [];
+  private started = 0;
+  /** Lo que suena ahora, para quien quiera pintarlo. La escucha del alta no cuenta. */
+  readonly playback = new PlaybackStore();
   private previewing: Preview | null = null;
   /** Cambia con cada corte: lo que se pidió antes ya no suena. */
   private generation = 0;
@@ -85,7 +89,7 @@ export class SoundPlayer {
    * Reproduce el sonido si, cuando esté listo, `allowed` sigue diciendo que sí, no ha habido un corte entretanto y no se
    * ha hecho tarde. Nunca lanza.
    */
-  async play(serverId: string, soundId: string, allowed: () => boolean = () => true): Promise<void> {
+  async play(serverId: string, soundId: string, allowed: () => boolean = () => true, userId?: string): Promise<void> {
     if (this.closed) return;
     const generation = this.generation;
     const started = this.deps.now();
@@ -99,7 +103,7 @@ export class SoundPlayer {
       if (context.state !== "running") await settle(context.resume(), DEVICE_TIMEOUT_MS);
       await this.applyOutput();
       if (context.state !== "running" || !current()) return;
-      this.start(context, buffer);
+      this.start(context, buffer, soundId, userId);
     } catch {
       // Sin soporte o con un fallo de audio: la llamada sigue igual.
     }
@@ -164,7 +168,8 @@ export class SoundPlayer {
     for (const download of this.downloads) download.abort();
     this.downloads.clear();
     this.loading.clear();
-    for (const source of this.playing.splice(0)) this.silence(source);
+    for (const { source } of this.playing.splice(0)) this.silence(source);
+    this.publish();
   }
 
   /** Dentro de un gesto del usuario: deja sonar un audio que el navegador tenía suspendido. */
@@ -252,19 +257,26 @@ export class SoundPlayer {
     }
   }
 
-  private start(context: AudioContext, buffer: AudioBuffer): void {
+  private start(context: AudioContext, buffer: AudioBuffer, soundId: string, userId: string | undefined): void {
     if (!this.gain) return;
-    while (this.playing.length >= MAX_PLAYING) this.silence(this.playing.shift()!);
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.gain);
     source.onended = () => {
-      const index = this.playing.indexOf(source);
+      const index = this.playing.findIndex((p) => p.source === source);
       if (index >= 0) this.playing.splice(index, 1);
       source.disconnect();
+      this.publish();
     };
-    this.playing.push(source);
+    // Se apunta y se avisa solo de lo que ha arrancado: si `start` falla, no queda nada que quitar.
     source.start();
+    this.playing.push({ source, playback: { id: ++this.started, soundId, userId, startedAt: this.deps.now(), durationMs: buffer.duration * 1000 } });
+    while (this.playing.length > MAX_PLAYING) this.silence(this.playing.shift()!.source);
+    this.publish();
+  }
+
+  private publish(): void {
+    this.playback.set(this.playing.map(({ playback }) => playback));
   }
 
   private silence(source: AudioBufferSourceNode): void {

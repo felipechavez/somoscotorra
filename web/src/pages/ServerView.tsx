@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { channelsApi, membersApi } from "../api/client";
 import { hasRole, type Channel, type ChannelType, type Role } from "../api/types";
@@ -19,6 +19,7 @@ import { VoiceParticipants, type VoiceModeration } from "../voice/VoiceParticipa
 import { StreamStage } from "../voice/StreamStage";
 import { useVoiceDockSlot } from "../voice/VoiceDock";
 import { LockIcon } from "../voice/icons";
+import { soundPlayback } from "../voice/soundboard/playback";
 import { participantsOf } from "../voice/state";
 import { ROLE_LABEL } from "./labels";
 import { MembersDrawer } from "./MembersDrawer";
@@ -83,6 +84,9 @@ function VoiceChannelButton({ channel, serverName, joined, onJoin, moderation, p
   const { user } = useAuth();
   const { states, session, watchFrom } = useVoice();
   const speaking = useMemo(() => new Set(session?.channelId === channel.id ? session.speaking : []), [session, channel.id]);
+  const playing = useSyncExternalStore(soundPlayback.subscribe, soundPlayback.getSnapshot);
+  // Lo que suena es del canal de la llamada: en las demás salas no se marca a nadie.
+  const sounding = new Set(session?.channelId === channel.id ? playing.map((p) => p.userId ?? "") : []);
   const participants = participantsOf(states, channel.id);
   return (
     <div className={`voice-room${joined ? " joined" : ""}`}>
@@ -93,7 +97,7 @@ function VoiceChannelButton({ channel, serverName, joined, onJoin, moderation, p
         {channel.e2ee && <LockIcon label="Cifrado de extremo a extremo (hace falta la contraseña del canal)" />}
         <span className="voice-room-count" aria-hidden="true">{participants.length}</span>
       </button>
-      <VoiceParticipants channelName={channel.name} participants={participants} speaking={speaking} currentUserId={user?.id} moderation={moderation} profileOf={profileOf}
+      <VoiceParticipants channelName={channel.name} participants={participants} speaking={speaking} sounding={sounding} currentUserId={user?.id} moderation={moderation} profileOf={profileOf}
         encryption={session?.channelId === channel.id && session.e2ee ? session.encryption : undefined}
         onWatch={(userId) => watchFrom({ serverId: channel.serverId, serverName, channelId: channel.id, channelName: channel.name, e2ee: channel.e2ee }, userId)}
       />

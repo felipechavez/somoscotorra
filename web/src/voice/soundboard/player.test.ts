@@ -35,7 +35,7 @@ class FakeContext {
   createGain() { const gain = new FakeGain(); this.gains.push(gain); return gain; }
   createBufferSource() { const source = new FakeSource(); this.sources.push(source); return source; }
   decodeAudioData(bytes: ArrayBuffer) {
-    return this.decodeFails ? Promise.reject(new Error("no decodifica")) : Promise.resolve({ length: bytes.byteLength });
+    return this.decodeFails ? Promise.reject(new Error("no decodifica")) : Promise.resolve({ length: bytes.byteLength, duration: bytes.byteLength / 4 });
   }
   resume() {
     this.resumes++;
@@ -296,6 +296,142 @@ describe("SoundPlayer: fallos que no se propagan", () => {
     t.player.resume();
     await t.player.play("s1", "a");
     expect(context.playing).toHaveLength(1);
+  });
+});
+
+describe("SoundPlayer: aviso de lo que suena", () => {
+  const sonando = (player: SoundPlayer) => player.playback.getSnapshot().map((p) => p.soundId);
+  /** Con lo que se publicó en cada aviso. */
+  function listening(overrides: Partial<PlayerDeps> = {}) {
+    const t = setup(overrides);
+    const notices: string[][] = [];
+    t.player.playback.subscribe(() => notices.push(sonando(t.player)));
+    return { ...t, notices };
+  }
+
+  it("avisa al arrancar, con el sonido y la duración del audio, y no antes", async () => {
+    const { fetch, pending } = deferredFetch();
+    const t = listening({ fetch });
+    const done = t.player.play("s1", "a");
+    await flush();
+    expect(t.notices).toEqual([]);
+    t.clock.now = 1_000;
+    let started = -1;
+    t.player.playback.subscribe(() => (started = t.context().sources[0]!.started));
+    pending[0]!.resolve();
+    await done;
+    expect(started).toBe(1);
+    expect(t.notices).toEqual([["a"]]);
+    // El audio ficticio dura 2 s (ver `decodeAudioData`).
+    expect(t.player.playback.getSnapshot()).toEqual([{ id: 1, soundId: "a", startedAt: 1_000, durationMs: 2_000 }]);
+  });
+
+  it("la duración es la del audio decodificado, sea cual sea", async () => {
+    // 13 bytes ficticios: 3,25 s.
+    const t = listening({ fetch: async () => new Response(new Uint8Array(13)) });
+    await t.player.play("s1", "a");
+    expect(t.player.playback.getSnapshot()[0]!.durationMs).toBe(3_250);
+  });
+
+  it("cada reproducción lleva quién la pulsó, y dos personas con el mismo sonido constan las dos", async () => {
+    const t = listening();
+    await t.player.play("s1", "a", undefined, "u1");
+    await t.player.play("s1", "a", undefined, "u2");
+    expect(t.player.playback.getSnapshot().map((p) => p.userId)).toEqual(["u1", "u2"]);
+    t.context().sources[1]!.onended!();
+    expect(t.player.playback.getSnapshot().map((p) => p.userId)).toEqual(["u1"]);
+  });
+
+  it("sin `userId` (API anterior) suena igual y no consta nadie", async () => {
+    const t = listening();
+    await t.player.play("s1", "a");
+    expect(t.context().playing).toHaveLength(1);
+    expect(t.player.playback.getSnapshot()[0]!.userId).toBeUndefined();
+  });
+
+  it("el quinto sonido quita a quien pulsó el más antiguo", async () => {
+    const t = listening();
+    for (const user of ["u1", "u2", "u3", "u4", "u5"]) await t.player.play("s1", "a", undefined, user);
+    expect(t.player.playback.getSnapshot().map((p) => p.userId)).toEqual(["u2", "u3", "u4", "u5"]);
+  });
+
+  it("avisa al terminar", async () => {
+    const t = listening();
+    await t.player.play("s1", "a");
+    t.context().sources[0]!.onended!();
+    expect(t.notices).toEqual([["a"], []]);
+  });
+
+  it.each(["stop", "close"] as const)("avisa al cortar con %s", async (method) => {
+    const t = listening();
+    await t.player.play("s1", "a");
+    await t.player.play("s1", "b");
+    t.player[method]();
+    expect(t.notices).toEqual([["a"], ["a", "b"], []]);
+  });
+
+  it("el quinto sonido quita solo el más antiguo", async () => {
+    const t = listening();
+    for (const id of ["a", "b", "c", "d", "e"]) await t.player.play("s1", id);
+    expect(sonando(t.player)).toEqual(["b", "c", "d", "e"]);
+  });
+
+  it("al repetir, la última queda la última y el final de la anterior no la quita", async () => {
+    const t = listening();
+    await t.player.play("s1", "a");
+    const first = t.player.playback.getSnapshot()[0]!;
+    t.clock.now = 500;
+    await t.player.play("s1", "a");
+    const last = t.player.playback.getSnapshot();
+    // Constan las dos, por orden: el panel se queda con la última.
+    expect(last).toHaveLength(2);
+    expect(last[1]!.id).not.toBe(first.id);
+    expect(last[1]!.startedAt).toBe(500);
+    t.context().sources[0]!.onended!();
+    expect(t.player.playback.getSnapshot()).toEqual([last[1]]);
+  });
+
+  it("no avisa si no llega a sonar", async () => {
+    const t = listening({ fetch: async () => new Response("", { status: 403 }) });
+    await t.player.play("s1", "a");
+    await t.player.play("s1", "b", () => false);
+    expect(t.notices).toEqual([]);
+  });
+
+  it("si `source.start()` falla no queda nada sonando", async () => {
+    const context = new FakeContext();
+    context.createBufferSource = () => {
+      const source = new FakeSource();
+      source.start = () => { throw new Error("no arranca"); };
+      context.sources.push(source);
+      return source;
+    };
+    const t = listening({ createContext: () => context as unknown as AudioContext });
+    await expect(t.player.play("s1", "a")).resolves.toBeUndefined();
+    expect(t.notices).toEqual([]);
+    expect(sonando(t.player)).toEqual([]);
+  });
+
+  it("un error de quien escucha no impide que suene, ni deja nada puesto, ni calla a los demás", async () => {
+    const t = setup();
+    t.player.playback.subscribe(() => { throw new Error("fallo ficticio"); });
+    const after = vi.fn();
+    t.player.playback.subscribe(after);
+    await t.player.play("s1", "a");
+    expect(t.context().playing).toHaveLength(1);
+    expect(after).toHaveBeenCalledTimes(1);
+    t.player.stop();
+    expect(sonando(t.player)).toEqual([]);
+    expect(after).toHaveBeenCalledTimes(2);
+  });
+
+  it("la escucha del alta no avisa", async () => {
+    const context = Object.assign(new FakeContext(), { createBuffer: () => ({ copyToChannel: () => undefined }) });
+    const t = listening({ createContext: () => context as unknown as AudioContext });
+    void t.player.preview(new Float32Array(3));
+    await flush();
+    expect(context.playing).toHaveLength(1);
+    expect(t.notices).toEqual([]);
   });
 });
 

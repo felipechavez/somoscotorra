@@ -15,7 +15,7 @@ const decoding = (buffer: AudioBuffer) => vi.fn<Decode>().mockResolvedValue(buff
 const file = (size = 100) => new Blob([new Uint8Array(size)]);
 const open = (buffer: AudioBuffer) => openSound(file(), decoding(buffer));
 const initial = (sound: OpenedSound) => cutSound(sound, initialClip(totalSteps(sound.samples.length)));
-const clip = (start: number, end: number): Clip => ({ zone: 0, start, end });
+const clip = (start: number, end: number): Clip => ({ start, length: end - start });
 const int16 = (samples: Float32Array) => {
   const wav = Buffer.from(encodeWav(samples));
   return Array.from({ length: (wav.length - 44) / 2 }, (_, i) => wav.readInt16LE(44 + i * 2));

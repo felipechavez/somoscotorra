@@ -114,3 +114,60 @@ describe("VoiceParticipants: botones de solo icono", () => {
     for (const button of icons()) expect(button).toHaveProperty("disabled", false);
   });
 });
+
+describe("VoiceParticipants: quien ha puesto un sonido", () => {
+  const people = [
+    participant({ userId: "u2", displayName: "Uno", screenSharing: false }),
+    participant({ userId: "u3", displayName: "Dos", screenSharing: false }),
+  ];
+  function row(changes: Partial<VoiceParticipant> = {}, { speaking = [] as string[], sounding = ["u2"] } = {}) {
+    const { container } = render(
+      <VoiceParticipants channelName="General" participants={[{ ...people[0]!, ...changes }, people[1]!]} speaking={new Set(speaking)} sounding={new Set(sounding)} currentUserId="u1" />,
+    );
+    const [first, other] = screen.getAllByTestId("voice-participant");
+    const effect = (element: HTMLElement) => [!!element.querySelector(".avatar.speaking"), !!element.querySelector(".speaking-bars")];
+    expect(effect(other!)).toEqual([false, false]);
+    expect(other!.getAttribute("data-sounding")).toBeNull();
+    expect(container.querySelector("[aria-live], [role='status']")).toBeNull();
+    return { row: first!, effect: effect(first!), state: first!.querySelector(".voice-state")!.textContent };
+  }
+
+  it("se ve como al hablar, solo en su fila y sin decir que habla", () => {
+    const t = row();
+    expect(t.effect).toEqual([true, true]);
+    expect(t.state).toBe("sonando");
+    expect(screen.getByText("Reproduciendo un sonido").className).toBe("visually-hidden");
+    expect(screen.queryByText("Hablando")).toBeNull();
+    expect(t.row.getAttribute("data-speaking")).toBe("false");
+    expect(t.row.getAttribute("data-sounding")).toBe("true");
+  });
+
+  it.each([
+    ["silenciada", { selfMute: true }, "silenciado", "Silenciado"],
+    ["silenciada por un moderador", { serverMuted: true }, "silenciado", "Silenciado por un moderador"],
+    ["ensordecida", { selfDeaf: true }, "ensordecido", "Ensordecido"],
+  ])("con la persona %s se ve el efecto y sigue su icono", (_name, changes, state, icon) => {
+    const t = row(changes);
+    expect(t.effect).toEqual([true, true]);
+    expect(t.state).toBe(state);
+    expect(t.row.querySelector(`[aria-label*="${icon}" i], [title*="${icon}" i]`)).toBeTruthy();
+  });
+
+  it("compartiendo pantalla manda «en directo»", () => {
+    expect(row({ screenSharing: true }).state).toBe("en directo");
+  });
+
+  it("si además habla, lo dice todo para los lectores de pantalla", () => {
+    const t = row({}, { speaking: ["u2"] });
+    expect(t.state).toBe("sonando");
+    expect(screen.getByText("Hablando")).toBeTruthy();
+    expect(screen.getByText("Reproduciendo un sonido")).toBeTruthy();
+    expect(t.row.getAttribute("data-speaking")).toBe("true");
+  });
+
+  it("sin nadie sonando no cambia nada", () => {
+    const t = row({}, { sounding: [] });
+    expect(t.effect).toEqual([false, false]);
+    expect(t.state).toBe("conectado");
+  });
+});

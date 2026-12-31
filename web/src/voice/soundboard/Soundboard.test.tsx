@@ -5,6 +5,7 @@ import { ApiError } from "../../api/errors";
 import type { Role } from "../../api/types";
 import { ServersContext } from "../../pages/ServersContext";
 import type { VoiceSession } from "../controller";
+import { PlaybackStore, type Playback } from "./playback";
 import { DEAFENED_TEXT, DISABLED_TEXT, E2EE_SOUNDS_TEXT, MUTED_BY_MOD_TEXT, NOT_CONNECTED_TEXT, ROLE_LOST_TEXT, Soundboard, UPLOAD_PENDING_TEXT } from "./Soundboard";
 import { soundboardSettings } from "./settings";
 import { useUploads } from "./useUploads";
@@ -36,6 +37,7 @@ const session = { serverId: "s1", channelId: "c1", status: "connected", deafened
 const onPress = vi.fn();
 const onPreview = vi.fn(async () => true);
 const onStopPreview = vi.fn();
+let playing = new PlaybackStore();
 
 let list: ReturnType<typeof vi.fn<typeof soundsApi.list>>;
 let play: ReturnType<typeof vi.fn<typeof soundsApi.play>>;
@@ -48,6 +50,7 @@ beforeEach(() => {
   play = vi.spyOn(soundsApi, "play").mockResolvedValue(undefined);
   remove = vi.spyOn(soundsApi, "remove").mockResolvedValue(undefined);
   onPress.mockClear();
+  playing = new PlaybackStore();
 });
 
 afterEach(() => {
@@ -62,7 +65,7 @@ afterEach(() => {
 function Call({ session, serverMuted }: { session: VoiceSession; serverMuted: boolean }) {
   const uploads = useUploads(session);
   if (session.status === "disconnected") return null;
-  return <Soundboard key={session.channelId} session={session} serverMuted={serverMuted} onPress={onPress} onPreview={onPreview} onStopPreview={onStopPreview} uploads={uploads} />;
+  return <Soundboard key={session.channelId} session={session} serverMuted={serverMuted} onPress={onPress} onPreview={onPreview} onStopPreview={onStopPreview} playing={playing} uploads={uploads} />;
 }
 
 function view(changes: Partial<VoiceSession> = {}, { serverMuted = false, role = "Member" as Role } = {}) {
@@ -593,5 +596,70 @@ describe("Panel de sonidos: foco y modo quitar", () => {
     await act(async () => rendered.rerender(view({}, { role: "Admin" })));
     expect(soundButton("Bocina")).toBeTruthy();
     expect(removeToggle()!.getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("Panel de sonidos: borde mientras suena", () => {
+  const playback = (soundId: string, changes: Partial<Playback> = {}): Playback => ({ id: 1, soundId, startedAt: performance.now(), durationMs: 4000, ...changes });
+  const sound = (name: string) => act(async () => void playing.set([playback(name)]));
+  const set = (...list: Playback[]) => act(async () => void playing.set(list));
+  const borders = () => [...document.querySelectorAll<HTMLElement>(".soundboard-progress")];
+  const borderOf = (name: string) => soundButton(name).querySelector<HTMLElement>(".soundboard-progress");
+
+  it("aparece solo en el botón que suena y desaparece al terminar, sin cambiar su nombre", async () => {
+    await open();
+    expect(borders()).toHaveLength(0);
+    await sound("a");
+    expect(borders()).toEqual([borderOf("Bocina")]);
+    expect(borderOf("Bocina")!.getAttribute("aria-hidden")).toBe("true");
+    expect(borderOf("Bocina")!.style.animationDuration).toBe("4000ms");
+    expect(soundButton("Bocina").textContent).toBe("📣Bocina");
+    await set();
+    expect(borders()).toHaveLength(0);
+  });
+
+  it("dos sonidos a la vez, dos bordes; repetir reinicia solo el suyo", async () => {
+    await open();
+    const bocina = playback("a");
+    await set(bocina, playback("b", { id: 2 }));
+    expect(borders()).toHaveLength(2);
+    const before = borderOf("Bocina");
+    const other = borderOf("<img src=x>");
+    await set(playback("a", { id: 3 }), playback("b", { id: 2 }));
+    expect(borderOf("Bocina")).not.toBe(before);
+    expect(borderOf("<img src=x>")).toBe(other);
+  });
+
+  it("si el mismo sonido suena dos veces, un solo borde que sigue a la última", async () => {
+    await open();
+    await set(playback("a", { userId: "u1", durationMs: 4000 }), playback("a", { id: 2, userId: "u2", durationMs: 6000 }));
+    expect(borders()).toHaveLength(1);
+    expect(borders()[0]!.style.animationDuration).toBe("6000ms");
+  });
+
+  it("al abrir a mitad parte de lo transcurrido", async () => {
+    playing.set([playback("a", { startedAt: performance.now() - 1500 })]);
+    await open();
+    const delay = parseFloat(borderOf("Bocina")!.style.animationDelay);
+    expect(delay).toBeLessThanOrEqual(-1500);
+    expect(delay).toBeGreaterThan(-3500);
+  });
+
+  it("mover el volumen, pasar a «Quitar» o recargar la lista no lo reinicia ni lo desplaza", async () => {
+    await open({}, { role: "Admin" });
+    await set(playback("a", { startedAt: performance.now() - 1000 }));
+    const border = borderOf("Bocina")!;
+    const delay = border.style.animationDelay;
+    const untouched = () => {
+      expect(borders()).toEqual([border]);
+      expect(border.style.animationDelay).toBe(delay);
+    };
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.change(screen.getByRole("slider", { name: "Volumen de los sonidos" }), { target: { value: "20" } });
+    untouched();
+    await click(removeToggle()!);
+    untouched();
+    await emit("SoundsChanged", { serverId: "s1" });
+    untouched();
   });
 });

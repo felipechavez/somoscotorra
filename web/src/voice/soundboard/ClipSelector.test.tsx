@@ -23,7 +23,7 @@ beforeEach(() => {
   changes.length = 0;
   context.fillRect.mockClear();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
-  // 300 px de ancho: con la zona de 15 s, un paso por píxel.
+  // 300 px de ancho: con 15 s de audio, un paso por píxel.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 100, width: 300 } as DOMRect);
 });
 afterEach(() => {
@@ -71,66 +71,95 @@ const slider = (name: string) => screen.getByRole("slider", { name }) as HTMLInp
 const move = (name: string, value: number) => fireEvent.change(slider(name), { target: { value: String(value) } });
 const listenButton = () => screen.getByRole("button", { name: /^(Escuchar|Detener)$/ }) as HTMLButtonElement;
 const listen = () => act(async () => void fireEvent.click(listenButton()));
-const tramo = () => document.querySelector<HTMLElement>(".clip-window")!;
+const tramo = () => document.querySelector<HTMLElement>(".clip-grab")!;
 const wave = () => document.querySelector<HTMLElement>(".clip-wave")!;
 const summary = () => document.querySelector(".clip-summary")!.textContent;
+const nudge = (name: string) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Inicio: ${name} \\(`) }));
+const touch = (type: "pointerDown" | "pointerMove" | "pointerUp", clientX: number) =>
+  fireEvent[type](tramo(), { pointerId: 1, clientX, button: 0, pointerType: "touch" });
+const tap = (clientX: number) => fireEvent.click(wave(), { clientX });
 const pointer = (type: "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel", clientX: number) =>
   fireEvent[type](tramo(), { pointerId: 1, clientX, button: 0 });
 
 describe("selector de tramo: controles", () => {
-  it("«Inicio» y «Fin» tienen nombre y dicen su valor en segundos; la forma de onda no se lee", () => {
+  it("«Inicio» y «Duración» tienen nombre y dicen su valor en segundos; la forma de onda no se lee", () => {
     view(10);
     expect(listenButton().getAttribute("aria-describedby")).toBeNull();
     expect(screen.getByRole("group", { name: "Tramo que se añade" })).toBeTruthy();
     expect(slider("Inicio").getAttribute("aria-valuetext")).toBe("0 segundos");
-    expect(slider("Fin").getAttribute("aria-valuetext")).toBe("5 segundos");
-    expect([slider("Inicio").min, slider("Inicio").max, slider("Fin").max]).toEqual(["0", "200", "200"]);
+    expect(slider("Duración").getAttribute("aria-valuetext")).toBe("5 segundos");
+    expect([slider("Inicio").min, slider("Inicio").max, slider("Duración").min, slider("Duración").max]).toEqual(["0", "198", "2", "100"]);
+    expect(screen.getAllByRole("slider")).toHaveLength(2);
     expect(wave().getAttribute("aria-hidden")).toBe("true");
     expect(summary()).toBe("De 0 s a 5 s · duración: 5 s");
-    expect(screen.queryByRole("slider", { name: "Zona del archivo" })).toBeNull();
   });
 
-  it("mover un extremo arrastra el otro al pasar de 5 s y la duración es la real", () => {
+  it("«Inicio» recorre el archivo entero; cerca del final el tramo se acorta y al volver recupera la duración", () => {
+    view(754.5);
+    expect(slider("Inicio").max).toBe("15088");
+    move("Inicio", 15_050);
+    expect(summary()).toBe("De 12 min 32,5 s a 12 min 34,5 s · duración: 2 s");
+    expect(slider("Duración").value).toBe("40");
+    expect(slider("Duración").getAttribute("aria-valuetext")).toBe("2 segundos");
+    // «Duración» no pasa del final del archivo ni olvida la elegida.
+    move("Duración", 100);
+    expect(changes).toHaveLength(1);
+    move("Inicio", 200);
+    expect(summary()).toBe("De 10 s a 15 s · duración: 5 s");
+    move("Duración", 2);
+    expect(summary()).toBe("De 10 s a 10,1 s · duración: 0,1 s");
+  });
+
+  it("los cuatro botones mueven lo que dicen y se detienen en los bordes", () => {
     view(10);
-    move("Fin", 140);
-    expect([slider("Inicio").value, slider("Fin").value]).toEqual(["40", "140"]);
-    move("Inicio", 139);
-    expect(slider("Inicio").value).toBe("138");
-    expect(summary()).toBe("De 6,9 s a 7 s · duración: 0,1 s");
+    nudge("avanzar 1 segundo");
+    expect(slider("Inicio").value).toBe("20");
+    nudge("avanzar 0,05 segundos");
+    expect(slider("Inicio").value).toBe("21");
+    nudge("retroceder 0,05 segundos");
+    expect(slider("Inicio").value).toBe("20");
+    nudge("retroceder 1 segundo");
+    nudge("retroceder 1 segundo");
+    nudge("retroceder 0,05 segundos");
+    expect(slider("Inicio").value).toBe("0");
+    expect(changes).toHaveLength(4);
+    move("Inicio", 197);
+    nudge("avanzar 1 segundo");
+    expect(slider("Inicio").value).toBe("198");
+    expect(summary()).toBe("De 9,9 s a 10 s · duración: 0,1 s");
   });
 
-  it("de 0,1 s o menos no hay deslizadores, y se puede escuchar entero", async () => {
+  it("de 0,1 s o menos no hay deslizadores ni botones, y se puede escuchar entero", async () => {
     view(0.1);
     expect(screen.queryAllByRole("slider")).toEqual([]);
-    fireEvent.click(wave(), { clientX: 399 });
+    expect(screen.getAllByRole("button")).toEqual([listenButton()]);
+    tap(399);
     expect(changes).toEqual([]);
     await listen();
     expect(onPreview.mock.calls[0]![0]).toHaveLength(4_800);
   });
 
-  it("más de 15 s: «Zona del archivo» aparece, llega al final y lleva el tramo consigo", () => {
-    view(15);
-    expect(screen.queryByRole("slider", { name: "Zona del archivo" })).toBeNull();
-    cleanup();
-    view(754.5);
-    const zone = slider("Zona del archivo");
-    expect(zone.max).toBe("740");
-    expect(zone.getAttribute("aria-valuetext")).toBe("de 0 segundos a 15 segundos");
-    move("Fin", 160);
-    move("Zona del archivo", 740);
-    expect(zone.getAttribute("aria-valuetext")).toBe("de 12 minutos y 19,5 segundos a 12 minutos y 34,5 segundos");
-    expect(summary()).toBe("De 12 min 22,5 s a 12 min 27,5 s · duración: 5 s");
-    expect([slider("Inicio").min, slider("Inicio").max]).toEqual(["14790", "15090"]);
+  it("la forma de onda se dibuja una vez por archivo, entera, y no al mover el tramo", () => {
+    const audio = sound(60);
+    // Solo suena la segunda mitad: el dibujo tiene que abarcarla.
+    audio.samples.fill(0, 0, audio.samples.length / 2);
+    render(<Probe audio={audio} busy={false} deafened={false} />);
+    expect(context.fillRect).toHaveBeenCalledTimes(600);
+    expect(context.fillRect.mock.calls[0]![3]).toBe(1);
+    expect(context.fillRect.mock.calls[599]![3]).toBe(32);
+    context.fillRect.mockClear();
+    move("Inicio", 600);
+    move("Duración", 40);
+    nudge("avanzar 1 segundo");
+    tap(350);
+    expect(context.fillRect).not.toHaveBeenCalled();
   });
 
-  it("la forma de onda se redibuja al cambiar de zona, no al mover el tramo", () => {
-    view(60);
-    expect(context.fillRect.mock.calls.length).toBeGreaterThanOrEqual(600);
-    context.fillRect.mockClear();
-    move("Inicio", 20);
-    expect(context.fillRect).not.toHaveBeenCalled();
-    move("Zona del archivo", 3);
-    expect(context.fillRect).toHaveBeenCalledTimes(600);
+  it("la posición y el tamaño del tramo llegan a la hoja de estilos", () => {
+    view(10);
+    move("Inicio", 100);
+    expect(wave().style.getPropertyValue("--clip-center")).toBe("75%");
+    expect(wave().style.getPropertyValue("--clip-size")).toBe("50%");
   });
 
   it("sin contexto 2D funciona igual", () => {
@@ -146,11 +175,12 @@ describe("selector de tramo: arrastre", () => {
     view(15);
     pointer("pointerDown", 150);
     pointer("pointerMove", 180);
-    expect(changes.at(-1)).toEqual({ zone: 0, start: 30, end: 130 });
+    // 3 px de umbral, que no se cuentan: el tramo no salta al empezar.
+    expect(changes.at(-1)).toEqual({ start: 27, length: 100 });
     pointer("pointerMove", 900);
-    expect(changes.at(-1)).toEqual({ zone: 0, start: 200, end: 300 });
+    expect(changes.at(-1)).toEqual({ start: 200, length: 100 });
     pointer("pointerMove", -900);
-    expect(changes.at(-1)).toEqual({ zone: 0, start: 0, end: 100 });
+    expect(changes.at(-1)).toEqual({ start: 0, length: 100 });
     pointer("pointerUp", -900);
     changes.length = 0;
     pointer("pointerMove", 300);
@@ -162,19 +192,78 @@ describe("selector de tramo: arrastre", () => {
     pointer("pointerDown", 150);
     pointer("pointerMove", 190);
     pointer("pointerCancel", 190);
-    expect(changes.at(-1)).toEqual({ zone: 0, start: 0, end: 100 });
+    expect(changes.at(-1)).toEqual({ start: 0, length: 100 });
     changes.length = 0;
     pointer("pointerMove", 250);
     expect(changes).toEqual([]);
   });
 
-  it("un toque fuera del tramo lo lleva allí; sobre el tramo no lo mueve", () => {
+  it("un toque fuera del tramo lo centra allí; sobre el tramo no lo mueve", () => {
     view(15);
-    // Un punto que, fuera del tramo, sí lo movería.
-    fireEvent.click(tramo(), { clientX: 180 });
+    // El tramo se ve de 100 a 200 px.
+    tap(150);
+    tap(199);
     expect(changes).toEqual([]);
-    fireEvent.click(wave(), { clientX: 300 });
-    expect(changes).toEqual([{ zone: 0, start: 150, end: 250 }]);
+    tap(300);
+    expect(changes).toEqual([{ start: 150, length: 100 }]);
+  });
+
+  it("junto a un tramo estrecho, un toque lo lleva allí aunque caiga en la franja para agarrarlo; sobre él no", () => {
+    // 10 minutos: 5 s son 2,5 px de 300, que se ven como 4.
+    view(600);
+    fireEvent.click(tramo(), { clientX: 103 });
+    expect(changes).toEqual([]);
+    fireEvent.click(tramo(), { clientX: 115 });
+    expect(changes).toEqual([{ start: 550, length: 100 }]);
+  });
+
+  it("el clic que sigue a un arrastre no cuenta; el siguiente sí", () => {
+    view(15);
+    pointer("pointerDown", 150);
+    pointer("pointerMove", 180);
+    pointer("pointerUp", 180);
+    changes.length = 0;
+    fireEvent.click(tramo(), { clientX: 350 });
+    expect(changes).toEqual([]);
+    tap(350);
+    expect(changes).toHaveLength(1);
+  });
+
+  it("con el dedo, un temblor de menos de 10 px sigue siendo un toque; a partir de ahí arrastra sin saltar", () => {
+    view(15);
+    touch("pointerDown", 150);
+    touch("pointerMove", 159);
+    touch("pointerUp", 159);
+    expect(changes).toEqual([]);
+    fireEvent.click(tramo(), { clientX: 350 });
+    expect(changes).toHaveLength(1);
+    changes.length = 0;
+    cleanup();
+    view(15);
+    touch("pointerDown", 150);
+    touch("pointerMove", 161);
+    expect(changes).toEqual([{ start: 1, length: 100 }]);
+  });
+
+  it("tras arrastrar con el dedo, que no deja clic, el siguiente toque vale", () => {
+    view(15);
+    touch("pointerDown", 150);
+    touch("pointerMove", 200);
+    touch("pointerUp", 200);
+    changes.length = 0;
+    fireEvent.pointerDown(wave(), { pointerId: 2, clientX: 350, pointerType: "touch" });
+    tap(350);
+    expect(changes).toHaveLength(1);
+  });
+
+  it("un temblor de menos de 3 px no es un arrastre", () => {
+    view(600);
+    pointer("pointerDown", 110);
+    pointer("pointerMove", 112);
+    pointer("pointerUp", 112);
+    expect(changes).toEqual([]);
+    fireEvent.click(tramo(), { clientX: 112 });
+    expect(changes).toHaveLength(1);
   });
 });
 
@@ -185,7 +274,7 @@ describe("selector de tramo: escuchar", () => {
     listenButton().focus();
     await listen();
     expect(listenButton().textContent).toBe("Detener");
-    expect(onPreview.mock.calls[0]![0]).toEqual(cutSound(audio, { zone: 0, start: 20, end: 100 }));
+    expect(onPreview.mock.calls[0]![0]).toEqual(cutSound(audio, { start: 20, length: 100 }));
     await act(async () => finish(true));
     expect(listenButton().textContent).toBe("Escuchar");
     expect(document.activeElement).toBe(listenButton());
@@ -205,8 +294,8 @@ describe("selector de tramo: escuchar", () => {
 
   it.each([
     ["mover «Inicio»", () => move("Inicio", 10)],
-    ["mover «Fin»", () => move("Fin", 50)],
-    ["mover la zona", () => move("Zona del archivo", 2)],
+    ["mover «Duración»", () => move("Duración", 50)],
+    ["pulsar un botón de «Inicio»", () => nudge("avanzar 1 segundo")],
     ["tocar la forma de onda", () => fireEvent.click(wave(), { clientX: 350 })],
   ])("%s la corta", async (_name, act_) => {
     view(60);
@@ -255,6 +344,12 @@ describe("selector de tramo: escuchar", () => {
     const before = count();
     rendered.set({ busy: true });
     expect(screen.getAllByRole("slider").every((s) => (s as HTMLInputElement).disabled)).toBe(true);
+    const nudges = screen.getAllByRole("button", { name: /^Inicio: / });
+    // El nombre lleva el texto que se ve.
+    expect(nudges.every((b) => b.getAttribute("aria-label")!.endsWith(`(${b.textContent})`))).toBe(true);
+    expect(nudges).toHaveLength(4);
+    expect(nudges.every((b) => b.getAttribute("aria-disabled") === "true")).toBe(true);
+    nudge("avanzar 1 segundo");
     expect(listenButton().getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(listenButton());
     expect(count()).toBe(before);

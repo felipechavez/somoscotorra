@@ -144,6 +144,7 @@ export function VoicePanel() {
               onPress={sounds.resume}
               onPreview={sounds.preview}
               onStopPreview={sounds.stopPreview}
+              playing={sounds.playing}
               uploads={uploads}
             />
             {expandButton}

@@ -5,6 +5,7 @@ import { soundsApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import { ServersContext } from "../pages/ServersContext";
 import { noiseSettings } from "./noise/settings";
+import { PlaybackStore } from "./soundboard/playback";
 import { UPLOAD_PENDING_TEXT } from "./soundboard/Soundboard";
 import { VoicePanel } from "./VoicePanel";
 import { VoiceDockProvider, useVoiceDockSlot } from "./VoiceDock";
@@ -19,8 +20,9 @@ const session = {
 const defaults = { ...session };
 const noop = vi.fn();
 const resumeSounds = vi.hoisted(() => vi.fn());
+const silent = new PlaybackStore();
 vi.mock("./soundboard/useSoundPlayback", () => ({
-  useSoundPlayback: () => ({ resume: resumeSounds, preview: async () => true, stopPreview: () => undefined }),
+  useSoundPlayback: () => ({ resume: resumeSounds, preview: async () => true, stopPreview: () => undefined, playing: silent }),
 }));
 
 vi.mock("./VoiceContext", () => ({

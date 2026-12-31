@@ -796,12 +796,12 @@ test("se elige con el teclado la parte de otro tono: eso es lo que se envía y l
   await elegir(a!.page, { name: "dos-tonos.wav", mimeType: "audio/wav", buffer: wavPorTramos([4_000, 1000], [3_000, 2000]) });
   await expect(resumen(a!.page)).toHaveText("De 0 s a 5 s · duración: 5 s");
 
-  // «Fin» al final (arrastra «Inicio» hasta los 2 s) e «Inicio» a los 4 s, todo con flechas.
-  await deslizador(a!.page, "Fin").press("End");
-  await expect(deslizador(a!.page, "Fin")).toHaveAttribute("aria-valuetext", "7 segundos");
-  await expect(deslizador(a!.page, "Inicio")).toHaveAttribute("aria-valuetext", "2 segundos");
-  for (let i = 0; i < 40; i++) await deslizador(a!.page, "Inicio").press("ArrowRight");
+  // «Inicio» a los 4 s con flechas: quedan 3 s hasta el final y «Duración» lo dice.
+  await deslizador(a!.page, "Duración").press("End");
+  await expect(deslizador(a!.page, "Duración")).toHaveAttribute("aria-valuetext", "5 segundos");
+  for (let i = 0; i < 80; i++) await deslizador(a!.page, "Inicio").press("ArrowRight");
   await expect(deslizador(a!.page, "Inicio")).toHaveAttribute("aria-valuetext", "4 segundos");
+  await expect(deslizador(a!.page, "Duración")).toHaveAttribute("aria-valuetext", "3 segundos");
   await expect(resumen(a!.page)).toHaveText("De 4 s a 7 s · duración: 3 s");
 
   const peticion = a!.page.waitForRequest(esAlta);
@@ -842,12 +842,12 @@ test("«Escuchar» suena solo en quien añade, sin peticiones, y «Detener», mo
   await expect(escuchar(a!.page)).toBeVisible();
 
   // Sin tocar nada, termina solo al acabar el tramo (0,1 s) y el botón vuelve a «Escuchar» con el foco.
-  await deslizador(a!.page, "Fin").press("Home");
+  await deslizador(a!.page, "Duración").press("Home");
   await escuchar(a!.page).click();
   await expect(escuchar(a!.page)).toBeFocused();
   await callado();
 
-  await deslizador(a!.page, "Fin").press("End");
+  await deslizador(a!.page, "Duración").press("End");
   await escuchar(a!.page).click();
   await expect.poll(sonando).toBeGreaterThan(0.3);
   await a!.page.keyboard.press("Escape");
@@ -862,14 +862,61 @@ test("«Escuchar» suena solo en quien añade, sin peticiones, y «Detener», mo
   await expect.poll(async () => (await medida(a!.page)).contextos).toEqual(["closed"]);
 });
 
-test("con un archivo de más de 15 s, «Zona del archivo» permite llegar al final", async ({ nuevaSesion, request }) => {
+/** WAV mono a 8 000 Hz de 4 minutos (3,8 MB): un tono de 1000 Hz salvo entre `desde` y `desde` + 5 s, a 2000 Hz. */
+function wavDeCuatroMinutos(desde: number): Buffer {
+  const frecuencia = 8_000;
+  const muestras = 240 * frecuencia;
+  const wav = Buffer.concat([wavDeTono(1).subarray(0, 44), Buffer.alloc(muestras * 2)]);
+  wav.writeUInt32LE(36 + muestras * 2, 4);
+  wav.writeUInt32LE(frecuencia, 24);
+  wav.writeUInt32LE(frecuencia * 2, 28);
+  wav.writeUInt32LE(muestras * 2, 40);
+  for (let i = 0; i < muestras; i++) {
+    const hz = i >= desde * frecuencia && i < (desde + 5) * frecuencia ? 2000 : 1000;
+    wav.writeInt16LE(Math.round(Math.sin((2 * Math.PI * hz * i) / frecuencia) * AMPLITUD * 32_767), 44 + i * 2);
+  }
+  return wav;
+}
+
+const formaDeOnda = (page: Page) => dialogoAlta(page).locator(".clip-wave");
+const agarre = (page: Page) => dialogoAlta(page).locator(".clip-grab");
+const empujar = (page: Page, accion: string) => dialogoAlta(page).getByRole("button", { name: `Inicio: ${accion}` });
+
+test("en un archivo de 4 minutos, un toque y los botones llevan «Inicio» al punto exacto, sin teclado", async ({ nuevaSesion, request }) => {
+  const { miembros: [a] } = await altaEnLlamada(nuevaSesion, request);
+  await anadir(a!.page).click();
+  // El tono cambia a los 2 min 10,35 s: el paso 2607.
+  await elegir(a!.page, { name: "cuatro-minutos.wav", mimeType: "audio/wav", buffer: wavDeCuatroMinutos(130.35) });
+  await expect(dialogoAlta(a!.page)).toContainText("Audio preparado: 4 min 0 s.");
+
+  const ancho = (await formaDeOnda(a!.page).boundingBox())!.width;
+  await formaDeOnda(a!.page).click({ position: { x: (132.85 / 240) * ancho, y: 30 } });
+  const tras = Number(await deslizador(a!.page, "Inicio").inputValue());
+  // El toque deja el tramo cerca: a lo sumo, a un píxel.
+  expect(Math.abs(tras - 2607)).toBeLessThanOrEqual(Math.ceil(4_800 / ancho) + 1);
+  const falta = 2607 - tras;
+  const sentido = falta > 0 ? "avanzar" : "retroceder";
+  for (let i = 0; i < Math.floor(Math.abs(falta) / 20); i++) await empujar(a!.page, `${sentido} 1 segundo`).click();
+  for (let i = 0; i < Math.abs(falta) % 20; i++) await empujar(a!.page, `${sentido} 0,05 segundos`).click();
+  await expect(resumen(a!.page)).toHaveText("De 2 min 10,35 s a 2 min 15,35 s · duración: 5 s");
+
+  const peticion = a!.page.waitForRequest(esAlta);
+  await enviar(dialogoAlta(a!.page)).click();
+  const wav = wavEnviado(await peticion);
+  expect(wav.length).toBe(44 + 5 * 96_000);
+  // Solo el tono elegido, también en los dos extremos.
+  for (const [desde, hasta] of [[480, 4_800], [480, 239_520], [235_200, 239_520]] as const) {
+    expect(Math.abs(tonoDe(wav, desde, hasta) - 2000)).toBeLessThan(15);
+  }
+});
+
+test("con un archivo de 40,52 s, un toque al final de la onda da un tramo que acaba en el final exacto", async ({ nuevaSesion, request }) => {
   const { miembros: [a] } = await altaEnLlamada(nuevaSesion, request);
   await anadir(a!.page).click();
   await elegir(a!.page, { name: "final.wav", mimeType: "audio/wav", buffer: wavPorTramos([35_000, 1000], [5_520, 2000]) });
   await expect(dialogoAlta(a!.page)).toContainText("Audio preparado: 40,5 s.");
-  await deslizador(a!.page, "Zona del archivo").press("End");
-  await expect(deslizador(a!.page, "Zona del archivo")).toHaveAttribute("aria-valuetext", "de 25,55 segundos a 40,52 segundos");
-  await deslizador(a!.page, "Fin").press("End");
+  const caja = (await formaDeOnda(a!.page).boundingBox())!;
+  await formaDeOnda(a!.page).click({ position: { x: caja.width - 1, y: 30 } });
   // El último paso es parcial: 40,52 s es el final exacto y el tramo dura 4,97 s.
   await expect(resumen(a!.page)).toHaveText("De 35,55 s a 40,52 s · duración: 4,97 s");
   const peticion = a!.page.waitForRequest(esAlta);
@@ -890,21 +937,29 @@ test.describe("con pantalla táctil", () => {
     await a!.page.setViewportSize({ width: 360, height: 640 });
     await abrirSonidos(a!.page);
     await anadir(a!.page).click();
-    await elegir(a!.page, { name: "tactil.wav", mimeType: "audio/wav", buffer: wavPorTramos([20_000, 1000]) });
+    await elegir(a!.page, { name: "tactil.wav", mimeType: "audio/wav", buffer: wavDeCuatroMinutos(130) });
 
     const formulario = dialogoAlta(a!.page).locator("form");
-    await expect(deslizador(a!.page, "Zona del archivo")).toBeAttached();
+    await expect(deslizador(a!.page, "Duración")).toBeAttached();
     expect(await formulario.evaluate((f) => f.scrollWidth - f.clientWidth)).toBeLessThanOrEqual(0);
-    for (const nombre of ["Inicio", "Fin", "Zona del archivo"]) {
-      const caja = (await deslizador(a!.page, nombre).boundingBox())!;
+    for (const control of [
+      deslizador(a!.page, "Inicio"), deslizador(a!.page, "Duración"),
+      ...["retroceder 1 segundo", "retroceder 0,05 segundos", "avanzar 0,05 segundos", "avanzar 1 segundo"].map((n) => empujar(a!.page, n)),
+    ]) {
+      const caja = (await control.boundingBox())!;
       expect(caja.height).toBeGreaterThanOrEqual(44);
       expect(caja.x + caja.width).toBeLessThanOrEqual(360);
     }
 
     const forma = dialogoAlta(a!.page).locator(".clip-wave");
-    const tramo = dialogoAlta(a!.page).locator(".clip-window");
+    const tramo = agarre(a!.page);
     await forma.scrollIntoViewIfNeeded();
     const ancho = (await forma.boundingBox())!.width;
+    // 5 s de 4 minutos son unos pocos píxeles: se agarra en 44, metidos hacia dentro junto al borde.
+    const franja = (await tramo.boundingBox())!;
+    expect(franja.width).toBeCloseTo(44, 0);
+    expect(franja.x).toBeCloseTo((await forma.boundingBox())!.x, 0);
+    expect((await dialogoAlta(a!.page).locator(".clip-window").boundingBox())!.width).toBeGreaterThanOrEqual(4);
     const cdp = await a!.context.newCDPSession(a!.page);
     const dedo = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
       cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
@@ -916,7 +971,7 @@ test.describe("con pantalla táctil", () => {
     for (let i = 1; i <= 8; i++) await dedo("touchMove", desde.x + (ancho / 3) * (i / 8), desde.y);
     await dedo("touchEnd");
     await expect(resumen(a!.page)).toHaveText(/duración: 5 s$/);
-    await expect.poll(async () => Number(await deslizador(a!.page, "Inicio").inputValue())).toBeGreaterThanOrEqual(90);
+    await expect.poll(async () => Number(await deslizador(a!.page, "Inicio").inputValue())).toBeGreaterThanOrEqual(1_400);
     const trasArrastrar = await resumen(a!.page).textContent();
 
     // Un toque fuera lo lleva allí.
@@ -924,8 +979,8 @@ test.describe("con pantalla táctil", () => {
     // Chromium no genera el `click` del primer toque tras un arrastre inyectado por CDP (también en una página vacía):
     // se gasta en un texto sin acciones.
     await dialogoAlta(a!.page).locator(".clip-summary").tap();
-    await a!.page.touchscreen.tap(onda.x + onda.width - 4, onda.y + onda.height / 2);
-    await expect(deslizador(a!.page, "Fin")).toHaveValue("300");
+    await a!.page.touchscreen.tap(onda.x + onda.width - 2, onda.y + onda.height / 2);
+    await expect(resumen(a!.page)).toHaveText(/a 4 min 0 s · duración: 5 s$/);
     expect(await resumen(a!.page).textContent()).not.toBe(trasArrastrar);
     const trasTocar = await resumen(a!.page).textContent();
 
@@ -949,4 +1004,116 @@ test.describe("con pantalla táctil", () => {
     await expect(enviar(dialogoAlta(a!.page))).toBeInViewport();
     await expect(dialogoAlta(a!.page).getByRole("button", { name: "Cancelar" })).toBeInViewport();
   });
+});
+
+const borde = (page: Page, nombre: string) => sonido(page, nombre).locator(".soundboard-progress");
+
+/** La animación del borde: cuánto dura, por dónde va (0 a 1) y cuánto lleva rellenado. */
+const animacionDe = (elemento: Locator) =>
+  elemento.evaluate((e) => {
+    const [animacion] = e.getAnimations();
+    return {
+      duracion: Number(animacion?.effect?.getTiming().duration ?? 0),
+      progreso: animacion?.effect?.getComputedTiming().progress ?? null,
+      angulo: parseFloat(getComputedStyle(e).getPropertyValue("--sound-progress")),
+    };
+  });
+
+test("el borde del botón se rellena mientras suena, en los dos y lo que dura el audio", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, canales: [sala], miembros: [a, b] } = await escenario(nuevaSesion, request, 2);
+  await crearSonido(request, dueno, servidor.id, "Largo", { ms: 5000 });
+  await crearSonido(request, dueno, servidor.id, "Corto", { ms: 600 });
+  await entrar(a!, sala!.name);
+  await entrar(b!, sala!.name);
+  await abrirSonidos(a!.page);
+
+  await sonido(a!.page, "Largo").click();
+  await expect(borde(a!.page, "Largo")).toHaveCount(1);
+  await expect(panel(a!.page).locator(".soundboard-progress")).toHaveCount(1);
+  expect((await animacionDe(borde(a!.page, "Largo"))).duracion).toBeCloseTo(5000, 0);
+  // Sin la máscara, el degradado pintaría el botón entero en vez de su borde.
+  await expect(borde(a!.page, "Largo")).toHaveCSS("mask-composite", /exclude/);
+  // Avanza, y el ángulo acompaña al tiempo.
+  await expect.poll(async () => (await animacionDe(borde(a!.page, "Largo"))).progreso).toBeGreaterThan(0.3);
+  const { progreso, angulo } = await animacionDe(borde(a!.page, "Largo"));
+  expect(Math.abs(angulo - progreso! * 360)).toBeLessThan(30);
+
+  // Quien abre el panel a mitad lo ve por donde va.
+  await abrirSonidos(b!.page);
+  await expect(borde(b!.page, "Largo")).toHaveCount(1);
+  expect((await animacionDe(borde(b!.page, "Largo"))).progreso).toBeGreaterThan(0.3);
+
+  // Repetirlo lo empieza de nuevo en los dos.
+  await sonido(a!.page, "Largo").click();
+  await expect.poll(async () => (await animacionDe(borde(a!.page, "Largo"))).progreso).toBeLessThan(0.25);
+  await expect.poll(async () => (await animacionDe(borde(b!.page, "Largo"))).progreso).toBeLessThan(0.25);
+
+  // Apagar los sonidos lo quita solo a quien los apaga.
+  await panel(b!.page).getByRole("switch", { name: "Oír los sonidos" }).uncheck();
+  await expect(panel(b!.page).locator(".soundboard-progress")).toHaveCount(0);
+  await expect(borde(a!.page, "Largo")).toHaveCount(1);
+
+  // Uno corto lo pierde solo al terminar.
+  await sonido(a!.page, "Corto").click();
+  await expect(borde(a!.page, "Corto")).toHaveCount(1);
+  await expect(borde(a!.page, "Corto")).toHaveCount(0, { timeout: 3_000 });
+  await expect(panel(a!.page).locator(".soundboard-progress")).toHaveCount(0, { timeout: 8_000 });
+
+  // Con movimiento reducido: completo y sin animación mientras suena.
+  await a!.page.emulateMedia({ reducedMotion: "reduce" });
+  await sonido(a!.page, "Largo").click();
+  await expect(borde(a!.page, "Largo")).toHaveCount(1);
+  expect(await animacionDe(borde(a!.page, "Largo"))).toEqual({ duracion: 0, progreso: null, angulo: 360 });
+});
+
+test("quien pulsa se ve como al hablar en la sala, también silenciado, mientras suena en el equipo de quien mira", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, canales: [sala], miembros: [a, b] } = await escenario(nuevaSesion, request, 2);
+  await crearSonido(request, dueno, servidor.id, "Largo", { ms: 5000 });
+  await entrar(a!, sala!.name);
+  await entrar(b!, sala!.name);
+  // Los dos silenciados: el micrófono falso pita y marcaría las filas por su cuenta.
+  const silenciar = (page: Page) => panelVoz(page).getByRole("button", { name: "Silenciar" });
+  for (const sesion of [a!, b!]) {
+    await silenciar(sesion.page).click();
+    await expect(silenciar(sesion.page)).toHaveAttribute("aria-pressed", "true");
+  }
+  const fila = (vista: Sesion, de: Sesion) => participantes(vista.page, sala!.name).filter({ hasText: de.cuenta.displayName });
+  const sonando = async (vista: Sesion, de: Sesion) => {
+    await expect(fila(vista, de)).toHaveAttribute("data-sounding", "true");
+    await expect(fila(vista, de).locator(".avatar")).toHaveClass(/speaking/);
+    await expect(fila(vista, de).locator(".speaking-bars")).toHaveCount(1);
+    await expect(fila(vista, de)).toContainText("Reproduciendo un sonido");
+    await expect(fila(vista, de).getByRole("img", { name: "Silenciado" })).toBeVisible();
+    await expect(fila(vista, de)).toHaveAttribute("data-speaking", "false");
+  };
+  const callada = async (vista: Sesion, de: Sesion, timeout?: number) => {
+    await expect(fila(vista, de)).not.toHaveAttribute("data-sounding", "true", { timeout });
+    await expect(fila(vista, de).locator(".speaking-bars")).toHaveCount(0);
+  };
+
+  await abrirSonidos(a!.page);
+  await sonido(a!.page, "Largo").click();
+  for (const vista of [a!, b!]) {
+    await sonando(vista, a!);
+    await callada(vista, b!);
+  }
+  await expect(silenciar(a!.page)).toHaveAttribute("aria-pressed", "true");
+  // Desaparece al terminar.
+  for (const vista of [a!, b!]) await callada(vista, a!, 8_000);
+
+  // Si los dos pulsan el mismo sonido, se ven los dos.
+  await abrirSonidos(b!.page);
+  await sonido(a!.page, "Largo").click();
+  await sonido(b!.page, "Largo").click();
+  for (const vista of [a!, b!]) {
+    await sonando(vista, a!);
+    await sonando(vista, b!);
+  }
+
+  // Quien apaga los sonidos deja de verlo; el otro, no.
+  await panel(b!.page).getByRole("switch", { name: "Oír los sonidos" }).uncheck();
+  await callada(b!, a!, 1_000);
+  await callada(b!, b!, 1_000);
+  await sonando(a!, a!);
+  await sonando(a!, b!);
 });

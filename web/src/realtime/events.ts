@@ -22,7 +22,8 @@ export interface HubEvents {
   /** Ha cambiado la biblioteca de sonidos del servidor: hay que volver a pedirla. */
   SoundsChanged: { serverId: string };
   /** Alguien de tu canal de voz ha pulsado un sonido (también tú). */
-  SoundPlayed: { serverId: string; channelId: string; soundId: string };
+  /** `userId`: quién ha pulsado. Opcional por si la API es anterior. */
+  SoundPlayed: { serverId: string; channelId: string; soundId: string; userId?: string };
 }
 
 /** `Ready` lo emite el cliente al recibir el de la API; `reconnected` es true si ya hubo una conexión previa. */

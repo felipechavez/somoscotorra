@@ -1,18 +1,21 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { useRealtimeEvent } from "../../realtime/RealtimeContext";
 import { useVoice } from "../VoiceContext";
+import { soundPlayback, type PlaybackSource } from "./playback";
 import { SoundPlayer } from "./player";
 import { soundboardSettings } from "./settings";
 
 /**
  * Une la llamada y el evento `SoundPlayed` con el reproductor. Hay un reproductor por canal mientras la llamada está viva:
  * al salir o cambiar de canal se cierra y libera todo; ensordecerse o apagar los sonidos corta lo que suena y lo que se
- * está descargando. `resume` y `preview` (la escucha local del alta) son para llamarlos dentro de un gesto del usuario.
+ * está descargando. `playing` dice qué suena y es la misma fuente aunque cambie el reproductor. `resume` y `preview` (la
+ * escucha local del alta) son para llamarlos dentro de un gesto del usuario.
  */
 export function useSoundPlayback(): {
   resume: () => void;
   preview: (samples: Float32Array<ArrayBuffer>) => Promise<boolean>;
   stopPreview: () => void;
+  playing: PlaybackSource;
 } {
   const { session } = useVoice();
   const channelId = session && session.status !== "disconnected" ? session.channelId : null;
@@ -30,6 +33,7 @@ export function useSoundPlayback(): {
     const player = new SoundPlayer();
     player.setVolume(soundboardSettings.getSnapshot().volume);
     playerRef.current = player;
+    const unfollow = player.playback.subscribe(() => soundPlayback.set(player.playback.getSnapshot()));
     const unsubscribe = soundboardSettings.subscribe(() => {
       const { enabled, volume } = soundboardSettings.getSnapshot();
       player.setVolume(volume);
@@ -37,7 +41,9 @@ export function useSoundPlayback(): {
     });
     return () => {
       unsubscribe();
+      // Antes de dejar de seguirlo: al cerrar avisa de que ya no suena nada.
       player.close();
+      unfollow();
       playerRef.current = null;
     };
   }, [channelId]);
@@ -48,13 +54,13 @@ export function useSoundPlayback(): {
     playerRef.current?.setOutput(outputId);
   }, [outputId, channelId]);
 
-  useRealtimeEvent("SoundPlayed", ({ serverId, channelId: target, soundId }) => {
+  useRealtimeEvent("SoundPlayed", ({ serverId, channelId: target, soundId, userId }) => {
     // Se comprueba al llegar el evento y otra vez cuando el audio está listo.
     const allowed = () => {
       const current = sessionRef.current;
       return !!current && current.status === "connected" && current.channelId === target && !current.deafened && soundboardSettings.getSnapshot().enabled;
     };
-    if (allowed()) void playerRef.current?.play(serverId, soundId, allowed);
+    if (allowed()) void playerRef.current?.play(serverId, soundId, allowed, userId);
   });
 
   const resume = useCallback(() => playerRef.current?.resume(), []);
@@ -65,5 +71,5 @@ export function useSoundPlayback(): {
     [],
   );
   const stopPreview = useCallback(() => playerRef.current?.stopPreview(), []);
-  return { resume, preview, stopPreview };
+  return { resume, preview, stopPreview, playing: soundPlayback };
 }

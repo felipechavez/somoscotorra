@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { soundsApi } from "../../api/client";
 import { ApiError } from "../../api/errors";
@@ -12,6 +12,7 @@ import { ServersContext } from "../../pages/ServersContext";
 import { useRealtimeEvent } from "../../realtime/RealtimeContext";
 import type { VoiceSession } from "../controller";
 import { AddSoundDialog } from "./AddSoundDialog";
+import type { Playback, PlaybackSource } from "./playback";
 import { soundboardSettings, useSoundboardSettings } from "./settings";
 import type { Uploads } from "./useUploads";
 
@@ -33,12 +34,14 @@ interface Props {
   /** La escucha local del alta: el reproductor vive en `VoicePanel`. */
   onPreview: (samples: Float32Array<ArrayBuffer>) => Promise<boolean>;
   onStopPreview: () => void;
+  /** Qué suena en este equipo, para rellenar el borde de su botón. */
+  playing: PlaybackSource;
   /** Viene de arriba porque este componente se vuelve a montar con una subida en curso (ver `useUploads`). */
   uploads: Uploads;
 }
 
 /** Botón «Sonidos» de la barra de la llamada y su panel flotante. */
-export function Soundboard({ session, serverMuted, onPress, onPreview, onStopPreview, uploads }: Props) {
+export function Soundboard({ session, serverMuted, onPress, onPreview, onStopPreview, playing, uploads }: Props) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   return (
@@ -69,6 +72,7 @@ export function Soundboard({ session, serverMuted, onPress, onPreview, onStopPre
             onPress={onPress}
             onPreview={onPreview}
             onStopPreview={onStopPreview}
+            playing={playing}
             anchorRef={buttonRef}
             onClose={() => setOpen(false)}
             uploads={uploads}
@@ -195,11 +199,13 @@ interface PanelProps extends SurfaceProps {
 
 function SoundboardPanel({
   session, serverMuted, onPress, anchorRef, onClose, uploads, list, canManage, roleLost, removing, focus, onAdd, onToggleRemoving, onRemove,
+  playing: source,
 }: PanelProps) {
   const { serverId } = session;
   const panelRef = useRef<HTMLDivElement>(null);
   const switchRef = useRef<HTMLInputElement>(null);
   const { enabled, volume } = useSoundboardSettings();
+  const playing = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const [error, setError] = useState<string | null>(null);
   const fullId = useId();
 
@@ -325,6 +331,8 @@ function SoundboardPanel({
         <ul className="soundboard-grid">
           {sounds.map((sound) => {
             const label = removing ? `Quitar «${sound.name}»` : `Reproducir «${sound.name}»`;
+            // Si suena varias veces, el borde sigue a la última.
+            const playback = playing.findLast((p) => p.soundId === sound.id);
             return (
               <li key={sound.id}>
                 <button
@@ -340,6 +348,7 @@ function SoundboardPanel({
                   <span className="soundboard-emoji" aria-hidden="true">{sound.emoji ?? <SpeakerIcon />}</span>
                   <span className="soundboard-name">{sound.name}</span>
                   {removing && <TrashIcon size={14} className="soundboard-trash" />}
+                  {playback && <PlaybackBorder key={playback.id} playback={playback} />}
                 </button>
               </li>
             );
@@ -371,4 +380,16 @@ function SoundboardPanel({
       )}
     </div>
   );
+}
+
+/**
+ * Borde que se rellena mientras suena. Lo transcurrido se fija al montarlo (retraso negativo): recalcularlo en cada pintado
+ * haría saltar el relleno. Lo quita el reproductor, no el final de la animación. Los estilos van por CSSOM, que la CSP admite.
+ */
+function PlaybackBorder({ playback }: { playback: Playback }) {
+  const [style] = useState(() => ({
+    animationDuration: `${playback.durationMs}ms`,
+    animationDelay: `${Math.min(0, playback.startedAt - performance.now())}ms`,
+  }));
+  return <span className="soundboard-progress" aria-hidden="true" style={style} />;
 }

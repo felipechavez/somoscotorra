@@ -295,7 +295,7 @@ describe("diálogo de alta: tramo", () => {
     const status = () => document.querySelector(".add-sound-status")!.textContent;
     const before = status();
     move("Inicio", 20);
-    move("Fin", 60);
+    move("Duración", 40);
     expect(encode).not.toHaveBeenCalled();
     expect(status()).toBe(before);
     await act(async () => void fireEvent.click(listenButton()));
@@ -375,6 +375,5 @@ describe("diálogo de alta: tramo", () => {
     view();
     await choose();
     expect(screen.getByText(`Audio preparado: 12 min 5 s. ${LIMITED_TEXT}`)).toBeTruthy();
-    expect(screen.getByRole("slider", { name: "Zona del archivo" })).toBeTruthy();
   });
 });

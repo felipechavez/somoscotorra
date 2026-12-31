@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { channelsApi, membersApi } from "../api/client";
 import type { Channel, Member, VoiceChannelSnapshot } from "../api/types";
 import { PencilIcon, TrashIcon } from "../components/icons";
+import { soundPlayback } from "../voice/soundboard/playback";
 import { iconButton } from "../testing/iconButton";
 import { clearAvatarCache } from "../profile/avatarCache";
 import { ServerView } from "./ServerView";
@@ -11,6 +12,7 @@ import { ServerView } from "./ServerView";
 const handlers = new Map<string, (payload: never) => void>();
 let voiceStates: Record<string, VoiceChannelSnapshot> = {};
 let role: "Owner" | "Member" = "Owner";
+let session: { channelId: string; speaking: string[] } | null = null;
 
 vi.mock("../api/client", () => ({
   channelsApi: { list: vi.fn() },
@@ -28,7 +30,7 @@ vi.mock("../chat/UnreadContext", () => ({
 }));
 vi.mock("../voice/VoiceContext", () => ({
   useVoice: () => ({
-    states: voiceStates, session: null, stageOpen: false, watchFrom: vi.fn(), loadServer: vi.fn(), updateNames: vi.fn(),
+    states: voiceStates, session, stageOpen: false, watchFrom: vi.fn(), loadServer: vi.fn(), updateNames: vi.fn(),
     join: vi.fn(), openStage: vi.fn(), closeStage: vi.fn(),
   }),
 }));
@@ -48,6 +50,7 @@ const member = (userId: string, displayName: string, avatarId: string | null = n
 beforeEach(() => {
   handlers.clear();
   role = "Owner";
+  session = null;
   clearAvatarCache();
   localStorage.clear();
   vi.mocked(channelsApi.list).mockResolvedValue(channels);
@@ -100,6 +103,35 @@ describe("ServerView: tarjeta de perfil", () => {
     expect(within(link).getByText("Propietario")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Configuración de usuario/i })).toBeNull();
     expect(screen.getAllByRole("link", { name: /Ajustes/i })).toHaveLength(1);
+  });
+});
+
+describe("ServerView: quien ha puesto un sonido", () => {
+  const playing = [{ id: 1, soundId: "a", userId: "u2", startedAt: 0, durationMs: 1000 }];
+  afterEach(() => soundPlayback.set([]));
+
+  it.each([
+    ["en la sala de la llamada se marca su fila mientras suena", "v1", true],
+    ["en una sala que no es la de la llamada, no", "v2", null],
+  ])("%s", async (_name, channelId, marked) => {
+    session = { channelId, speaking: [] };
+    renderView();
+    const list = await screen.findByRole("list", { name: "Participantes en sala" });
+    const row = () => within(list).getByTestId("voice-participant");
+    act(() => soundPlayback.set(playing));
+    expect(row().getAttribute("data-sounding")).toBe(marked && "true");
+    act(() => soundPlayback.set([]));
+    expect(row().getAttribute("data-sounding")).toBeNull();
+  });
+
+  it("un sonido sin `userId` (API anterior) en la sala de la llamada no marca a nadie", async () => {
+    session = { channelId: "v1", speaking: [] };
+    renderView();
+    const list = await screen.findByRole("list", { name: "Participantes en sala" });
+    act(() => soundPlayback.set([{ id: 1, soundId: "a", startedAt: 0, durationMs: 1000 }]));
+    const rows = within(list).getAllByTestId("voice-participant");
+    expect(rows.map((r) => r.getAttribute("data-sounding"))).toEqual([null]);
+    expect(list.querySelector(".speaking-bars")).toBeNull();
   });
 });
 

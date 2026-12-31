@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import {
-  adjustable, clipRange, formatTime, moveClip, moveEnd, moveStart, moveZone, STEP_SAMPLES, totalSteps, ZONE_STEPS, zonePosition,
-  zonePositions, zoneSize, type Clip,
+  adjustable, clipRange, formatTime, MAX_STEPS, MIN_STEPS, moveClip, moveStart, setLength, shownSteps, STEP_SAMPLES, totalSteps,
+  type Clip,
 } from "./clip";
 import { cutSound, type OpenedSound } from "./prepareSound";
 import { useSoundboardSettings } from "./settings";
@@ -10,6 +10,19 @@ import { SAMPLE_RATE } from "./wav";
 export const LISTEN_DEAFENED_TEXT = "Estás ensordecido: no puedes escuchar el tramo.";
 export const LISTEN_MUTED_TEXT = "El volumen de los sonidos está a 0: no oirás nada al escuchar.";
 export const LISTEN_FAILED_TEXT = "Tu navegador no ha podido reproducirlo. Puedes añadirlo igualmente.";
+
+/** Lo mínimo que se ve de un tramo en la forma de onda (igual que en `styles.css`). */
+const MIN_WINDOW_PX = 4;
+/** Lo que hay que mover para que sea un arrastre y no un toque. El dedo tiembla más que el ratón. */
+const DRAG_PX = 3;
+const TOUCH_DRAG_PX = 10;
+/** Botones de «Inicio», en pasos. */
+const NUDGES = [
+  { steps: -20, text: "−1 s", action: "retroceder 1 segundo" },
+  { steps: -1, text: "−0,05 s", action: "retroceder 0,05 segundos" },
+  { steps: 1, text: "+0,05 s", action: "avanzar 0,05 segundos" },
+  { steps: 20, text: "+1 s", action: "avanzar 1 segundo" },
+];
 
 interface Props {
   sound: OpenedSound;
@@ -24,17 +37,16 @@ interface Props {
   onStopPreview: () => void;
 }
 
-/** La forma de onda de la zona visible: un pico por columna. Sin contexto 2D no se dibuja y lo demás funciona igual. */
-function draw(canvas: HTMLCanvasElement, samples: Float32Array, from: number, span: number): void {
+/** La forma de onda del archivo entero: un pico por columna. Sin contexto 2D no se dibuja y lo demás funciona igual. */
+function draw(canvas: HTMLCanvasElement, samples: Float32Array): void {
   const context = canvas.getContext("2d");
   if (!context) return;
   const { width, height } = canvas;
   context.clearRect(0, 0, width, height);
   context.fillStyle = getComputedStyle(canvas).color;
   for (let x = 0; x < width; x++) {
-    const start = from + Math.floor((x * span) / width);
-    const end = Math.min(samples.length, from + Math.floor(((x + 1) * span) / width));
-    if (start >= samples.length) break;
+    const start = Math.floor((x * samples.length) / width);
+    const end = Math.floor(((x + 1) * samples.length) / width);
     let peak = 0;
     for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(samples[i]!));
     const bar = Math.max(1, Math.min(1, peak) * height);
@@ -77,17 +89,18 @@ function ClipRange({ label, value, min, max, text, disabled, onValue }: RangePro
  * con los deslizadores; la forma de onda es decorativa.
  */
 export function ClipSelector({ sound, clip, onChange, busy, busyReasonId, deafened, onPreview, onStopPreview }: Props) {
-  const total = totalSteps(sound.samples.length);
-  const size = zoneSize(total);
+  const samples = sound.samples.length;
+  const total = totalSteps(samples);
   const canAdjust = adjustable(total);
-  const { from, to } = clipRange(clip, sound.samples.length);
+  const { from, to } = clipRange(clip, samples);
   const { volume } = useSoundboardSettings();
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const noteId = useId();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const windowRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointer: number; x: number; clip: Clip } | null>(null);
+  const drag = useRef<{ pointer: number; x: number; clip: Clip; threshold: number; moved: boolean } | null>(null);
+  /** El clic que sigue a un arrastre no mueve el tramo. */
+  const dragged = useRef(false);
   /** Cambia con cada arranque y cada corte: el final de una escucha anterior ya no toca el botón. */
   const run = useRef(0);
   const stopRef = useRef(onStopPreview);
@@ -97,9 +110,10 @@ export function ClipSelector({ sound, clip, onChange, busy, busyReasonId, deafen
   });
   // Cerrar el diálogo o elegir otro archivo (desmonta esta sección) corta la escucha.
   useEffect(() => () => stopRef.current(), []);
+  // Una vez por archivo: mover el tramo no vuelve a recorrer el audio.
   useEffect(() => {
-    if (canvasRef.current) draw(canvasRef.current, sound.samples, clip.zone * STEP_SAMPLES, size * STEP_SAMPLES);
-  }, [sound, clip.zone, size]);
+    if (canvasRef.current) draw(canvasRef.current, sound.samples);
+  }, [sound]);
 
   function stop() {
     run.current++;
@@ -108,7 +122,7 @@ export function ClipSelector({ sound, clip, onChange, busy, busyReasonId, deafen
   }
 
   function change(next: Clip) {
-    if (next.zone === clip.zone && next.start === clip.start && next.end === clip.end) return;
+    if (next.start === clip.start && next.length === clip.length) return;
     stop();
     onChange(next);
   }
@@ -128,16 +142,27 @@ export function ClipSelector({ sound, clip, onChange, busy, busyReasonId, deafen
   }
 
   const draggable = canAdjust && !busy;
+  const waveBox = (element: Element) => element.closest(".clip-wave")!.getBoundingClientRect();
   function onPointerDown(event: PointerEvent) {
     if (!draggable || event.button > 0 || drag.current) return;
-    drag.current = { pointer: event.pointerId, x: event.clientX, clip };
+    const threshold = event.pointerType === "touch" ? TOUCH_DRAG_PX : DRAG_PX;
+    drag.current = { pointer: event.pointerId, x: event.clientX, clip, threshold, moved: false };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
   function onPointerMove(event: PointerEvent) {
     const current = drag.current;
     if (!draggable || current?.pointer !== event.pointerId) return;
-    const width = windowRef.current!.parentElement!.getBoundingClientRect().width;
-    if (width) change(moveClip(clip, current.clip.start + Math.round(((event.clientX - current.x) / width) * size), total));
+    const { width } = waveBox(event.currentTarget);
+    let moved = event.clientX - current.x;
+    if (!width || (!current.moved && Math.abs(moved) < current.threshold)) return;
+    if (!current.moved) {
+      // Se cuenta desde donde se supera el umbral: así el tramo no da un salto al empezar.
+      current.x += Math.sign(moved) * current.threshold;
+      moved = event.clientX - current.x;
+      current.moved = dragged.current = true;
+    }
+    const steps = Math.round(((moved / width) * samples) / STEP_SAMPLES);
+    change(moveClip(current.clip, current.clip.start + steps, total));
   }
   function onPointerEnd(event: PointerEvent) {
     if (drag.current?.pointer === event.pointerId) drag.current = null;
@@ -151,31 +176,45 @@ export function ClipSelector({ sound, clip, onChange, busy, busyReasonId, deafen
   }
   // En `click` y no en `pointerdown`: empezar a desplazar el diálogo con el dedo no mueve el tramo.
   function onWaveClick(event: MouseEvent<HTMLDivElement>) {
-    if (!draggable || event.target === windowRef.current) return;
+    const afterDrag = dragged.current;
+    dragged.current = false;
+    if (!draggable || afterDrag) return;
     const box = event.currentTarget.getBoundingClientRect();
     if (!box.width) return;
-    const point = clip.zone + ((event.clientX - box.left) / box.width) * size;
-    change(moveClip(clip, Math.round(point - (clip.end - clip.start) / 2), total));
+    const x = event.clientX - box.left;
+    // Cuenta lo que se ve del tramo, no la franja para agarrarlo, que puede ser mucho más ancha.
+    const half = Math.max(MIN_WINDOW_PX, ((to - from) / samples) * box.width) / 2;
+    if (Math.abs(x - ((from + to) / 2 / samples) * box.width) <= half) return;
+    const point = ((x / box.width) * samples) / STEP_SAMPLES;
+    change(moveClip(clip, Math.round(point - shownSteps(clip, total) / 2), total));
   }
 
-  const at = (samples: number, spoken = false) => formatTime(samples / SAMPLE_RATE, spoken);
-  const stepAt = (step: number) => at(Math.min(step * STEP_SAMPLES, sound.samples.length), true);
+  const at = (value: number, spoken = false) => formatTime(value / SAMPLE_RATE, spoken);
   const note = deafened ? LISTEN_DEAFENED_TEXT : failed ? LISTEN_FAILED_TEXT : volume === 0 ? LISTEN_MUTED_TEXT : null;
   // El motivo por el que «Escuchar» no se puede usar, si no se puede.
   const reason = [deafened && noteId, busy && busyReasonId].filter(Boolean).join(" ") || undefined;
-  const zoneStart = at(clip.zone * STEP_SAMPLES, true);
-  const zoneEnd = stepAt(clip.zone + size);
+  // Por CSSOM (la CSP lo admite): `styles.css` calcula con esto el tramo visible y la franja para agarrarlo.
+  const position = {
+    "--clip-center": `${((from + to) / 2 / samples) * 100}%`,
+    "--clip-size": `${((to - from) / samples) * 100}%`,
+  } as CSSProperties;
 
   return (
     <fieldset className="clip-selector">
       <legend>Tramo que se añade</legend>
-      <div className="clip-wave" aria-hidden="true" data-disabled={busy || undefined} onClick={onWaveClick}>
+      <div
+        className="clip-wave"
+        aria-hidden="true"
+        data-disabled={busy || undefined}
+        data-fixed={!canAdjust || undefined}
+        style={position}
+        onPointerDownCapture={() => (dragged.current = false)}
+        onClick={onWaveClick}
+      >
         <canvas ref={canvasRef} width={600} height={64} />
+        <div className="clip-window" />
         <div
-          ref={windowRef}
-          className="clip-window"
-          data-fixed={!canAdjust || undefined}
-          style={{ left: `${((clip.start - clip.zone) / size) * 100}%`, width: `${((clip.end - clip.start) / size) * 100}%` }}
+          className="clip-grab"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerEnd}
@@ -192,19 +231,23 @@ export function ClipSelector({ sound, clip, onChange, busy, busyReasonId, deafen
       </p>
       {canAdjust && (
         <>
-          <ClipRange label="Inicio" value={clip.start} min={clip.zone} max={clip.zone + size} text={stepAt(clip.start)} disabled={busy} onValue={(v) => change(moveStart(clip, v))} />
-          <ClipRange label="Fin" value={clip.end} min={clip.zone} max={clip.zone + size} text={stepAt(clip.end)} disabled={busy} onValue={(v) => change(moveEnd(clip, v, total))} />
-          {total > ZONE_STEPS && (
-            <ClipRange
-              label="Zona del archivo"
-              value={zonePosition(clip)}
-              min={0}
-              max={zonePositions(total)}
-              text={`de ${zoneStart} a ${zoneEnd}`}
-              disabled={busy}
-              onValue={(v) => change(moveZone(clip, v, total))}
-            />
-          )}
+          <ClipRange label="Inicio" value={clip.start} min={0} max={total - MIN_STEPS} text={at(from, true)} disabled={busy} onValue={(v) => change(moveStart(clip, v, total))} />
+          <div className="clip-nudges">
+            {NUDGES.map(({ steps, text, action }) => (
+              <button
+                key={steps}
+                type="button"
+                className="secondary"
+                // Lleva el texto que se ve, para quien maneja el botón por voz.
+                aria-label={`Inicio: ${action} (${text})`}
+                aria-disabled={busy || undefined}
+                onClick={() => !busy && change(moveStart(clip, clip.start + steps, total))}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          <ClipRange label="Duración" value={shownSteps(clip, total)} min={MIN_STEPS} max={Math.min(MAX_STEPS, total)} text={at(to - from, true)} disabled={busy} onValue={(v) => change(setLength(clip, v, total))} />
         </>
       )}
       {/* `aria-disabled` y no `disabled`: el foco no se pierde al subir ni al ensordecerse. */}
