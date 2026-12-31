@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [tasks.md](tasks.md)
 
-Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web, a `web/`, salvo que se indique otra cosa. Las líneas corresponden al commit `fc55587`.
+Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web, a `web/`, salvo que se indique otra cosa. Las líneas corresponden al commit `fc55587`, salvo las del incremento 6, que son de `c705c06`.
 
 ## Hipótesis de la petición, contrastadas
 
@@ -50,7 +50,7 @@ Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web,
 
 ### Flujo
 
-1. Un administrador elige un archivo. El navegador lo decodifica, lo recorta y sube el WAV por la API, que lo valida y lo guarda en S3.
+1. Un administrador elige un archivo y, desde el incremento 6, el tramo. El navegador lo decodifica, lo recorta y sube el WAV por la API, que lo valida y lo guarda en S3.
 2. Alguien pulsa un sonido: `POST .../play`.
 3. La API comprueba que puede y envía `SoundPlayed` a los participantes del canal.
 4. Cada cliente pide la URL prefirmada la primera vez, descarga con `fetch`, decodifica con `decodeAudioData` y reproduce con su propio volumen.
@@ -123,9 +123,55 @@ Carpeta nueva `src/voice/soundboard/`.
 - Los diálogos son hermanos del panel, no hijos: al abrir uno, el panel se cierra y, al terminar, vuelve a abrirse. Así Escape o un clic no cierran dos cosas a la vez.
 - `TrashIcon` y la clase `icon-only` los trae el plan 019.
 
-## 5. Incremento 5: documentación y cierre (T-19 a T-21)
+## 5. Incremento 5: documentación (T-19)
 
-`docs/referencia.md`, `infra/PRODUCCION.md` (solo el texto que explica `connect-src`) y `AGENTS.md`; comprobación manual y revisión final.
+`docs/referencia.md`, `infra/PRODUCCION.md` (solo el texto que explica `connect-src`) y `AGENTS.md`.
+
+## 6. Incremento 6: elegir el tramo al añadir (T-22 a T-25)
+
+Ampliación del 30-12-2026, solo en `web/`. Se hace antes del cierre (T-20 y T-21).
+
+**La API no cambia, confirmado.** `Sounds/SoundAudio.cs:21-41` admite cualquier WAV del formato con al menos una muestra y 5 s como máximo, y calcula la duración con los bytes. `Sounds/SoundEndpoints.cs` solo añade el tope del cuerpo (`:33`). Ninguno sabe de qué parte del archivo sale el audio: el tramo no se envía ni se guarda.
+
+**Hechos del código (`c705c06`)**
+
+- `prepareSound` decodifica, recorta y codifica en una sola llamada, al elegir el archivo (`src/voice/soundboard/prepareSound.ts:47-63`), y el `AudioBuffer` queda libre al volver. El diálogo solo guarda el base64 (`AddSoundDialog.tsx:24` y `:73`). Hay que separar «abrir» de «cortar».
+- El fundido final solo se aplica si el archivo pasa de 5 s (`prepareSound.ts:36-38`).
+- `SoundPlayer` ya tiene contexto, ganancia con el volumen, altavoz y reanudación con tope de espera (`player.ts:65`, `:70`, `:91` y `:131-156`), y `useSoundPlayback` ya lo corta al ensordecerse y lo cierra al salir (`useSoundPlayback.ts:36` y `:41`). Falta poder darle muestras: `start` es privado, solo admite un `AudioBuffer` ya descargado y aplica el tope de 4 (`player.ts:194-196`).
+- El reproductor vive en `VoicePanel` (`src/voice/VoicePanel.tsx:46`) y el diálogo cuelga de `Soundboard` (`:140` y `Soundboard.tsx:123`): la escucha llega por propiedades, como `resume` y `uploads`.
+- Con el diálogo abierto, el panel está desmontado: el volumen y el interruptor no se pueden tocar a la vez.
+- La línea de estado es una región viva y no se añaden otras para que un doble clic en «Añadir» no caiga en otro botón (`AddSoundDialog.tsx:114`). Al enviar, el foco pasa al botón solo si estaba en el archivo o en un icono (`:86`): habrá que incluir los controles nuevos.
+- El diálogo mide 26rem como máximo y se desplaza por dentro (`src/styles.css:559` y `:853`): a 360 px quedan unos 280 px útiles.
+- La CSP no afecta: un `<canvas>` no carga nada y React aplica `style` por CSSOM, que `style-src 'self'` permite (`infra/Caddyfile:93`).
+
+**Archivos**
+
+| Archivo | Cambio |
+|---|---|
+| `prepareSound.ts` | `openSound(file)`: valida, decodifica y devuelve la copia en mono (10 minutos como máximo), la duración del archivo y si se ha limitado. `cutSound(sound, clip)`: las muestras del tramo con sus fundidos. Sustituyen a `prepareSound` |
+| `clip.ts` (nuevo) | Reglas del tramo y de la zona, puras: inicial, mover inicio, mover fin, mover entero y mover zona |
+| `ClipSelector.tsx` (nuevo) | Forma de onda, controles de rango y «Escuchar» |
+| `player.ts` | `preview(muestras)` y `stopPreview()` |
+| `useSoundPlayback.ts`, `VoicePanel.tsx`, `Soundboard.tsx` | Llevan la escucha y el ensordecido hasta el diálogo |
+| `AddSoundDialog.tsx` | Guarda el audio abierto y el tramo; corta y codifica en `submit` |
+
+**Tramo (`clip.ts`).** Se cuenta en pasos enteros de 0,05 s (2400 muestras), sin decimales: mínimo 2, máximo 100 (240 000 muestras exactas) y zona de 300. El último paso puede ser parcial: el final se limita al número de muestras, y así «Fin» llega al final exacto. Por eso un tramo pegado al final puede durar hasta un paso menos de lo que indican sus pasos; el texto muestra la duración real.
+
+**Forma de onda.** Un `<canvas>` con `aria-hidden`, dibujado solo al cambiar de zona: como mucho recorre 15 s (720 000 muestras), así que no hacen falta picos precalculados del archivo entero. El tramo resaltado es un `<div>` encima, colocado en porcentaje: moverlo no redibuja. jsdom no tiene `getContext`: sin contexto, no se dibuja y el resto funciona.
+
+**Arrastre.** Eventos de puntero con `setPointerCapture` sobre el tramo y `touch-action: pan-y`, para que el dedo siga desplazando el diálogo en vertical. Fuera del tramo se actúa en `click`, no en `pointerdown`: si no, empezar a desplazar el diálogo movería el tramo.
+
+**Controles.** `<input type="range">` en pasos enteros y con `aria-valuetext` en segundos. «Inicio» y «Fin» recorren la zona visible, así que van alineados con la forma de onda. «Zona del archivo» avanza de 1 en 1 s y solo existe si el archivo pasa de 15 s. Con 280 px, la precisión al arrastrar es de unos 0,05 s por píxel, dure lo que dure el archivo.
+
+**Escuchar.** `preview` crea un `AudioBuffer` con las muestras de `cutSound` y lo conecta a la ganancia común, fuera de la lista de los 4. Solo hay una escucha a la vez, y `stop()` y `close()` también la cortan. Como el arranque es asíncrono (reanudar y cambiar de altavoz), una marca descarta lo que ya se ha detenido. Quien llama sabe cuándo termina y si no pudo sonar. Se llama dentro del clic, así que el navegador deja arrancar el audio. No se crea otro reproductor: habría que repetir el volumen, el altavoz, el ensordecido y el cierre.
+
+**Memoria.** Hasta 10 minutos × 48 000 × 4 bytes = 115 MB retenidos (cálculo, sin medir). La copia es siempre nueva, también si el archivo ya era mono: una vista mantendría vivo el búfer completo. El pico sube en esa misma cantidad, porque durante la mezcla conviven los dos. No se puede limitar la duración antes de decodificar: solo se sabe después, y leerla con un `<audio>` y `blob:` lo impide la CSP. Por eso los 10 minutos acotan lo que se guarda, no el pico.
+
+**Textos.** La línea de estado pasa a decir la duración del archivo («Audio preparado: 7 s.») y, si toca, el límite de 10 minutos; no cambia al mover el tramo. La ayuda del archivo pasa a «Cualquier audio de hasta 10 MB. Después eliges hasta 5 segundos.».
+
+## 7. Cierre (T-20 y T-21)
+
+Comprobación manual, con el diálogo ya ampliado, y revisión final.
 
 ## Archivos afectados
 
@@ -171,6 +217,11 @@ Si 019 se retrasa, el incremento 3 puede empezar sin él: solo T-17 necesita `Tr
 | Quien no usa auriculares reinyecta el sonido por el micrófono | Lo trata la cancelación de eco del navegador; se escucha en T-20 |
 | Quien comparte pantalla con audio del sistema retransmite el sonido y se oye doble | Ya ocurre con los demás sonidos de la llamada; se documenta |
 | Un archivo de 10 MB muy comprimido ocupa mucha memoria al decodificarse | Solo afecta a la pestaña o la app del administrador que lo elige, que puede cerrarse y sacarle de la llamada. El tope de 10 MB acota lo que se lee, **no** la memoria al decodificar (más de 1 GB medido; detalle en T-19 de [tasks.md](tasks.md)). Se documenta y no se mitiga por ahora |
+| Conservar el audio para elegir el tramo mantiene la memoria ocupada con el diálogo abierto (incremento 6) | Solo mono y 10 minutos como máximo (115 MB, calculado), y se suelta al cambiar de archivo y al cerrar. Se mide en T-25, también que baje después de cerrar |
+| La copia en mono sube el pico al decodificar, que ya era alto | Hasta 115 MB más, sobre los 1150 MB medidos en el peor caso de T-19. Se mide y se documenta; el límite conocido sigue sin mitigarse |
+| Controles muy finos o que se mueven al desplazar el diálogo con el dedo | Zona de 15 s, pasos de 0,05 s, `touch-action: pan-y` y salto solo con un toque completo. E2e a 360 px y prueba en un móvil real en T-20 |
+| Lo que se escucha no coincide con lo que se sube | Las dos cosas salen de `cutSound`, y una prueba lo compara |
+| Con altavoces o compartiendo el audio del sistema, los demás pueden oír la escucha | Como cualquier otro sonido del equipo: no se publica, pero el micrófono o la captura pueden recogerlo. Se documenta |
 | Un sonido molesto o demasiado fuerte | Volumen inicial al 50 %, interruptor propio, límites y borrado por los administradores |
 | La primera vez se oye con retraso y no a la vez en todos | Aceptado (D-15); si molesta, se precarga al abrir el panel |
 | Un participante recién llegado todavía no está en Redis y se pierde un sonido | Aceptado: dura lo que tarda el webhook de LiveKit |
@@ -195,6 +246,12 @@ Escenarios de Playwright (`e2e/sonidos.spec.ts`), con sonidos ficticios generado
 | 3 | El panel cabe a 360, 800 y 1280 px, y la barra cumple RNF-03 |
 | 4 | Un administrador añade un archivo de más de 5 s, los demás lo ven sin recargar y dura 5 s; después lo quita |
 | 4 | Un miembro no ve «Añadir» ni «Quitar» |
+| 6 | Con un archivo de 7 s cuya segunda parte tiene otro tono, se elige esa parte con el teclado y se añade: el WAV enviado y lo que suena en los dos llevan ese tono y la duración elegida |
+| 6 | «Escuchar» suena solo en quien añade, sin peticiones a `sounds` y sin sonar en el otro participante; «Detener», mover el tramo y cerrar lo cortan |
+| 6 | A 360 px y con pantalla táctil: el selector cabe, se arrastra el tramo y el diálogo se desplaza empezando sobre la forma de onda |
+| 6 | Con un archivo de más de 15 s, «Zona del archivo» permite llegar al final |
+
+El escenario del incremento 4 que añade un archivo de 7 s sin tocar el tramo se conserva: demuestra que el resultado por defecto no cambia. Solo se actualiza el texto de estado que comprueba (`e2e/sonidos.spec.ts:531`).
 
 Para saber que algo suena, la prueba registra las llamadas a `AudioBufferSourceNode.prototype.start`, como `voz.spec.ts` registra las pistas de micrófono. Eso demuestra que se reprodujo, no que se oiga: oírlo es de T-20.
 
@@ -204,6 +261,8 @@ Para saber que algo suena, la prueba registra las llamadas a `AudioBufferSourceN
 2. Incremento 2: API, reproducción.
 3. Incremento 3: web, oír y pulsar. Los sonidos se crean por la API en las pruebas.
 4. Incremento 4: web, añadir y borrar. Aquí la función queda completa para el usuario.
-5. Incremento 5: documentación, comprobación manual y revisión final.
+5. Incremento 5: documentación.
+6. Incremento 6: web, elegir el tramo al añadir, con su documentación.
+7. Cierre: comprobación manual y revisión final.
 
 Cada incremento lo revisa `supervisor`, con dos vueltas como máximo; tras dos rechazos se consulta al usuario. La API se despliega antes que la web o a la vez: una web nueva con una API antigua mostraría un error al abrir el panel.

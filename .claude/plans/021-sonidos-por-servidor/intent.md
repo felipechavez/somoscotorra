@@ -16,11 +16,18 @@ Petición del usuario, del 29-12-2026:
 
 La captura no se ha visto al escribir el plan: solo su descripción en la petición.
 
+**Ampliación del 30-12-2026.** Con los incrementos 1 a 4 hechos y al empezar la comprobación manual (T-20), el usuario pidió, con una captura del diálogo «Añadir sonido» tras elegir un MP3 («Audio preparado: 5 s (recortado).»):
+
+> puedes añadir una seccion para seleccionar la porcion de audio que quiero dejar
+
+Es el incremento 6 (T-22 a T-25), solo en `web/`. Sus decisiones por defecto son D-19 a D-26.
+
 ## Problema
 
 - En la llamada solo suenan los avisos fijos de `web/public/sounds/` (entrar, salir, silenciarse y volver a hablar). No hay forma de poner un sonido para todos.
 - No existe ningún recurso de audio por servidor: ni tabla, ni subida, ni permisos.
 - La CSP de producción impide el camino fácil, un `<audio>` que apunte a S3. En desarrollo no se nota, porque Vite no envía CSP.
+- (Ampliación) Solo se pueden usar los 5 primeros segundos del archivo. Si lo que interesa está más adelante, o el archivo empieza con silencio, hay que recortarlo antes con otro programa.
 
 ## Objetivo
 
@@ -30,6 +37,7 @@ Un botón «Sonidos» en la barra de la llamada abre un panel con los sonidos de
 
 - En `api/`: biblioteca de sonidos por servidor (listar, añadir, borrar y descargar), endpoint de reproducción y dos eventos de SignalR.
 - En `web/`: panel con volumen, interruptor y rejilla; para los administradores, además, «Añadir» y «Quitar».
+- En el diálogo «Añadir sonido»: una sección para elegir el tramo del archivo (hasta 5 s) y escucharlo antes de añadirlo.
 - Sin cambios en `desktop/`. En `infra/`, si la validación de T-02 sale bien, solo las variables opcionales de la cuota y de los límites de reproducción en los compose y los `.env` de ejemplo (aprobado por el usuario el 29-12-2026).
 - Las pruebas de la API, Vitest y Playwright en verde, con una e2e nueva (`sonidos.spec.ts`).
 
@@ -39,7 +47,7 @@ Un botón «Sonidos» en la barra de la llamada abre un panel con los sonidos de
 - Al pulsar un sonido lo oyen todos los del canal de voz.
 - Cada persona puede bajar el volumen o apagar los sonidos solo para sí.
 - No hay sonidos de serie: el panel empieza vacío.
-- Se admite cualquier archivo de audio y se usan sus 5 primeros segundos.
+- Se admite cualquier archivo de audio y se usan 5 segundos como máximo. En la petición inicial eran siempre los 5 primeros; desde el 30-12-2026, el tramo que elija quien lo añade.
 - Los medios de LiveKit no se tocan: ni pistas ni mensajes de datos para esto.
 
 ## Decisiones por defecto
@@ -65,9 +73,19 @@ Las toma el plan y el usuario puede cambiarlas. Las marcadas con (P) están en �
 | D-15 Descarga | Cada sonido se descarga la primera vez que se oye y se guarda en memoria hasta salir | Evita bajar 12 MB al entrar. A cambio, la primera vez suena algo más tarde |
 | D-16 Sonidos a la vez | Hasta 4 por cliente; el quinto corta el más antiguo | Permite solapar sin convertirse en ruido |
 | D-17 Dónde se gestionan | Solo en el panel de la llamada | Es lo que describe la petición |
-| D-18 Cambiar un sonido | No se edita: se borra y se añade otro | El usuario solo habló de añadir y borrar |
+| D-18 Cambiar un sonido | No se edita: se borra y se añade otro. Tampoco su tramo: el archivo original no se guarda | El usuario solo habló de añadir y borrar |
+| D-19 Duración del tramo | De 0,1 a 5 s, en pasos de 0,05 s | Los 5 s los impone la API, que por abajo admite hasta una sola muestra: los 0,1 s son del cliente, para que quepan los dos fundidos y se oiga algo. Un archivo de 0,1 s o menos se sube entero, como hasta ahora |
+| D-20 Tramo inicial | Los 5 primeros segundos, o el archivo entero si dura menos | Quien no toque nada obtiene exactamente lo mismo que antes |
+| D-21 Cómo se ajusta | Dos controles de rango, «Inicio» y «Fin», y el tramo se arrastra entero sobre la forma de onda. Los extremos no se cruzan; si uno se aleja más de 5 s, el otro lo sigue | Los controles nativos ya funcionan con teclado, táctil y lector de pantalla. El arrastre es un añadido |
+| D-22 Archivos de más de 15 s | Se ve una zona de 15 s y un tercer control, «Zona del archivo», la mueve junto con el tramo | Con todo el archivo a la vista, en un móvil cada píxel serían unos 2 s en un audio de 10 minutos. Con la zona, unos 0,05 s siempre |
+| D-23 Memoria | Mientras el diálogo está abierto se guarda solo una copia en mono de los 10 primeros minutos como máximo (unos 115 MB). Se suelta al cambiar de archivo y al cerrar | Un archivo más largo se sigue admitiendo, pero solo se elige dentro de esos 10 minutos y el diálogo lo dice. 10 MB a 128 kbps son 10,9 minutos |
+| D-24 Escuchar antes de añadir | Botón «Escuchar» / «Detener». Suena solo para quien añade, con el volumen y el altavoz de los sonidos de la llamada. Funciona con los sonidos apagados, pero no ensordecido. Se corta al ensordecerse, cambiar el tramo o el archivo, enviar, cerrar o terminar la llamada | Se oye como sonará después. Apagar los sonidos es para no oír los de otros; escuchar el tramo lo pide uno mismo. Ensordecer promete silencio (D-08) |
+| D-25 Fundidos | 10 ms al principio o al final, solo donde el corte no coincide con el principio o el final del archivo | Evita el chasquido sin tocar un sonido que se usa entero |
+| D-26 Cuándo se genera el WAV | Al enviar | Mover los controles no debe codificar 480 KB cada vez |
 
 ## Preguntas abiertas
+
+El usuario confirmó las cuatro el 29-12-2026 con la opción recomendada. La ampliación del 30-12-2026 no añade ninguna: D-19 a D-26 se pueden cambiar sin rehacer nada.
 
 1. **Canales cifrados (D-13).** ¿Sonidos permitidos con aviso o desactivados? Recomendación: permitidos con aviso.
 2. **Icono (D-04).** ¿Basta un emoji o se quiere subir una imagen? Recomendación: emoji. La imagen añade otra subida, otra validación y otra limpieza.
@@ -84,7 +102,8 @@ Las toma el plan y el usuario puede cambiarlas. Las marcadas con (P) están en �
 ## Fuera de alcance
 
 - Sonidos de serie, sonidos personales o compartidos entre servidores.
-- Elegir qué 5 segundos se usan, escuchar antes de guardar y normalizar el volumen.
+- Normalizar el volumen.
+- En el selector de tramo: unir varios tramos, ajustar los fundidos, ampliar o reducir la forma de onda, repetir en bucle, mostrar por dónde va la reproducción y volver a recortar un sonido ya añadido.
 - Renombrar, reordenar, buscar, favoritos y atajos de teclado.
 - Mostrar quién ha pulsado (pregunta 4).
 - Permisos por rol más finos que Admin y propietario.

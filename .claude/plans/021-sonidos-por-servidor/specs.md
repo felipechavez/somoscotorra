@@ -195,18 +195,22 @@ Un botón «Sonidos» en la barra de la llamada abre un panel flotante con el in
 - Solo Admin y propietario ven «Añadir» y «Quitar». Si el rol cambia durante la llamada, los botones aparecen o desaparecen.
 - «Añadir» pide archivo, nombre (propuesto a partir del archivo, sin extensión y recortado a 32) y un emoji opcional.
 - Con la cuota llena, «Añadir» está deshabilitado y explica el máximo.
-- Los errores de la API salen junto a su campo o en el diálogo, y no se pierde lo escrito.
+- Tras elegir un archivo válido aparece la sección del tramo (RF-18), con «Escuchar» (RF-19).
+- Los errores de la API salen junto a su campo o en el diálogo, y no se pierden ni lo escrito ni el tramo elegido.
+- Mientras sube, el tramo y «Escuchar» están desactivados, como el archivo y el icono. La sección no desaparece ni cambia de alto, y el foco no se pierde.
 - «Quitar» pide confirmación con el nombre del sonido.
 - Al terminar o cancelar se vuelve al panel.
 
 ### RF-16 Preparación del audio en el navegador
 
-El cliente admite cualquier archivo que el navegador sepa decodificar, de hasta 10 MB, y produce el WAV de RF-04.
+El cliente admite cualquier archivo que el navegador sepa decodificar, de hasta 10 MB, y produce el WAV de RF-04 con el tramo elegido (RF-18).
 
 **Criterios de aceptación**
 
-- Dado un archivo de más de 5 s, entonces se sube solo el principio, con un fundido final de 10 ms para que no chasquee.
-- Dado uno más corto, entonces conserva su duración, sin relleno.
+- Dado un archivo de más de 5 s, cuando no se toca el tramo, entonces se suben sus 5 primeros segundos con un fundido final de 10 ms: los mismos bytes que antes de existir el selector.
+- Dado uno más corto, cuando no se toca el tramo, entonces conserva su duración, sin relleno ni fundidos.
+- Dado un tramo que no empieza al principio del archivo, entonces lleva un fundido inicial de 10 ms; si no termina al final del archivo, uno final. Un extremo que coincide con el del archivo no se funde.
+- El WAV se genera al enviar, no al mover el tramo.
 - Dado un archivo estéreo o a otra frecuencia, entonces sale mono a 48 000 Hz.
 - Dado un archivo de más de 10 MB, vacío o que no se puede decodificar, entonces se explica el motivo y no se hace ninguna petición.
 
@@ -219,6 +223,39 @@ Los sonidos funcionan en los canales con cifrado de extremo a extremo.
 - Dado un canal cifrado, entonces el panel avisa: «Los sonidos no van cifrados: el servidor sabe cuál se pulsa y cuándo».
 - El cifrado de la voz y de la pantalla no cambia, y la contraseña del canal no interviene.
 - Dado un canal normal, entonces no hay aviso.
+
+### RF-18 Elegir el tramo
+
+Bajo el archivo, una sección con la forma de onda, el tramo resaltado, los controles «Inicio» y «Fin» y la duración elegida.
+
+**Criterios de aceptación**
+
+- Al elegir un archivo, el tramo son sus 5 primeros segundos, o el archivo entero si dura menos.
+- El tramo dura entre 0,1 y 5 s y se ajusta en pasos de 0,05 s. «Fin» llega al final exacto del archivo; ahí el último paso puede ser más corto y el tramo durar hasta 0,05 s menos de esos límites. La duración que se muestra es la real.
+- Dado un archivo de menos de 5 s, entonces también se puede recortar por los dos lados.
+- Dado un archivo de 0,1 s o menos, entonces se usa entero y no hay controles de tramo.
+- Dado un tramo de 5 s, cuando se mueve «Fin» hacia delante, entonces «Inicio» lo sigue y el tramo sigue siendo de 5 s; al mover «Inicio» hacia atrás, lo sigue «Fin».
+- Cuando un extremo llega a 0,1 s del otro, entonces se detiene: no se cruzan ni se empujan.
+- Dada la forma de onda, cuando se arrastra el tramo con ratón o dedo, entonces se mueve entero sin cambiar de duración y se detiene en los bordes. Un toque fuera del tramo lo lleva allí.
+- Dado un archivo de más de 15 s, entonces se ve una zona de 15 s y «Zona del archivo» la mueve por el resto. El tramo se mueve con ella y conserva su duración y su lugar dentro de la zona.
+- Dado un archivo de más de 10 minutos, entonces solo se elige dentro de los 10 primeros y el diálogo lo dice.
+- Al elegir otro archivo, el tramo vuelve al inicial.
+
+### RF-19 Escuchar el tramo antes de añadir
+
+«Escuchar» reproduce solo el tramo elegido, solo para quien lo añade. Mientras suena, el botón dice «Detener».
+
+**Criterios de aceptación**
+
+- Suenan las mismas muestras que se subirían, con sus fundidos.
+- No hay ninguna petición a la API, no se publica nada en la llamada y los demás participantes no lo oyen.
+- Se oye con el volumen de los sonidos y por el altavoz de la llamada. Con el volumen a 0, la sección lo dice.
+- Con los sonidos apagados se puede escuchar igualmente.
+- Dado un usuario ensordecido, entonces «Escuchar» está deshabilitado y se dice por qué; si se ensordece mientras suena, se corta en el acto.
+- Se corta al pulsar «Detener», cambiar el tramo o el archivo, enviar, cerrar el diálogo o terminar la llamada. No se reanuda solo.
+- Al terminar el tramo, el botón vuelve a «Escuchar» y conserva el foco.
+- No cuenta entre los 4 sonidos simultáneos de RF-11: ni corta los de la llamada ni ellos lo cortan.
+- Si el navegador no puede reproducirlo, se explica y se puede añadir igual.
 
 ## Requisitos no funcionales
 
@@ -240,7 +277,7 @@ El audio llega con `fetch` a una URL prefirmada de S3 y se reproduce con Web Aud
 - Los logs no contienen nombres de sonidos, emojis ni URL prefirmadas: solo IDs.
 - El nombre del sonido no aparece en ninguna URL.
 - El nombre y el emoji se pintan siempre como texto.
-- El archivo original no sale del navegador: solo el WAV recortado, sin sus metadatos.
+- El archivo original no sale del navegador: solo el WAV del tramo elegido, sin sus metadatos. Tampoco sale en qué parte del archivo estaba.
 
 ### RNF-03 Accesibilidad y diseño
 
@@ -248,6 +285,9 @@ El audio llega con `fetch` a una URL prefirmada de S3 y se reproduce con Web Aud
 
 - Cada botón tiene nombre accesible: «Reproducir «nombre»» o «Quitar «nombre»». El emoji es decorativo.
 - Todo se maneja con teclado y el foco no se pierde al cerrar.
+- En el selector de tramo, todo lo que se hace arrastrando se puede hacer con los controles de rango. Cada uno tiene nombre y anuncia su valor en segundos (minutos y segundos a partir de 1 minuto). La forma de onda es decorativa para los lectores de pantalla.
+- Mover el tramo no dispara avisos en regiones vivas: lo anuncia el propio control.
+- A 360 px de ancho, el selector cabe sin desplazamiento horizontal y el diálogo se puede recorrer con el dedo también empezando sobre la forma de onda. Con puntero táctil, los controles de rango miden al menos 44 px de alto.
 - El panel cabe entero en la ventana a 360, 800 y 1280 px.
 - La fila de la barra cabe en una línea con la barra lateral de 272 px, con candado y sin él, y con la de 13rem sin candado. En la de 13rem con candado puede ocupar dos líneas, sin tapar nada.
 
@@ -272,3 +312,14 @@ El audio llega con `fetch` a una URL prefirmada de S3 y se reproduce con Web Aud
 - Funciona en Chromium y en la app de escritorio sin tocar `desktop/`.
 - Donde no se pueda elegir la salida de Web Audio, suena por el altavoz del sistema, sin error.
 - Firefox, Safari y la app de escritorio se comprueban a mano (T-20). Lo que no se pruebe se dice.
+
+### RNF-07 Memoria del diálogo de alta
+
+Decodificar sigue ocupando lo que ocupe el archivo entero (límite conocido, T-19). Esto acota lo que se conserva después.
+
+**Criterios de aceptación**
+
+- Tras decodificar se conserva solo una copia en mono de 10 minutos como máximo. El audio decodificado completo y los bytes leídos se sueltan.
+- Al elegir otro archivo se suelta la copia anterior antes de decodificar el nuevo; al cerrar el diálogo no queda ninguna.
+- Mover el tramo no copia ni recorre más que la zona visible.
+- El pico al decodificar y lo que queda con el diálogo abierto y después de cerrarlo se miden con archivos como los de T-19 y se documentan.

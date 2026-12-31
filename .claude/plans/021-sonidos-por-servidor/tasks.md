@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: en curso (19 de 21), a 30-12-2026. El usuario confirmó el 29-12-2026 las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
+Estado: en curso (23 de 25), a 30-12-2026. Quedan T-20 y T-21. El incremento 6 (T-22 a T-25, elegir el tramo al añadir un sonido) lo pidió el usuario ese día y va antes de T-20 y T-21. T-20 está empezada por el usuario, sin resultados anotados todavía. El usuario confirmó el 29-12-2026 las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
 
 <!-- tablero: en-curso -->
 
@@ -162,7 +162,7 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
   - Correcciones de la revisión (30-12-2026): el diálogo se puede cerrar mientras sube y el estado de la subida vive en `VoicePanel` (`useUploads.ts`), así que se conserva al pasar de la barra lateral a Inicio o Ajustes; archivo e icono se desactivan durante la subida; el foco no se pierde si desaparece su control.
   - Decisión (30-12-2026): si una subida falla con el panel cerrado, no se avisa al abrirlo. `supervisor` recomienda dejarlo así y no contradice [specs.md](specs.md).
 
-## 5. Documentación y cierre
+## 5. Documentación
 
 - [x] **T-19** Documentación.
   - Requisitos: RNF-05.
@@ -175,19 +175,63 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
   - Límite conocido, documentado (29-12-2026, incremento 2): si LiveKit falla durante un cambio de canal y el usuario consta en dos canales, `play` puede usar el anterior, como `PUT voice/me`. `supervisor` lo reprodujo y no exige corregirlo.
   - Límite conocido, documentado (30-12-2026, incremento 4): memoria al decodificar. Los 10 MB acotan la entrada, no lo que ocupa decodificada. Pico del renderizador medido en Chromium (unos 150 MB en vacío): WAV estéreo de 10 MB (1 min), 213 MB; MP3 de 10 MB a 128 kbps (10,9 min), 661 MB; MP3 de 10 MB a 32 kbps (43,9 min), 1150 MB durante 3 s; MP3 de 2,5 MB a 8 kbps (43,7 min), 1127 MB. Sin medir: 10 MB a 8 kbps serían unas 2,9 h y unos 4 GB. Consecuencia: la pestaña o la app pueden cerrarse y sacar al administrador de la llamada. `supervisor` recomienda no mitigarlo ahora.
   - Sospecha de `supervisor` sin reproducir (30-12-2026): si tras una reconexión falla la recarga de servidores (`web/src/pages/AppLayout.tsx:66` con la comprobación del rol en `web/src/voice/soundboard/Soundboard.tsx`), podría salir «Ya no eres administrador» sin ser cierto.
-- [ ] **T-20** Comprobación manual.
-  - Requisitos: RF-11, RF-13, RF-17, RNF-01, RNF-06.
-  - Archivos: ninguno.
+
+## 6. Elegir el tramo al añadir
+
+La numeración sigue tras T-21 para no renumerar, pero estas tareas van antes que T-20 y T-21. Diseño en el apartado 6 de [plan.md](plan.md).
+
+- Respuesta del usuario (30-12-2026): aprobó el diseño («Sí, empieza»). A la pregunta sobre limitar la elección a los 10 primeros minutos del archivo respondió «que sigan los 5 segundos»: confirma el máximo de 5 s del tramo, pero no se pronuncia sobre los 10 minutos. D-23 queda como decisión por defecto, no como aprobada expresamente.
+
+- [x] **T-22** Abrir el archivo, reglas del tramo y corte.
+  - Requisitos: RF-04, RF-16, RF-18, RNF-04, RNF-07.
+  - Archivos: `src/voice/soundboard/prepareSound.ts` y su prueba, `src/voice/soundboard/clip.ts` y su prueba (nuevos), `AddSoundDialog.tsx`, `AddSoundDialog.test.tsx` y `src/voice/VoicePanel.test.tsx` (usan `prepareSound`).
   - Dependencias: T-18.
+  - Pruebas unitarias: sin tocar el tramo, el WAV de un archivo de más de 5 s y el de uno corto son idénticos byte a byte a los de antes; fundido solo en los extremos que no coinciden con los del archivo, también si el archivo se limitó a 10 minutos; mono y copia nueva aunque ya fuera mono; límite de 10 minutos; tramo inicial; mínimo y máximo; los extremos se detienen o se siguen según RF-18; mover entero y mover zona en los bordes; último paso parcial; archivo de 0,1 s o menos; ningún tramo pasa de 240 000 muestras; más de 10 MB, vacío y no decodificable siguen rechazándose.
+  - Pruebas e2e: se cubre en T-25.
+  - Hecho cuando: pasa la verificación común y el diálogo sigue subiendo el tramo inicial, ahora generado al enviar.
+  - Resultado (30-12-2026): `clip.test.ts`, `prepareSound.test.ts` (compara byte a byte con una copia de la preparación anterior) y la verificación común pasan.
+- [x] **T-23** Escuchar unas muestras en local.
+  - Requisitos: RF-19, RNF-01, RNF-06.
+  - Archivos: `src/voice/soundboard/player.ts`, `src/voice/soundboard/useSoundPlayback.ts` y sus pruebas.
+  - Dependencias: T-22.
+  - Pruebas unitarias: volumen y altavoz de los sonidos, sin `fetch`; una sola escucha a la vez; no corta los 4 de la llamada ni ellos la cortan; `stopPreview`, `stop`, `close` y ensordecerse la cortan; detener mientras arranca impide que suene; suena con los sonidos apagados y no ensordecido; aviso al terminar; audio suspendido y sin Web Audio devuelven que no pudo sonar, sin lanzar.
+  - Pruebas e2e: se cubre en T-25.
+  - Hecho cuando: se cumplen los criterios de RF-19 que dependen del reproductor y las pruebas previas de `player.test.ts` siguen verdes sin cambiarlas.
+  - Resultado (30-12-2026): pasan `player.test.ts` (sin cambiar las pruebas previas) y `useSoundPlayback.test.tsx`. La escucha usa el contexto de Web Audio de la llamada, que se cierra al salir; al cerrar el diálogo se desconecta su nodo.
+- [x] **T-24** Selector de tramo en el diálogo.
+  - Requisitos: RF-15, RF-18, RF-19, RNF-02, RNF-03, RNF-07.
+  - Archivos: `src/voice/soundboard/ClipSelector.tsx` y su prueba (nuevos), `AddSoundDialog.tsx`, `Soundboard.tsx`, `src/voice/VoicePanel.tsx`, sus pruebas y `src/styles.css`.
+  - Dependencias: T-22, T-23.
+  - Pruebas unitarias: controles con nombre y valor en segundos, y su ausencia cuando no aplican (0,1 s o menos; «Zona del archivo» hasta 15 s); arrastre, toque fuera y `pointercancel`; mover el tramo no codifica ni cambia la región viva; lo que se escucha son las muestras que se envían; la escucha se corta al cambiar el tramo o el archivo, enviar y cerrar; ensordecido, volumen a 0 y navegador que no puede sonar; todo desactivado durante la subida, con el foco conservado; el tramo se conserva tras un error de la API y vuelve al inicial con otro archivo; solo cuenta el último archivo elegido.
+  - Pruebas e2e: se cubre en T-25.
+  - Hecho cuando: se cumplen RF-15, RF-18 y RF-19, y el diálogo a 360 px se ha visto en el navegador.
+  - Resultado (30-12-2026): `ClipSelector.test.tsx` y las pruebas del diálogo pasan; el diálogo a 360 y 1280 px se ha visto en capturas del Chromium de Playwright. Verificación común: build, lint y 1085 de 1085.
+- [x] **T-25** E2e, memoria, documentación y cierre del incremento.
+  - Requisitos: RF-15, RF-16, RF-18, RF-19, RNF-01, RNF-02, RNF-03, RNF-05, RNF-07.
+  - Archivos: `e2e/sonidos.spec.ts`, `docs/referencia.md` («Añadir», «Preparación del audio», el límite de memoria, «Audio del sistema» y «Comprobado y sin comprobar»).
+  - Dependencias: T-24.
+  - Pruebas unitarias: No aplica, la tarea es de e2e y documentación.
+  - Pruebas e2e: los cuatro escenarios del incremento 6 de [plan.md](plan.md); en los que ya existen, solo cambia el texto de estado (`sonidos.spec.ts:531`). La escucha se hace una vez con la CSP del incremento 3 impuesta, sin violaciones.
+  - Hecho cuando: pasan `sonidos.spec.ts` entero, la verificación común y `node .githooks/scan-leaks.mjs --all`; la memoria está medida en Chromium con los archivos de T-19 (pico, diálogo abierto y tras cerrarlo) y documentada; `docs/referencia.md` coincide con lo implementado; y `supervisor` aprueba el incremento 6.
+  - Resultado (30-12-2026): `supervisor` aprobó el incremento 6, sin hallazgos que bloqueen, y ejecutó también `npm test` y `sonidos.spec.ts` (17 de 17). `sonidos.spec.ts` 17 de 17 (y los cinco casos nuevos o ampliados, 20 de 20 con `--repeat-each=4`); `voz`, `e2ee` y `moderacion`, 28 de 29, con el fallo ya conocido «el indicador de quién habla» (`voz.spec.ts:261`). Memoria medida y documentada en `docs/referencia.md`, con MP3 sintéticos mono y muestreo cada 0,1 a 0,3 s. En 18 mutaciones de Vitest sobre una copia, todas se detectan (una tras corregir la prueba); las e2e no se han mutado. El arrastre táctil se prueba con eventos emulados: falta el móvil real (T-20).
+  - Sospecha sin medir (30-12-2026): al elegir un segundo archivo mientras el primero se decodifica, los dos picos de memoria podrían sumarse.
+
+## 7. Cierre
+
+- [ ] **T-20** Comprobación manual.
+  - Requisitos: RF-11, RF-13, RF-17, RF-18, RF-19, RNF-01, RNF-03, RNF-06.
+  - Archivos: ninguno.
+  - Dependencias: T-18, T-25.
   - Pruebas unitarias: No aplica, es manual.
   - Pruebas e2e: No aplica: hay que oírlo y usar navegadores que Playwright no cubre aquí.
-  - Hecho cuando: consta el resultado de cada punto, o que no se probó: (a) la pila de producción local, añadir, oír y borrar sin violaciones de CSP; (b) dos personas en una llamada, con altavoces y sin auriculares, sin eco apreciable; (c) altavoz elegido distinto del predeterminado; (d) Firefox; (e) Safari; (f) app de escritorio; (g) compartir pantalla con audio del sistema mientras suena.
+  - Hecho cuando: consta el resultado de cada punto, o que no se probó: (a) la pila de producción local, añadir, oír y borrar sin violaciones de CSP; (b) dos personas en una llamada, con altavoces y sin auriculares, sin eco apreciable; (c) altavoz elegido distinto del predeterminado; (d) Firefox; (e) Safari; (f) app de escritorio; (g) compartir pantalla con audio del sistema mientras suena; (h) elegir el tramo de una canción real, escucharlo y añadirlo, y que en la llamada suene lo mismo; (i) lo mismo en un móvil, con el dedo.
+  - Con el incremento 6 (30-12-2026): lo que ya se haya probado sin abrir «Añadir sonido» sigue valiendo. Añadir se repite con el diálogo nuevo en (a), (d), (e) y (f).
   - A vigilar (30-12-2026, incremento 3), en (d) y (e): en Safari y quizá Firefox, un `AudioContext` creado al llegar el evento, sin gesto, podría quedar suspendido; «Activar audio» solo aparece si LiveKit marca `audioBlocked`, así que quien solo escucha podría no oír nada ni saber por qué.
-  - A comprobar además: con un lector de pantalla, que se anuncian los motivos de bloqueo del panel.
+  - A comprobar además: con un lector de pantalla, que se anuncian los motivos de bloqueo del panel, y que «Inicio», «Fin» y «Zona del archivo» dicen su valor en segundos sin repetir avisos.
 - [ ] **T-21** Revisión final.
   - Requisitos: todos.
   - Archivos: [tasks.md](tasks.md).
-  - Dependencias: T-19, T-20.
+  - Dependencias: T-19, T-20, T-25.
   - Pruebas unitarias: todas las de la API y de la web.
   - Pruebas e2e: la suite completa, con los fallos previos identificados.
   - Hecho cuando: `supervisor` aprueba el conjunto y el estado y el marcador reflejan lo comprobado.
@@ -199,7 +243,7 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
 | RF-01 Modelo y migración | T-03, T-21 |
 | RF-02 Listar | T-05, T-11, T-21 |
 | RF-03 Añadir | T-05, T-18, T-21 |
-| RF-04 Validación del audio | T-04, T-16, T-21 |
+| RF-04 Validación del audio | T-04, T-16, T-22, T-21 |
 | RF-05 Cuota | T-05, T-21 |
 | RF-06 Borrar un sonido | T-06, T-18, T-21 |
 | RF-07 Borrar el servidor | T-06, T-21 |
@@ -210,12 +254,15 @@ Una casilla se marca solo cuando su «Hecho cuando» está comprobado. Las rutas
 | RF-12 Volumen e interruptor | T-11, T-12, T-13, T-15, T-21 |
 | RF-13 Ensordecer y silencios | T-09, T-13, T-14, T-15, T-20, T-21 |
 | RF-14 Panel | T-14, T-15, T-21 |
-| RF-15 Añadir y borrar en la web | T-17, T-18, T-21 |
-| RF-16 Preparación del audio | T-16, T-18, T-21 |
+| RF-15 Añadir y borrar en la web | T-17, T-18, T-24, T-25, T-21 |
+| RF-16 Preparación del audio | T-16, T-18, T-22, T-25, T-21 |
 | RF-17 Canales cifrados | T-14, T-15, T-20, T-21 |
-| RNF-01 CSP y CORS | T-02, T-12, T-15, T-20, T-21 |
-| RNF-02 Seguridad y privacidad | T-05, T-07, T-14, T-16, T-17, T-21 |
-| RNF-03 Accesibilidad y diseño | T-14, T-15, T-17, T-21 |
-| RNF-04 Sin dependencias nuevas | T-01, T-16, T-21 |
-| RNF-05 Pruebas y documentación | T-01, T-05, T-10, T-19, T-21 |
-| RNF-06 Navegadores y escritorio | T-12, T-20, T-21 |
+| RF-18 Elegir el tramo | T-22, T-24, T-25, T-20, T-21 |
+| RF-19 Escuchar antes de añadir | T-23, T-24, T-25, T-20, T-21 |
+| RNF-01 CSP y CORS | T-02, T-12, T-15, T-23, T-25, T-20, T-21 |
+| RNF-02 Seguridad y privacidad | T-05, T-07, T-14, T-16, T-17, T-24, T-25, T-21 |
+| RNF-03 Accesibilidad y diseño | T-14, T-15, T-17, T-24, T-25, T-20, T-21 |
+| RNF-04 Sin dependencias nuevas | T-01, T-16, T-22, T-21 |
+| RNF-05 Pruebas y documentación | T-01, T-05, T-10, T-19, T-25, T-21 |
+| RNF-06 Navegadores y escritorio | T-12, T-23, T-20, T-21 |
+| RNF-07 Memoria del diálogo de alta | T-22, T-24, T-25, T-21 |
