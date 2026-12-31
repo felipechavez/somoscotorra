@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [plan.md](plan.md)
 
-Estado: en curso (23 de 25), a 30-12-2026. Quedan T-20 y T-21. El incremento 6 (T-22 a T-25, elegir el tramo al añadir un sonido) lo pidió el usuario ese día y va antes de T-20 y T-21. T-20 está empezada por el usuario, sin resultados anotados todavía. El usuario confirmó el 29-12-2026 las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa, y el resto de decisiones por defecto.
+Estado: en curso (26 de 28), a 31-12-2026. Quedan T-20 y T-21, en ese orden. El incremento 6 (T-22 a T-25, elegir el tramo al añadir un sonido) lo pidió el usuario el 30-12-2026 y está hecho. El 7 (T-26, borde que se rellena mientras suena) lo pidió el 31-12-2026 y está hecho. El 8 (T-27, el archivo entero en el selector de tramo) lo pidió el mismo día y está hecho. El 9 (T-28, quien pulsa se ve como al hablar) lo pidió también el 31-12-2026, está hecho y sustituye la decisión de no mostrar quién pulsa. T-20 está empezada por el usuario, sin resultados anotados todavía. El usuario confirmó el 29-12-2026 las preguntas abiertas de [intent.md](intent.md) («con tus recomendaciones»): sonidos permitidos en canales cifrados con aviso, icono emoji, 24 sonidos por servidor, 5 pulsaciones cada 10 s por persona y 10 por canal (configurables), sin mostrar quién pulsa (cambiado el 31-12-2026 con el incremento 9: ahora se ve en la lista de la sala), y el resto de decisiones por defecto.
 
 <!-- tablero: en-curso -->
 
@@ -216,22 +216,82 @@ La numeración sigue tras T-21 para no renumerar, pero estas tareas van antes qu
   - Resultado (30-12-2026): `supervisor` aprobó el incremento 6, sin hallazgos que bloqueen, y ejecutó también `npm test` y `sonidos.spec.ts` (17 de 17). `sonidos.spec.ts` 17 de 17 (y los cinco casos nuevos o ampliados, 20 de 20 con `--repeat-each=4`); `voz`, `e2ee` y `moderacion`, 28 de 29, con el fallo ya conocido «el indicador de quién habla» (`voz.spec.ts:261`). Memoria medida y documentada en `docs/referencia.md`, con MP3 sintéticos mono y muestreo cada 0,1 a 0,3 s. En 18 mutaciones de Vitest sobre una copia, todas se detectan (una tras corregir la prueba); las e2e no se han mutado. El arrastre táctil se prueba con eventos emulados: falta el móvil real (T-20).
   - Sospecha sin medir (30-12-2026): al elegir un segundo archivo mientras el primero se decodifica, los dos picos de memoria podrían sumarse.
 
-## 7. Cierre
+## 7. Borde que se rellena mientras suena
+
+Va antes que T-20 y T-21. Diseño en el apartado 7 de [plan.md](plan.md).
+
+- [x] **T-26** Rellenar el borde del botón mientras suena.
+  - Requisitos: RF-20, RNF-01, RNF-03, RNF-04, RNF-05.
+  - Archivos: `src/voice/soundboard/player.ts`, `src/voice/soundboard/useSoundPlayback.ts`, `src/voice/VoicePanel.tsx`, `src/voice/soundboard/Soundboard.tsx`, las pruebas de los cuatro, `src/styles.css`, `e2e/sonidos.spec.ts` y `docs/referencia.md`.
+  - Dependencias: T-25.
+  - Pruebas unitarias:
+    - Reproductor: avisa al empezar, con el sonido y la duración del audio, y no antes de que arranque; al terminar; al cortar con `stop` y `close`; con el quinto sonido, quita solo el más antiguo; al repetir, publica la última y el final de la anterior no la quita; no avisa si no llega a sonar, si `source.start()` falla ni con la escucha del alta; un error de quien escucha no impide que suene.
+    - `useSoundPlayback`: la fuente es la misma al cambiar de canal y queda vacía al ensordecerse, apagar los sonidos, cambiar de canal o salir.
+    - Panel: el borde aparece solo en el botón que suena y desaparece al terminar; repetir lo reinicia; al abrir a mitad parte de lo transcurrido; mover el volumen, pasar a «Quitar» o recargar la lista no lo reinicia ni lo desplaza; dos sonidos a la vez, dos bordes; el nombre del botón no cambia y el borde es `aria-hidden`.
+  - Pruebas e2e: el escenario del incremento 7 de [plan.md](plan.md), leyendo la animación con `getAnimations()`: duración igual a la del sonido, reinicio y avance al abrir a mitad. Un sonido corto pierde el borde solo. Con movimiento reducido emulado, borde sin animación mientras suena.
+  - Documentación: en «Panel de sonidos (cliente web)» de `docs/referencia.md`, añadir: «**Qué está sonando:** mientras un sonido suena en este equipo, lo haya pulsado quien lo haya pulsado, el borde de su botón se rellena en el sentido de las agujas del reloj y se completa al terminar el audio. Empieza cuando el audio arranca, no al pulsar; si se repite, vuelve a empezar, y si se corta, desaparece. Con movimiento reducido se ve completo y fijo. Es decorativo para los lectores de pantalla y no dice quién ha pulsado.». En «Comprobado y sin comprobar», que el borde solo se ha visto en Chromium.
+  - Hecho cuando: se cumple RF-20; el borde se ha visto en capturas de Chromium con la animación parada al 25, 50 y 75 % (sentido, inicio arriba en el centro y esquinas), con el foco de teclado y en modo «Quitar»; las pruebas previas pasan sin cambiar lo que comprueban; pasan la verificación común, `sonidos.spec.ts` entero y `node .githooks/scan-leaks.mjs --all`; y `supervisor` aprueba el incremento 7.
+  - Resultado (31-12-2026): `supervisor` lo aprobó, con 1105 pruebas de web y `sonidos.spec.ts` 18 de 18, y con el `dist` servido con la CSP de producción (sin pasar por Caddy) sin ninguna violación. Solo visto en Chromium.
+
+## 8. El archivo entero en el selector de tramo
+
+Va después de T-26 y antes de T-20 y T-21. Diseño en el apartado 8 de [plan.md](plan.md).
+
+- [x] **T-27** Mostrar el archivo entero y ajustar el inicio con precisión.
+  - Requisitos: RF-18, RNF-03, RNF-04, RNF-05, RNF-07.
+  - Archivos: `src/voice/soundboard/clip.ts`, `src/voice/soundboard/ClipSelector.tsx`, sus pruebas, `AddSoundDialog.test.tsx` y `prepareSound.test.ts` (usan la zona o la forma de `Clip`), `src/styles.css`, `e2e/sonidos.spec.ts` y `docs/referencia.md`.
+  - Dependencias: T-26.
+  - Pruebas unitarias:
+    - Desaparecen las de la zona en `clip.test.ts` y `ClipSelector.test.tsx`. La de «más de 10 minutos» de `AddSoundDialog.test.tsx` conserva el aviso y deja de buscar «Zona del archivo».
+    - Reglas: «Inicio» recorre el archivo entero y conserva la duración; cerca del final la acorta y al volver la recupera; «Duración» se detiene en 0,1 s, 5 s y el final del archivo; un archivo de menos de 5 s se recorta por los dos lados; último paso parcial; ningún tramo pasa de 240 000 muestras ni se sale del archivo.
+    - Controles: nombre y valor en segundos; los cuatro botones mueven lo que dicen, se detienen en los bordes y cortan la escucha; nada de esto con 0,1 s o menos; todo desactivado durante la subida.
+    - Onda: se dibuja una vez por archivo y no al mover el tramo; un toque junto a un tramo estrecho lo lleva allí, uno sobre él no, y el clic tras arrastrar no cuenta.
+    - Sin tocar el tramo, el WAV sigue siendo idéntico byte a byte: esas pruebas no cambian lo que comprueban.
+  - Pruebas e2e: los tres escenarios del incremento 8 de [plan.md](plan.md). El de 40,52 s sustituye al de «Zona del archivo». El de 4 minutos usa un WAV mono de 8 000 Hz generado en la prueba (3,8 MB). Los del incremento 6 que usan «Fin» pasan a «Duración» sin perder lo que comprueban.
+  - Documentación: en `docs/referencia.md`, «Elegir el tramo» (archivo entero, «Inicio» con sus botones, «Duración» y los 10 minutos), y quitar la zona de 15 s y «Fin» donde aparezcan. Las cifras de memoria siguen valiendo: la copia que se guarda no cambia.
+  - Hecho cuando: se cumple RF-18; el diálogo se ha visto en capturas de Chromium a 360 y 1280 px con archivos de 3 s, 4 minutos y 10 minutos, con el tramo al principio, en medio y al final; consta lo que tarda en dibujarse la onda de 10 minutos; pasan la verificación común, `sonidos.spec.ts` entero y `node .githooks/scan-leaks.mjs --all`; y `supervisor` aprueba el incremento 8.
+  - Resultado (31-12-2026): `supervisor` lo aprobó, con 1112 pruebas de web, `sonidos.spec.ts` 19 de 19 y `voz.spec.ts:261` intermitente; con el `dist` servido con la CSP de producción (sin pasar por Caddy), cero violaciones, y lo escuchado coincidió con lo subido. Después se retocaron, a partir de la revisión, el umbral de arrastre con el dedo, una frase de la documentación, una prueba y el nombre de los botones. Solo visto en Chromium.
+
+## 9. Quien pulsa se ve como al hablar
+
+Va después de T-27 y antes de T-20 y T-21. Diseño en el apartado 9 de [plan.md](plan.md). Es una sola tarea: el cambio de la API es un campo, y no se ve nada sin la web.
+
+- [x] **T-28** Mostrar en la sala quién ha pulsado el sonido que suena.
+  - Requisitos: RF-09, RF-21, RNF-02, RNF-03, RNF-04, RNF-05.
+  - Archivos:
+    - API: `Realtime/RealtimeEvents.cs` (con su comentario), `Sounds/SoundEndpoints.cs` y `SoundPlayTests.cs`.
+    - Web: `src/realtime/events.ts` (`userId` opcional), `src/voice/soundboard/playback.ts`, `player.ts`, `useSoundPlayback.ts` y `Soundboard.tsx`, `src/voice/VoiceParticipants.tsx`, `src/pages/ServerView.tsx`, sus pruebas y `e2e/sonidos.spec.ts`.
+    - `docs/referencia.md`.
+  - Dependencias: T-27.
+  - Pruebas unitarias:
+    - API: todos los del canal reciben el ID de quien pulsa, y el evento lleva solo los cuatro campos (1; la prueba que comprobaba que no dice quién pasa a comprobar esto); con silencio propio y en un canal cifrado, igual (2); dos personas con el mismo sonido, cada evento con el suyo, y quien pulsa con dos pestañas lo recibe en las dos (3); con Redis caído, 500 sin evento (4, ya existe); un `userId` ajeno en el cuerpo o en la URL no cambia el del evento, y quien no está en el canal no lo recibe (5); el envío dirigido conserva los datos (6). Los logs siguen sin nombres ni correos.
+    - Reproductor y fuente: cada reproducción lleva su `userId`; dos personas con el mismo sonido constan las dos; con el quinto sonido o un corte se quita la que toca; sin `userId`, suena igual; la fuente queda vacía al ensordecerse, apagar los sonidos, cambiar de canal o salir.
+    - Panel: el borde sigue a la última reproducción de cada sonido. Las pruebas de T-26 sobre qué publica el reproductor se adaptan sin perder ese caso.
+    - Fila: efecto con la persona silenciada, y el icono de silencio sigue; el texto y el de lectores de pantalla de D-38, también si habla a la vez; `data-speaking` no cambia; no hay región viva; en otra sala, o en quien no ha pulsado, nada.
+  - Pruebas e2e: el escenario del incremento 9 de [plan.md](plan.md). Quien pulsa va silenciado: el micrófono falso pita y, si no, marcaría la fila por su cuenta. «Silenciar» sigue activado durante el sonido.
+  - Documentación, en `docs/referencia.md`: `SoundPlayed` lleva `userId` y dice quién ha pulsado; en «Canales cifrados», que el servidor sabe también quién; en «Qué está sonando», quitar que no se dice quién y explicar el efecto en la sala, que no abre el micrófono y que indica lo que suena en el equipo propio, no que los demás lo oigan.
+  - Hecho cuando: se cumplen RF-09 y RF-21; la fila se ha visto en capturas de Chromium con la persona silenciada y sin silenciar; pasan `dotnet test api/SomosCotorra.slnx`, la verificación común, `sonidos.spec.ts` y `voz.spec.ts` (salvo el fallo ya conocido) y `node .githooks/scan-leaks.mjs --all`; ningún texto dice ya que no se sabe quién pulsa; y `supervisor` aprueba el incremento 9.
+  - Resultado (31-12-2026): `supervisor` lo aprobó. `sonidos.spec.ts` 20 de 20 y `npm test` 1130 de 1130. `dotnet test`: 1357 de 1357 en la pasada del implementador; en la de `supervisor`, 2 fallos por tiempo agotado al conectar con PostgreSQL (`IdpReconciliationTests.Un_listado_vacio_no_deja_a_nadie_sin_sesion_y_avisa` y `VoiceTokenTests.Limita_las_peticiones_por_usuario`), cuyas clases pasan al repetirlas solas. `voz.spec.ts:261` falla 6 de 6 con este código y 6 de 6 con una copia de HEAD `31a4bd0`: no lo causan los incrementos 7 a 9; causa sin investigar. Un nombre largo se recorta con las barras y el icono de silencio a la vez; se deja así. Solo visto en Chromium.
+
+## 10. Cierre
 
 - [ ] **T-20** Comprobación manual.
-  - Requisitos: RF-11, RF-13, RF-17, RF-18, RF-19, RNF-01, RNF-03, RNF-06.
+  - Requisitos: RF-11, RF-13, RF-17, RF-18, RF-19, RF-20, RF-21, RNF-01, RNF-03, RNF-06.
   - Archivos: ninguno.
-  - Dependencias: T-18, T-25.
+  - Dependencias: T-18, T-25, T-26, T-27, T-28.
   - Pruebas unitarias: No aplica, es manual.
   - Pruebas e2e: No aplica: hay que oírlo y usar navegadores que Playwright no cubre aquí.
-  - Hecho cuando: consta el resultado de cada punto, o que no se probó: (a) la pila de producción local, añadir, oír y borrar sin violaciones de CSP; (b) dos personas en una llamada, con altavoces y sin auriculares, sin eco apreciable; (c) altavoz elegido distinto del predeterminado; (d) Firefox; (e) Safari; (f) app de escritorio; (g) compartir pantalla con audio del sistema mientras suena; (h) elegir el tramo de una canción real, escucharlo y añadirlo, y que en la llamada suene lo mismo; (i) lo mismo en un móvil, con el dedo.
+  - Hecho cuando: consta el resultado de cada punto, o que no se probó: (a) la pila de producción local, añadir, oír y borrar sin violaciones de CSP; (b) dos personas en una llamada, con altavoces y sin auriculares, sin eco apreciable; (c) altavoz elegido distinto del predeterminado; (d) Firefox; (e) Safari; (f) app de escritorio; (g) compartir pantalla con audio del sistema mientras suena; (h) con una canción real entera a la vista, llevar el tramo a un punto concreto de la mitad con el ratón y los botones, escucharlo y añadirlo, y que en la llamada suene lo mismo; (i) lo mismo en un móvil, con el dedo.
   - Con el incremento 6 (30-12-2026): lo que ya se haya probado sin abrir «Añadir sonido» sigue valiendo. Añadir se repite con el diálogo nuevo en (a), (d), (e) y (f).
+  - Con el incremento 7 (31-12-2026): lo ya probado sigue valiendo. En (a), (d), (e) y (f) se mira además que el borde del botón avanza con el sonido y desaparece al terminar. En (a) importa más: ninguna e2e impone el `style-src` de producción.
+  - Con el incremento 8 (31-12-2026): lo ya probado sin abrir «Añadir sonido» sigue valiendo. Lo probado con la zona de 15 s se repite, porque los controles cambian.
+  - Con el incremento 9 (31-12-2026): en (b) se mira además que las dos personas ven el efecto en quien pulsa, también silenciado, y que nadie oye su micrófono.
   - A vigilar (30-12-2026, incremento 3), en (d) y (e): en Safari y quizá Firefox, un `AudioContext` creado al llegar el evento, sin gesto, podría quedar suspendido; «Activar audio» solo aparece si LiveKit marca `audioBlocked`, así que quien solo escucha podría no oír nada ni saber por qué.
-  - A comprobar además: con un lector de pantalla, que se anuncian los motivos de bloqueo del panel, y que «Inicio», «Fin» y «Zona del archivo» dicen su valor en segundos sin repetir avisos.
+  - A comprobar además: con un lector de pantalla, que se anuncian los motivos de bloqueo del panel, y que «Inicio» y «Duración» dicen su valor en segundos sin repetir avisos.
 - [ ] **T-21** Revisión final.
   - Requisitos: todos.
   - Archivos: [tasks.md](tasks.md).
-  - Dependencias: T-19, T-20, T-25.
+  - Dependencias: T-19, T-20, T-25, T-26, T-27, T-28.
   - Pruebas unitarias: todas las de la API y de la web.
   - Pruebas e2e: la suite completa, con los fallos previos identificados.
   - Hecho cuando: `supervisor` aprueba el conjunto y el estado y el marcador reflejan lo comprobado.
@@ -248,7 +308,7 @@ La numeración sigue tras T-21 para no renumerar, pero estas tareas van antes qu
 | RF-06 Borrar un sonido | T-06, T-18, T-21 |
 | RF-07 Borrar el servidor | T-06, T-21 |
 | RF-08 Descargar | T-02, T-07, T-11, T-21 |
-| RF-09 Reproducir | T-08, T-09, T-11, T-15, T-21 |
+| RF-09 Reproducir | T-08, T-09, T-11, T-15, T-28, T-21 |
 | RF-10 Límites de frecuencia | T-08, T-09, T-21 |
 | RF-11 Reproducción en el cliente | T-02, T-12, T-13, T-15, T-20, T-21 |
 | RF-12 Volumen e interruptor | T-11, T-12, T-13, T-15, T-21 |
@@ -257,12 +317,14 @@ La numeración sigue tras T-21 para no renumerar, pero estas tareas van antes qu
 | RF-15 Añadir y borrar en la web | T-17, T-18, T-24, T-25, T-21 |
 | RF-16 Preparación del audio | T-16, T-18, T-22, T-25, T-21 |
 | RF-17 Canales cifrados | T-14, T-15, T-20, T-21 |
-| RF-18 Elegir el tramo | T-22, T-24, T-25, T-20, T-21 |
+| RF-18 Elegir el tramo | T-22, T-24, T-25, T-27, T-20, T-21 |
 | RF-19 Escuchar antes de añadir | T-23, T-24, T-25, T-20, T-21 |
-| RNF-01 CSP y CORS | T-02, T-12, T-15, T-23, T-25, T-20, T-21 |
-| RNF-02 Seguridad y privacidad | T-05, T-07, T-14, T-16, T-17, T-24, T-25, T-21 |
-| RNF-03 Accesibilidad y diseño | T-14, T-15, T-17, T-24, T-25, T-20, T-21 |
-| RNF-04 Sin dependencias nuevas | T-01, T-16, T-22, T-21 |
-| RNF-05 Pruebas y documentación | T-01, T-05, T-10, T-19, T-25, T-21 |
+| RF-20 Borde mientras suena | T-26, T-28, T-20, T-21 |
+| RF-21 Efecto en quien pulsa | T-28, T-20, T-21 |
+| RNF-01 CSP y CORS | T-02, T-12, T-15, T-23, T-25, T-26, T-20, T-21 |
+| RNF-02 Seguridad y privacidad | T-05, T-07, T-14, T-16, T-17, T-24, T-25, T-28, T-21 |
+| RNF-03 Accesibilidad y diseño | T-14, T-15, T-17, T-24, T-25, T-26, T-27, T-28, T-20, T-21 |
+| RNF-04 Sin dependencias nuevas | T-01, T-16, T-22, T-26, T-27, T-28, T-21 |
+| RNF-05 Pruebas y documentación | T-01, T-05, T-10, T-19, T-25, T-26, T-27, T-28, T-21 |
 | RNF-06 Navegadores y escritorio | T-12, T-23, T-20, T-21 |
-| RNF-07 Memoria del diálogo de alta | T-22, T-24, T-25, T-21 |
+| RNF-07 Memoria del diálogo de alta | T-22, T-24, T-25, T-27, T-21 |

@@ -104,7 +104,7 @@ Al borrar un servidor se encolan también los objetos de todos sus sonidos.
 
 ### RF-09 Reproducir un sonido
 
-`POST {S}/sounds/{soundId}/play`, sin cuerpo. La API averigua en qué canal de voz de ese servidor está el usuario (estado en Redis) y envía `SoundPlayed` `{serverId, channelId, soundId}`.
+`POST {S}/sounds/{soundId}/play`, sin cuerpo. La API averigua en qué canal de voz de ese servidor está el usuario (estado en Redis) y envía `SoundPlayed` `{serverId, channelId, soundId, userId}`; `userId` es quien pulsa (desde el incremento 9).
 
 | Caso | Respuesta |
 |---|---|
@@ -120,6 +120,7 @@ El evento llega solo a las conexiones de los participantes de ese canal que sigu
 **Criterios de aceptación**
 
 - Dados dos usuarios en el mismo canal, cuando uno pulsa, entonces los dos reciben `SoundPlayed`.
+- `userId` sale de la sesión: lo que envíe el cliente en el cuerpo o en la URL no lo cambia.
 - Dado un miembro fuera del canal, o en otro canal, entonces no lo recibe.
 - Dado un expulsado que todavía figura en el estado de voz, entonces ni lo recibe ni puede pulsar.
 - Dado un usuario con silencio propio, entonces puede pulsar.
@@ -226,19 +227,23 @@ Los sonidos funcionan en los canales con cifrado de extremo a extremo.
 
 ### RF-18 Elegir el tramo
 
-Bajo el archivo, una sección con la forma de onda, el tramo resaltado, los controles «Inicio» y «Fin» y la duración elegida.
+Bajo el archivo, una sección con la forma de onda del archivo entero, el tramo resaltado, los controles «Inicio» y «Duración» y el resumen del tramo elegido.
+
+Cambiado el 31-12-2026 (incremento 8, T-27). Antes se veía una zona de 15 s que se movía con «Zona del archivo», y los controles eran «Inicio» y «Fin».
 
 **Criterios de aceptación**
 
 - Al elegir un archivo, el tramo son sus 5 primeros segundos, o el archivo entero si dura menos.
-- El tramo dura entre 0,1 y 5 s y se ajusta en pasos de 0,05 s. «Fin» llega al final exacto del archivo; ahí el último paso puede ser más corto y el tramo durar hasta 0,05 s menos de esos límites. La duración que se muestra es la real.
+- El tramo dura entre 0,1 y 5 s y se ajusta en pasos de 0,05 s. Puede llegar al final exacto del archivo; ahí el último paso puede ser más corto y el tramo durar hasta 0,05 s menos de esos límites. La duración que se muestra es la real.
 - Dado un archivo de menos de 5 s, entonces también se puede recortar por los dos lados.
 - Dado un archivo de 0,1 s o menos, entonces se usa entero y no hay controles de tramo.
-- Dado un tramo de 5 s, cuando se mueve «Fin» hacia delante, entonces «Inicio» lo sigue y el tramo sigue siendo de 5 s; al mover «Inicio» hacia atrás, lo sigue «Fin».
-- Cuando un extremo llega a 0,1 s del otro, entonces se detiene: no se cruzan ni se empujan.
-- Dada la forma de onda, cuando se arrastra el tramo con ratón o dedo, entonces se mueve entero sin cambiar de duración y se detiene en los bordes. Un toque fuera del tramo lo lleva allí.
-- Dado un archivo de más de 15 s, entonces se ve una zona de 15 s y «Zona del archivo» la mueve por el resto. El tramo se mueve con ella y conserva su duración y su lugar dentro de la zona.
-- Dado un archivo de más de 10 minutos, entonces solo se elige dentro de los 10 primeros y el diálogo lo dice.
+- «Inicio» recorre el archivo entero y conserva la duración. Dado un inicio con menos audio por delante que la duración elegida, entonces el tramo acaba donde acaba el archivo; al volver atrás recupera la duración elegida.
+- «Duración» va de 0,1 a 5 s sin mover el inicio y se detiene en el final del archivo.
+- «Inicio» tiene además los botones «−1 s», «−0,05 s», «+0,05 s» y «+1 s». Con ellos se llega a cualquier paso sin teclado, dure lo que dure el archivo.
+- Dada la forma de onda, cuando se arrastra el tramo con ratón o dedo, entonces se mueve entero sin cambiar de duración y se detiene en los bordes. Un toque fuera del tramo que se ve lo centra allí.
+- Dado un archivo de 10 minutos a 360 px de ancho, entonces el tramo se ve (4 px como mínimo, centrados en su sitio) y se puede agarrar con el dedo en una franja de 44 px, sin que el diálogo se desplace en horizontal.
+- Dure lo que dure el archivo, se ve entero y no hay zonas ni ampliación.
+- Dado un archivo de más de 10 minutos, entonces solo se ven y se eligen los 10 primeros, y el diálogo lo dice.
 - Al elegir otro archivo, el tramo vuelve al inicial.
 
 ### RF-19 Escuchar el tramo antes de añadir
@@ -256,6 +261,39 @@ Bajo el archivo, una sección con la forma de onda, el tramo resaltado, los cont
 - Al terminar el tramo, el botón vuelve a «Escuchar» y conserva el foco.
 - No cuenta entre los 4 sonidos simultáneos de RF-11: ni corta los de la llamada ni ellos lo cortan.
 - Si el navegador no puede reproducirlo, se explica y se puede añadir igual.
+
+### RF-20 Borde que se rellena mientras suena
+
+En el panel, el borde del botón de cada sonido que está sonando en este equipo se rellena en el sentido de las agujas del reloj, desde el centro del lado de arriba, y se completa cuando termina el audio.
+
+**Criterios de aceptación**
+
+- Dado un sonido pulsado por cualquiera del canal, cuando empieza a sonar aquí, entonces su borde empieza a rellenarse y tarda lo que dura el audio; al terminar desaparece.
+- Dado un sonido que no llega a sonar (descarga lenta o fallida, audio bloqueado, ensordecido, sonidos apagados o pulsación rechazada), entonces no hay borde.
+- Dado un sonido que se corta (ensordecerse, apagar los sonidos, salir, cambiar de canal o el quinto simultáneo), entonces su borde desaparece en el acto. Los de los demás sonidos siguen.
+- Dado un sonido que aún suena, cuando se repite, entonces el borde empieza de nuevo y el final de la vez anterior no lo borra.
+- Dado un sonido empezado, cuando se abre el panel, entonces el borde aparece por donde va el audio.
+- Mover el volumen, pasar a «Quitar» o recargar la lista no reinicia ni desplaza el relleno.
+- La escucha del alta (RF-19) no rellena ningún borde.
+- El borde sigue las esquinas redondeadas, no cambia el tamaño ni la posición de nada y se distingue del anillo de foco y del borde rojo de «Quitar».
+- Con movimiento reducido, el borde se ve completo y fijo mientras suena.
+- El nombre accesible, el foco y las regiones vivas no cambian: para lectores de pantalla el borde no existe.
+
+### RF-21 Quien pulsa se ve como al hablar
+
+En la lista de participantes de la sala, la fila de quien ha pulsado un sonido muestra el efecto de quien habla (anillo en el avatar y barras) mientras el sonido suena en este equipo.
+
+**Criterios de aceptación**
+
+- Dadas dos personas en la sala, cuando una pulsa, entonces las dos ven el efecto en la fila de quien pulsó y en ninguna otra. Empieza y acaba con el sonido.
+- Dado un sonido que no llega a sonar o que se corta en este equipo, entonces no hay efecto o desaparece en el acto, solo en este equipo.
+- Dada una persona silenciada, cuando pulsa, entonces se ve el efecto y también el icono de silencio. Silenciarse o ensordecerse a mitad no lo quita a los demás; quien se ensordece deja de verlo.
+- Dados dos sonidos de la misma persona, entonces el efecto dura hasta que acaba el último.
+- Dadas dos personas que pulsan el mismo sonido, entonces se ven las dos.
+- El micrófono, el silencio y lo que se publica en LiveKit no cambian.
+- La fila dice «Reproduciendo un sonido» a los lectores de pantalla, sin región viva. Si además habla, dice las dos cosas.
+- El texto visible de la fila dice «sonando» en lugar de «hablando» o «conectado»; «silenciado», «ensordecido» y «en directo» mandan.
+- Dado un evento sin `userId` (API anterior), entonces el sonido suena y no hay efecto ni error.
 
 ## Requisitos no funcionales
 
@@ -287,7 +325,7 @@ El audio llega con `fetch` a una URL prefirmada de S3 y se reproduce con Web Aud
 - Todo se maneja con teclado y el foco no se pierde al cerrar.
 - En el selector de tramo, todo lo que se hace arrastrando se puede hacer con los controles de rango. Cada uno tiene nombre y anuncia su valor en segundos (minutos y segundos a partir de 1 minuto). La forma de onda es decorativa para los lectores de pantalla.
 - Mover el tramo no dispara avisos en regiones vivas: lo anuncia el propio control.
-- A 360 px de ancho, el selector cabe sin desplazamiento horizontal y el diálogo se puede recorrer con el dedo también empezando sobre la forma de onda. Con puntero táctil, los controles de rango miden al menos 44 px de alto.
+- A 360 px de ancho, el selector cabe sin desplazamiento horizontal y el diálogo se puede recorrer con el dedo también empezando sobre la forma de onda. Con puntero táctil, los controles de rango y los botones de «Inicio» miden al menos 44 px de alto.
 - El panel cabe entero en la ventana a 360, 800 y 1280 px.
 - La fila de la barra cabe en una línea con la barra lateral de 272 px, con candado y sin él, y con la de 13rem sin candado. En la de 13rem con candado puede ocupar dos líneas, sin tapar nada.
 
@@ -321,5 +359,5 @@ Decodificar sigue ocupando lo que ocupe el archivo entero (límite conocido, T-1
 
 - Tras decodificar se conserva solo una copia en mono de 10 minutos como máximo. El audio decodificado completo y los bytes leídos se sueltan.
 - Al elegir otro archivo se suelta la copia anterior antes de decodificar el nuevo; al cerrar el diálogo no queda ninguna.
-- Mover el tramo no copia ni recorre más que la zona visible.
+- Mover el tramo no copia ni recorre el audio: la forma de onda se dibuja una vez por archivo.
 - El pico al decodificar y lo que queda con el diálogo abierto y después de cerrarlo se miden con archivos como los de T-19 y se documentan.

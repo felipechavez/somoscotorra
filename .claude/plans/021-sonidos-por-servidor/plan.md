@@ -2,7 +2,7 @@
 
 Documentos relacionados: [intent.md](intent.md) · [specs.md](specs.md) · [tasks.md](tasks.md)
 
-Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web, a `web/`, salvo que se indique otra cosa. Las líneas corresponden al commit `fc55587`, salvo las del incremento 6, que son de `c705c06`.
+Las rutas de la API son relativas a `api/src/SomosCotorra.Api/` y las de la web, a `web/`, salvo que se indique otra cosa. Las líneas corresponden al commit `fc55587`, salvo las del incremento 6, que son de `c705c06`, y las del 7 y el 8, de `31a4bd0`. En el incremento 9, las de `src/voice/soundboard/` son de T-26, todavía sin commit.
 
 ## Hipótesis de la petición, contrastadas
 
@@ -131,6 +131,8 @@ Carpeta nueva `src/voice/soundboard/`.
 
 Ampliación del 30-12-2026, solo en `web/`. Se hace antes del cierre (T-20 y T-21).
 
+El incremento 8 sustituye lo que aquí se dice de la zona de 15 s, «Zona del archivo» y «Fin». El resto sigue valiendo.
+
 **La API no cambia, confirmado.** `Sounds/SoundAudio.cs:21-41` admite cualquier WAV del formato con al menos una muestra y 5 s como máximo, y calcula la duración con los bytes. `Sounds/SoundEndpoints.cs` solo añade el tope del cuerpo (`:33`). Ninguno sabe de qué parte del archivo sale el audio: el tramo no se envía ni se guarda.
 
 **Hechos del código (`c705c06`)**
@@ -169,9 +171,83 @@ Ampliación del 30-12-2026, solo en `web/`. Se hace antes del cierre (T-20 y T-2
 
 **Textos.** La línea de estado pasa a decir la duración del archivo («Audio preparado: 7 s.») y, si toca, el límite de 10 minutos; no cambia al mover el tramo. La ayuda del archivo pasa a «Cualquier audio de hasta 10 MB. Después eliges hasta 5 segundos.».
 
-## 7. Cierre (T-20 y T-21)
+## 7. Incremento 7: borde que se rellena mientras suena (T-26)
 
-Comprobación manual, con el diálogo ya ampliado, y revisión final.
+Ampliación del 31-12-2026, solo en `web/`. Se hace antes del cierre. No es ODD porque toca cinco archivos de código.
+
+**Hechos del código (`31a4bd0`)**
+
+- El reproductor no avisa de qué suena: `playing` guarda solo los nodos, sin el sonido (`src/voice/soundboard/player.ts:64`), y `start` no recibe cuál es (`:255`).
+- Un sonido deja de sonar por tres caminos: `onended` (`:261`), el quinto simultáneo (`:257`) y `stop()` (`:167`), que también usa `close()`. En los dos últimos, `silence` anula `onended` (`:271`): el aviso hay que darlo aparte.
+- `start` apunta el nodo en `playing` antes de llamar a `source.start()` (`:266-267`). Si este falla, el nodo se queda en la lista y su borde no se quitaría.
+- `play` se traga cualquier error (`:103`): si quien escucha el aviso lanza antes de `source.start()`, el sonido no se oiría y nadie lo sabría.
+- Hay un reproductor por canal (`useSoundPlayback.ts:28-43`), y vive en `VoicePanel` (`src/voice/VoicePanel.tsx:46`). El panel se monta y desmonta aparte.
+- Mover el volumen vuelve a pintar el panel (`Soundboard.tsx:202`), también con algo sonando.
+- `Sound` trae `durationMs` (`src/api/types.ts:104-109`), pero la duración del audio decodificado está siempre en el reproductor, aunque la lista no haya cargado.
+- Con movimiento reducido, `src/styles.css:973` anula todas las animaciones con `!important`.
+- `style-src 'self'` (`infra/Caddyfile:93`) bloquea los atributos `style` del HTML, no los que React aplica por CSSOM, como ya hacen `NoiseControls.tsx:92` y `ClipSelector.tsx:178`. Una máscara en `data:` sí quedaría bloqueada por `img-src`.
+
+**Diseño**
+
+- **Reproductor.** Cada entrada de `playing` lleva el sonido, el momento de arranque, la duración (`buffer.duration`) y un identificador propio. Publica una lista inmutable con la última reproducción de cada sonido, que solo cambia al empezar, terminar o cortarse una. Se publica después de `source.start()`, y un fallo de quien escucha no afecta al audio.
+- **Hasta el panel.** `useSoundPlayback` devuelve una fuente estable (`subscribe` y `getSnapshot`) que sobrevive al cambio de reproductor. Solo se suscribe `SoundboardPanel`, con `useSyncExternalStore`, para no repintar `VoicePanel` con cada sonido.
+- **Borde.** Un elemento decorativo dentro del botón, `aria-hidden` y sin eventos de puntero, con el identificador de la reproducción como `key`: repetir lo vuelve a montar y reinicia la animación. La duración y lo ya transcurrido (retraso negativo) se fijan al montarlo. Si se recalcularan en cada pintado, mover el volumen haría saltar el relleno.
+- **Final.** Quita el borde el reproductor, no el final de la animación.
+- **Movimiento reducido.** El estado base en CSS es el borde completo y la animación solo define desde dónde parte (vacío). Así la regla global deja el borde completo sin nada más.
+- **Técnica.** La elige el implementador. `conic-gradient` con máscara empieza arriba y gira a la derecha sin medir el botón, pero animarlo exige registrar el ángulo con `@property`: donde no exista, el borde salta en vez de avanzar. Un `<rect>` de SVG con `pathLength` avanza a ritmo uniforme, pero empieza en la esquina superior izquierda y hay que corregirlo. Vale cualquiera que cumpla RF-20 sin medir en cada fotograma.
+
+## 8. Incremento 8: el archivo entero a la vista (T-27)
+
+Segunda ampliación del 31-12-2026, solo en `web/`. Se hace después de T-26 y antes del cierre. La API no cambia: el tramo sigue siendo de 5 s como máximo.
+
+**Hechos del código (`31a4bd0`)**
+
+- La zona está en `Clip` y en media docena de funciones de `src/voice/soundboard/clip.ts` (`:9-26` y `:46-55`). `clipRange` ya limita el final a las muestras del archivo (`:60`).
+- Hoy «Inicio» no puede pasar de «Fin» (`clip.ts:30`). Con los dos sobre un archivo de 4 minutos, para ir al minuto 2 con «Inicio» el tirador se pararía a los 4,9 s: unos 6 px.
+- La onda se dibuja en un efecto que depende de la zona y recorre todas las muestras visibles (`ClipSelector.tsx:28-43` y `:100-102`). Sin zona se dibuja una vez por archivo, con 28,8 millones de muestras como máximo. `inMono` ya recorre las mismas por cada canal en el hilo principal (`prepareSound.ts:30-38`).
+- El tramo se puede agarrar 10 px por cada lado (`src/styles.css:876`), y un clic en esa franja no lo mueve (`ClipSelector.tsx:154`). En un archivo de 10 minutos, 44 px son más de minuto y medio: un toque al lado del tramo no haría nada.
+- `.add-sound` se desplaza por dentro (`src/styles.css:853`) y `.clip-wave` no recorta lo que sobresale (`:871`): una franja más ancha en el borde derecho añadiría desplazamiento horizontal.
+
+**La precisión.** En unos 300 px, un píxel son 0,8 s con 4 minutos y 2 s con 10. Se separa en dos preguntas: dónde empieza («Inicio», sobre todo el archivo) y cuánto dura («Duración», de 0,1 a 5 s, con unos 3 px por paso). Solo el inicio necesita ajuste fino: cuatro botones, «−1 s», «−0,05 s», «+0,05 s» y «+1 s». Con el tirador a 1 s del sitio bastan unas 11 pulsaciones, y «Escuchar» dice si está bien.
+
+| Alternativa | Por qué no |
+|---|---|
+| «Inicio» y «Fin» con botones en los dos | Los tiradores quedarían pegados y «Inicio» se pararía junto a «Fin» (ver arriba). Harían falta ocho botones |
+| Solo «−0,05 s» y «+0,05 s» | Con el dedo, el tirador puede quedar a varios segundos: decenas de pulsaciones |
+| Ampliar la onda o volver a una zona | Es lo que el usuario ha pedido quitar |
+
+**Diseño**
+
+- **`clip.ts`.** `Clip` pasa a `{ start, length }`, en pasos. `length` es la duración elegida; la real la limita `clipRange`. Así, al llevar «Inicio» al final y volver, la duración se recupera sola. «Inicio» llega hasta dos pasos antes del final. Desaparecen la zona y sus funciones.
+- **Arrastre y toque.** El tramo entero se mueve con la duración que se ve y se detiene en los bordes, como hasta ahora. El toque se decide por la posición respecto al tramo que se ve, no por el elemento que recibe el clic, y el clic que sigue a un arrastre no cuenta.
+- **Tramo estrecho.** Ancho mínimo de 4 px, centrado en su sitio: el desvío es de unos 2 px como mucho. La franja para agarrarlo mide 44 px con dedo y 24 con ratón; junto a un borde de la onda se desplaza hacia dentro y conserva su ancho (solo la limita el ancho de la onda), sin mover el tramo que se ve. Los tiempos exactos están en el resumen.
+- **Botones.** Nombre accesible con la acción («Inicio: retroceder 1 segundo»). Mueven el inicio igual que el deslizador, cortan la escucha y, durante la subida, usan `aria-disabled` como «Escuchar». No llevan región viva: quien usa lector de pantalla oye el valor en el deslizador, que da los mismos pasos con las flechas.
+- **Onda.** Se mide el dibujo con 10 minutos en Chromium. Si pasa de 100 ms, se mira una muestra de cada N por columna; es decorativa y no hace falta más.
+
+## 9. Incremento 9: quien pulsa se ve como al hablar (T-28)
+
+Tercera ampliación del 31-12-2026, en `api/` y `web/`. Se hace después de T-27 y antes del cierre.
+
+**Hechos del código**
+
+- La API ya sabe quién pulsa por la sesión (`Sounds/SoundEndpoints.cs`, `Play`: `member!.UserId`), pero no lo envía (`:210` y `Realtime/RealtimeEvents.cs:67`). Una prueba comprueba que el evento no lo dice: `Los_del_canal_lo_reciben_incluido_quien_pulsa_y_el_evento_no_dice_quien` (`SoundPlayTests.cs:211`).
+- Quién habla llega de LiveKit a `session.speaking` (`src/voice/controller.ts:969`), y solo lo usa `src/pages/ServerView.tsx:85`, que lo pasa a `VoiceParticipants`. **No hay otra vista que muestre quién habla:** ni el panel de voz, ni la de pantallas compartidas. `AuthLayout.tsx` es un dibujo fijo.
+- `talking` exige no estar silenciado ni ensordecido (`src/voice/VoiceParticipants.tsx:84`): no sirve para el sonido.
+- «Hablando» es un texto oculto en la fila, no una región viva (`:101`).
+- El reproductor publica solo la última reproducción de cada sonido (`player.ts`, `publish`): si dos personas pulsan el mismo, la primera se perdería.
+- La fuente de lo que suena se crea en `useSoundPlayback`, dentro de `VoicePanel`, y `ServerView` no la ve. `VoicePanel` se monta una sola vez (`src/pages/AppLayout.tsx:154`).
+
+**Diseño**
+
+- **API.** `SoundPlayedEvent` gana `UserId`, el de la sesión. Destinatarios, límites y permisos no cambian. Un cliente antiguo ignora el campo.
+- **Reproductor.** `play` recibe el `userId` opcional y lo guarda en `Playback`. Se publican todas las reproducciones en curso, por orden; el panel se queda con la última de cada sonido (`findLast`), así que el borde no cambia.
+- **Fuente compartida.** Un único `PlaybackStore` de módulo, como `soundboardSettings`: `useSoundPlayback` lo llena y `ServerView` lo lee con `useSyncExternalStore`. Es menos cambio que pasarlo por `VoiceContext`, y ya queda vacío al salir o cambiar de canal.
+- **Fila.** `ServerView` calcula quién suena solo en el canal de la llamada y lo pasa aparte de `speaking`. El anillo y las barras salen con cualquiera de los dos; `data-speaking` sigue siendo solo la voz, porque lo usan otras e2e, y el sonido lleva `data-sounding`. Se reutilizan los estilos, también con movimiento reducido.
+- **Canales cifrados.** El aviso del panel sigue siendo cierto y no cambia: el servidor ya sabía quién pulsaba. Lo nuevo es que lo saben los demás de la sala.
+
+## 10. Cierre (T-20 y T-21)
+
+Comprobación manual, con el selector del archivo entero, el borde de los sonidos y el efecto en quien pulsa, y revisión final.
 
 ## Archivos afectados
 
@@ -181,7 +257,7 @@ Comprobación manual, con el diálogo ya ampliado, y revisión final.
 | API, cambios | `Data/SomosCotorraDbContext.cs` y su snapshot, `Common/Options.cs`, `Program.cs`, `Account/AvatarEndpoints.cs` (visibilidad de `ReadBodyAsync`), `Servers/ServerEndpoints.cs`, `Realtime/RealtimeEvents.cs`, `Realtime/RealtimeNotifier.cs`, `Voice/VoiceState.cs` |
 | Pruebas de la API | `SoundAudioTests.cs`, `SoundTests.cs`, `SoundPlayTests.cs` (nuevos), `Support/TestSounds.cs` (nuevo), `EndpointMapTests.cs` |
 | Web, nuevos | `src/voice/soundboard/` y sus pruebas, `e2e/sonidos.spec.ts` |
-| Web, cambios | `src/voice/VoicePanel.tsx` y su prueba, `src/api/client.ts`, `src/api/types.ts`, `src/realtime/events.ts`, `src/components/icons.tsx`, `src/styles.css`, `e2e/support.ts` |
+| Web, cambios | `src/voice/VoicePanel.tsx` y `src/voice/VoiceParticipants.tsx` con sus pruebas, `src/pages/ServerView.tsx`, `src/api/client.ts`, `src/api/types.ts`, `src/realtime/events.ts`, `src/components/icons.tsx`, `src/styles.css`, `e2e/support.ts` |
 | Documentación | `docs/referencia.md`, `infra/PRODUCCION.md`, `AGENTS.md` |
 
 `desktop/` no cambia. En `infra/`, además de esa documentación, los dos compose y los `.env` de ejemplo pasan a la API las variables opcionales de la cuota y de los límites de reproducción (aprobado por el usuario el 29-12-2026).
@@ -219,13 +295,17 @@ Si 019 se retrasa, el incremento 3 puede empezar sin él: solo T-17 necesita `Tr
 | Un archivo de 10 MB muy comprimido ocupa mucha memoria al decodificarse | Solo afecta a la pestaña o la app del administrador que lo elige, que puede cerrarse y sacarle de la llamada. El tope de 10 MB acota lo que se lee, **no** la memoria al decodificar (más de 1 GB medido; detalle en T-19 de [tasks.md](tasks.md)). Se documenta y no se mitiga por ahora |
 | Conservar el audio para elegir el tramo mantiene la memoria ocupada con el diálogo abierto (incremento 6) | Solo mono y 10 minutos como máximo (115 MB, calculado), y se suelta al cambiar de archivo y al cerrar. Se mide en T-25, también que baje después de cerrar |
 | La copia en mono sube el pico al decodificar, que ya era alto | Hasta 115 MB más, sobre los 1150 MB medidos en el peor caso de T-19. Se mide y se documenta; el límite conocido sigue sin mitigarse |
-| Controles muy finos o que se mueven al desplazar el diálogo con el dedo | Zona de 15 s, pasos de 0,05 s, `touch-action: pan-y` y salto solo con un toque completo. E2e a 360 px y prueba en un móvil real en T-20 |
+| Controles muy finos o que se mueven al desplazar el diálogo con el dedo | Botones de ajuste fino y «Duración» aparte (incremento 8; antes, zona de 15 s), pasos de 0,05 s, `touch-action: pan-y` y salto solo con un toque completo. E2e a 360 px y prueba en un móvil real en T-20 |
 | Lo que se escucha no coincide con lo que se sube | Las dos cosas salen de `cutSound`, y una prueba lo compara |
 | Con altavoces o compartiendo el audio del sistema, los demás pueden oír la escucha | Como cualquier otro sonido del equipo: no se publica, pero el micrófono o la captura pueden recogerlo. Se documenta |
 | Un sonido molesto o demasiado fuerte | Volumen inicial al 50 %, interruptor propio, límites y borrado por los administradores |
 | La primera vez se oye con retraso y no a la vez en todos | Aceptado (D-15); si molesta, se precarga al abrir el panel |
 | Un participante recién llegado todavía no está en Redis y se pierde un sonido | Aceptado: dura lo que tarda el webhook de LiveKit |
 | La barra se parte en dos líneas | Medidas en RNF-03 y e2e de diseño a tres anchos |
+| El borde se queda puesto o no coincide con el audio (incremento 7) | Lo pone y lo quita el reproductor en todos los caminos de corte, con una prueba por cada uno |
+| Dibujar 10 minutos de onda congela el diálogo un momento (incremento 8) | Se dibuja una vez por archivo; se mide en T-27 y, si pasa de 100 ms, se muestrea |
+| Alguien cree que quien pulsa tiene el micrófono abierto (incremento 9) | El icono de silencio sigue a la vista y el texto dice «sonando», no «hablando» |
+| La e2e con CSP no detecta un estilo bloqueado, porque abre `style-src` para Vite | El borde se mira con la pila de producción en T-20 |
 
 ## Verificación
 
@@ -249,7 +329,12 @@ Escenarios de Playwright (`e2e/sonidos.spec.ts`), con sonidos ficticios generado
 | 6 | Con un archivo de 7 s cuya segunda parte tiene otro tono, se elige esa parte con el teclado y se añade: el WAV enviado y lo que suena en los dos llevan ese tono y la duración elegida |
 | 6 | «Escuchar» suena solo en quien añade, sin peticiones a `sounds` y sin sonar en el otro participante; «Detener», mover el tramo y cerrar lo cortan |
 | 6 | A 360 px y con pantalla táctil: el selector cabe, se arrastra el tramo y el diálogo se desplaza empezando sobre la forma de onda |
-| 6 | Con un archivo de más de 15 s, «Zona del archivo» permite llegar al final |
+| 6 | Con un archivo de más de 15 s, «Zona del archivo» permite llegar al final (lo sustituye el incremento 8) |
+| 7 | Uno pulsa un sonido de 5 s: el borde se rellena en los dos, solo en ese botón y durante lo que dura; al repetir empieza de nuevo, al abrir el panel a mitad va por donde toca, y apagar los sonidos lo quita solo a quien los apaga |
+| 8 | Con un archivo de 4 minutos, sin teclado: un toque en la onda y los botones llevan «Inicio» al punto exacto donde cambia el tono; el WAV enviado lleva solo ese tono y dura 5 s |
+| 8 | Con un archivo de 40,52 s, un toque al final de la onda da un tramo que acaba en 40,52 s |
+| 8 | A 360 px y con pantalla táctil, con el archivo de 4 minutos: todo cabe, el tramo se arrastra con el dedo, los botones miden 44 px y el diálogo se desplaza empezando sobre la forma de onda |
+| 9 | Dos en la sala, quien pulsa silenciado: los dos ven el efecto en su fila, con el icono de silencio, y no en la otra; desaparece al terminar. Si el otro apaga los sonidos, solo él deja de verlo. Si los dos pulsan el mismo sonido, se ven los dos |
 
 El escenario del incremento 4 que añade un archivo de 7 s sin tocar el tramo se conserva: demuestra que el resultado por defecto no cambia. Solo se actualiza el texto de estado que comprueba (`e2e/sonidos.spec.ts:531`).
 
@@ -263,6 +348,9 @@ Para saber que algo suena, la prueba registra las llamadas a `AudioBufferSourceN
 4. Incremento 4: web, añadir y borrar. Aquí la función queda completa para el usuario.
 5. Incremento 5: documentación.
 6. Incremento 6: web, elegir el tramo al añadir, con su documentación.
-7. Cierre: comprobación manual y revisión final.
+7. Incremento 7: web, borde que se rellena mientras suena, con su documentación.
+8. Incremento 8: web, el archivo entero en el selector de tramo, con su documentación.
+9. Incremento 9: API y web, efecto de quien habla en quien pulsa, con su documentación.
+10. Cierre: comprobación manual y revisión final.
 
 Cada incremento lo revisa `supervisor`, con dos vueltas como máximo; tras dos rechazos se consulta al usuario. La API se despliega antes que la web o a la vez: una web nueva con una API antigua mostraría un error al abrir el panel.
