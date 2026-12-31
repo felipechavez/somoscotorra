@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.13.0](https://github.com/felipechavez/somoscotorra/compare/0.12.0...0.13.0) (2026-12-31)
+
+
+### Funcionalidades
+
+* **api:** añadir la biblioteca de sonidos por servidor ([3fd2b8a](https://github.com/felipechavez/somoscotorra/commit/3fd2b8afd6304cc734fb76610b5e0a89c28756b0))
+* **api:** indicar en SoundPlayed quién ha pulsado el sonido ([92dc2e4](https://github.com/felipechavez/somoscotorra/commit/92dc2e412d254e14db2026b426e6bc9b0ac3ffe2))
+* **api:** reproducir los sonidos del servidor en el canal de voz ([d269ea4](https://github.com/felipechavez/somoscotorra/commit/d269ea4636a6dff738a876b1c1aa2aa18d3f7f3b))
+* **web:** añadir el panel de sonidos a la llamada de voz ([375da93](https://github.com/felipechavez/somoscotorra/commit/375da93a108da2ae31da1bddf270e0c3f92cca80))
+* **web:** añadir y quitar sonidos del servidor desde el panel ([0d435aa](https://github.com/felipechavez/somoscotorra/commit/0d435aa49cac40e94b5f34a75cd1c4b2f785a9f9))
+* **web:** elegir y escuchar el tramo del audio al añadir un sonido ([bfaecf7](https://github.com/felipechavez/somoscotorra/commit/bfaecf786b97873b840edf37bc6670d61526f763))
+* **web:** mostrar quién pone un sonido, su avance y el audio entero ([44a611c](https://github.com/felipechavez/somoscotorra/commit/44a611cc59b1e6f98c46a295a14c4f1ce3395c1b))
+
+
+### Correcciones
+
+* **web:** no avisar del micrófono al cancelar o fallar la pantalla compartida ([a3ee791](https://github.com/felipechavez/somoscotorra/commit/a3ee79182c96ffd89b495f0f621ff9e2970ce4d6))
+
 ## [0.12.0](https://github.com/felipechavez/somoscotorra/compare/0.11.0...0.12.0) (2026-12-28)
 
 
