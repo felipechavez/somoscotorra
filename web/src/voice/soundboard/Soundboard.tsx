@@ -30,12 +30,15 @@ interface Props {
   serverMuted: boolean;
   /** Dentro del gesto de pulsar: deja sonar el audio si el navegador lo tenía suspendido. */
   onPress: () => void;
+  /** La escucha local del alta: el reproductor vive en `VoicePanel`. */
+  onPreview: (samples: Float32Array<ArrayBuffer>) => Promise<boolean>;
+  onStopPreview: () => void;
   /** Viene de arriba porque este componente se vuelve a montar con una subida en curso (ver `useUploads`). */
   uploads: Uploads;
 }
 
 /** Botón «Sonidos» de la barra de la llamada y su panel flotante. */
-export function Soundboard({ session, serverMuted, onPress, uploads }: Props) {
+export function Soundboard({ session, serverMuted, onPress, onPreview, onStopPreview, uploads }: Props) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   return (
@@ -64,6 +67,8 @@ export function Soundboard({ session, serverMuted, onPress, uploads }: Props) {
             session={session}
             serverMuted={serverMuted}
             onPress={onPress}
+            onPreview={onPreview}
+            onStopPreview={onStopPreview}
             anchorRef={buttonRef}
             onClose={() => setOpen(false)}
             uploads={uploads}
@@ -122,6 +127,9 @@ function SoundboardSurface(props: SurfaceProps) {
     return (
       <AddSoundDialog
         upload={props.uploads.start}
+        deafened={props.session.deafened}
+        onPreview={props.onPreview}
+        onStopPreview={props.onStopPreview}
         onAdded={() => {
           setRemoving(false);
           setDialog(null);

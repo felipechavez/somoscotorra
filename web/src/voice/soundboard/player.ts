@@ -1,5 +1,6 @@
 import { soundsApi } from "../../api/client";
 import { safeHttpUrl } from "../../chat/content";
+import { SAMPLE_RATE } from "./wav";
 
 /** Como mucho suenan a la vez: el siguiente corta el más antiguo. */
 export const MAX_PLAYING = 4;
@@ -25,6 +26,12 @@ const DEFAULT_DEPS: PlayerDeps = {
   createContext: () => (typeof AudioContext === "undefined" ? null : new AudioContext()),
   now: () => performance.now(),
 };
+
+/** La escucha previa en curso; sin `source` mientras arranca. */
+interface Preview {
+  source: AudioBufferSourceNode | null;
+  done: (played: boolean) => void;
+}
 
 type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 
@@ -55,6 +62,7 @@ export class SoundPlayer {
   private readonly loading = new Map<string, Promise<AudioBuffer | null>>();
   private readonly downloads = new Set<AbortController>();
   private readonly playing: AudioBufferSourceNode[] = [];
+  private previewing: Preview | null = null;
   /** Cambia con cada corte: lo que se pidió antes ya no suena. */
   private generation = 0;
   private closed = false;
@@ -97,8 +105,61 @@ export class SoundPlayer {
     }
   }
 
-  /** Corta lo que suena y abandona lo que se está descargando. Lo ya descargado se conserva. */
+  /**
+   * Suena solo aquí lo que se le pasa (mono a 48 000 Hz), por la misma ganancia y el mismo altavoz, sin contar entre los
+   * sonidos de la llamada. Solo hay una escucha: la anterior se corta. Hay que llamarlo dentro de un gesto del usuario.
+   * Se resuelve al terminar o al cortarla; `false` si no pudo sonar. Nunca lanza.
+   */
+  preview(samples: Float32Array<ArrayBuffer>): Promise<boolean> {
+    this.stopPreview();
+    if (this.closed) return Promise.resolve(false);
+    return new Promise((done) => {
+      const preview: Preview = { source: null, done };
+      this.previewing = preview;
+      void this.startPreview(preview, samples);
+    });
+  }
+
+  stopPreview(): void {
+    if (this.previewing) this.endPreview(this.previewing, true);
+  }
+
+  private async startPreview(preview: Preview, samples: Float32Array<ArrayBuffer>): Promise<void> {
+    try {
+      const context = this.ensureContext();
+      if (context) {
+        if (context.state !== "running") await settle(context.resume(), DEVICE_TIMEOUT_MS);
+        await this.applyOutput();
+        // Detenida mientras arrancaba: ya no suena.
+        if (this.previewing !== preview) return;
+        if (context.state === "running" && this.gain) {
+          const buffer = context.createBuffer(1, samples.length, SAMPLE_RATE);
+          buffer.copyToChannel(samples, 0);
+          const source = context.createBufferSource();
+          preview.source = source;
+          source.buffer = buffer;
+          source.connect(this.gain);
+          source.onended = () => this.endPreview(preview, true);
+          source.start();
+          return;
+        }
+      }
+    } catch {
+      // Sin soporte o con un fallo de audio: se avisa con `false`.
+    }
+    this.endPreview(preview, false);
+  }
+
+  private endPreview(preview: Preview, played: boolean): void {
+    if (this.previewing !== preview) return;
+    this.previewing = null;
+    if (preview.source) this.silence(preview.source);
+    preview.done(played);
+  }
+
+  /** Corta lo que suena (también la escucha) y abandona lo que se está descargando. Lo ya descargado se conserva. */
   stop(): void {
+    this.stopPreview();
     this.generation++;
     for (const download of this.downloads) download.abort();
     this.downloads.clear();

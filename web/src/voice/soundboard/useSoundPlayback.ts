@@ -7,9 +7,13 @@ import { soundboardSettings } from "./settings";
 /**
  * Une la llamada y el evento `SoundPlayed` con el reproductor. Hay un reproductor por canal mientras la llamada está viva:
  * al salir o cambiar de canal se cierra y libera todo; ensordecerse o apagar los sonidos corta lo que suena y lo que se
- * está descargando. `resume` es para llamarlo dentro de un gesto del usuario.
+ * está descargando. `resume` y `preview` (la escucha local del alta) son para llamarlos dentro de un gesto del usuario.
  */
-export function useSoundPlayback(): { resume: () => void } {
+export function useSoundPlayback(): {
+  resume: () => void;
+  preview: (samples: Float32Array<ArrayBuffer>) => Promise<boolean>;
+  stopPreview: () => void;
+} {
   const { session } = useVoice();
   const channelId = session && session.status !== "disconnected" ? session.channelId : null;
   const deafened = session?.deafened ?? false;
@@ -54,5 +58,12 @@ export function useSoundPlayback(): { resume: () => void } {
   });
 
   const resume = useCallback(() => playerRef.current?.resume(), []);
-  return { resume };
+  // Ensordecido no suena nada; con los sonidos apagados sí: la escucha la pide uno mismo.
+  const preview = useCallback(
+    (samples: Float32Array<ArrayBuffer>) =>
+      (!sessionRef.current?.deafened && playerRef.current?.preview(samples)) || Promise.resolve(false),
+    [],
+  );
+  const stopPreview = useCallback(() => playerRef.current?.stopPreview(), []);
+  return { resume, preview, stopPreview };
 }

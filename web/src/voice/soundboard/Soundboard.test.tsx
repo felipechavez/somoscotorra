@@ -11,7 +11,7 @@ import { useUploads } from "./useUploads";
 
 vi.mock("./prepareSound", async (original) => ({
   ...(await original<typeof import("./prepareSound")>()),
-  prepareSound: async () => ({ audio: "AAAA", durationMs: 1000, trimmed: false }),
+  openSound: async () => ({ samples: new Float32Array(48_000), length: 48_000 }),
 }));
 
 const handlers = vi.hoisted(() => new Map<string, Set<(payload: unknown) => void>>());
@@ -34,12 +34,16 @@ const SOUNDS = [
 ];
 const session = { serverId: "s1", channelId: "c1", status: "connected", deafened: false, e2ee: false } as VoiceSession;
 const onPress = vi.fn();
+const onPreview = vi.fn(async () => true);
+const onStopPreview = vi.fn();
 
 let list: ReturnType<typeof vi.fn<typeof soundsApi.list>>;
 let play: ReturnType<typeof vi.fn<typeof soundsApi.play>>;
 let remove: ReturnType<typeof vi.fn<typeof soundsApi.remove>>;
 
 beforeEach(() => {
+  // jsdom no dibuja: sin contexto 2D la forma de onda se queda en blanco.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   list = vi.spyOn(soundsApi, "list").mockResolvedValue({ sounds: SOUNDS, max: 24 });
   play = vi.spyOn(soundsApi, "play").mockResolvedValue(undefined);
   remove = vi.spyOn(soundsApi, "remove").mockResolvedValue(undefined);
@@ -58,7 +62,7 @@ afterEach(() => {
 function Call({ session, serverMuted }: { session: VoiceSession; serverMuted: boolean }) {
   const uploads = useUploads(session);
   if (session.status === "disconnected") return null;
-  return <Soundboard key={session.channelId} session={session} serverMuted={serverMuted} onPress={onPress} uploads={uploads} />;
+  return <Soundboard key={session.channelId} session={session} serverMuted={serverMuted} onPress={onPress} onPreview={onPreview} onStopPreview={onStopPreview} uploads={uploads} />;
 }
 
 function view(changes: Partial<VoiceSession> = {}, { serverMuted = false, role = "Member" as Role } = {}) {

@@ -340,3 +340,134 @@ describe("SoundPlayer: altavoz", () => {
     expect(t.context().playing).toHaveLength(1);
   });
 });
+
+describe("SoundPlayer: escucha previa del alta", () => {
+  class PreviewContext extends FakeContext {
+    buffers: { channels: number; length: number; rate: number; data: Float32Array }[] = [];
+    createBuffer(channels: number, length: number, rate: number) {
+      const buffer = { channels, length, rate, data: new Float32Array(length) };
+      this.buffers.push(buffer);
+      return { ...buffer, copyToChannel: (samples: Float32Array) => buffer.data.set(samples) };
+    }
+  }
+  const samples = () => new Float32Array([0.1, -0.2, 0.3]);
+  function previewing(context = new PreviewContext()) {
+    const t = setup({ createContext: () => context as unknown as AudioContext });
+    /** Lo que se resolvió, o "sonando". */
+    const state = (promise: Promise<boolean>) => Promise.race([promise, flush().then(() => "sonando" as const)]);
+    return { ...t, context: () => context, state };
+  }
+
+  it("suena con el volumen y el altavoz de los sonidos, sin pedir nada", async () => {
+    const context = new PreviewContext() as PreviewContext & { setSinkId: ReturnType<typeof vi.fn> };
+    context.setSinkId = vi.fn(async () => undefined);
+    const t = previewing(context);
+    t.player.setVolume(20);
+    t.player.setOutput("altavoz-ficticio");
+    const done = t.player.preview(samples());
+    expect(await t.state(done)).toBe("sonando");
+    expect(context.buffers[0]).toMatchObject({ channels: 1, length: 3, rate: 48_000 });
+    expect(context.buffers[0]!.data).toEqual(samples());
+    expect(context.playing).toHaveLength(1);
+    expect(context.sources[0]!.connected).toBe(context.gains[0]);
+    expect(context.gains[0]!.gain.value).toBeCloseTo(0.2);
+    expect(context.setSinkId).toHaveBeenCalledWith("altavoz-ficticio");
+    expect(t.audioUrl).not.toHaveBeenCalled();
+    expect(t.fetch).not.toHaveBeenCalled();
+  });
+
+  it("al terminar avisa y desconecta", async () => {
+    const t = previewing();
+    const done = t.player.preview(samples());
+    await flush();
+    t.context().sources[0]!.onended!();
+    await expect(done).resolves.toBe(true);
+    expect(t.context().sources[0]!.disconnected).toBe(1);
+  });
+
+  it("solo hay una a la vez", async () => {
+    const t = previewing();
+    const first = t.player.preview(samples());
+    await flush();
+    void t.player.preview(samples());
+    await expect(first).resolves.toBe(true);
+    await flush();
+    expect(t.context().playing).toEqual([t.context().sources[1]]);
+  });
+
+  it("no cuenta entre los 4: ni los corta ni la cortan", async () => {
+    const t = previewing();
+    for (let i = 0; i < MAX_PLAYING; i++) await t.player.play("s1", "a");
+    const done = t.player.preview(samples());
+    await flush();
+    expect(t.context().playing).toHaveLength(MAX_PLAYING + 1);
+    const preview = t.context().sources[MAX_PLAYING]!;
+    for (let i = 0; i < MAX_PLAYING + 1; i++) await t.player.play("s1", "a");
+    expect(preview.stopped).toBe(0);
+    expect(await t.state(done)).toBe("sonando");
+  });
+
+  it.each(["stopPreview", "stop", "close"] as const)("%s la corta y suelta el nodo", async (method) => {
+    const t = previewing();
+    const done = t.player.preview(samples());
+    await flush();
+    t.player[method]();
+    await expect(done).resolves.toBe(true);
+    expect(t.context().playing).toHaveLength(0);
+    expect(t.context().sources[0]!.disconnected).toBe(1);
+  });
+
+  it.each(["stopPreview", "stop", "close"] as const)("%s mientras arranca impide que suene", async (method) => {
+    const context = new PreviewContext();
+    context.state = "suspended";
+    const t = previewing(context);
+    const done = t.player.preview(samples());
+    t.player[method]();
+    await expect(done).resolves.toBe(true);
+    await flush();
+    expect(context.sources).toHaveLength(0);
+  });
+
+  it("una escucha ya terminada no se vuelve a detener", async () => {
+    const t = previewing();
+    const done = t.player.preview(samples());
+    await flush();
+    t.context().sources[0]!.onended!();
+    await done;
+    t.player.stopPreview();
+    t.player.stop();
+    t.player.close();
+    // El único `stop` es el del final, que sobre un nodo ya terminado no hace nada.
+    expect(t.context().sources[0]!.stopped).toBe(1);
+    expect(t.context().sources[0]!.disconnected).toBe(1);
+  });
+
+  it("con el audio suspendido devuelve que no pudo, sin encolar ni dejar temporizadores", async () => {
+    vi.useFakeTimers();
+    const context = new PreviewContext();
+    context.state = "suspended";
+    context.blocked = true;
+    const t = previewing(context);
+    const done = t.player.preview(samples());
+    await vi.advanceTimersByTimeAsync(DEVICE_TIMEOUT_MS);
+    await expect(done).resolves.toBe(false);
+    expect(context.sources).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ["sin Web Audio", () => null],
+    ["si crear el contexto lanza", () => { throw new Error("demasiados contextos"); }],
+  ])("%s devuelve que no pudo, sin lanzar", async (_name, createContext) => {
+    const t = setup({ createContext });
+    await expect(t.player.preview(samples())).resolves.toBe(false);
+    t.player.stopPreview();
+  });
+
+  it("cerrado ya no suena", async () => {
+    const t = previewing();
+    t.player.close();
+    await expect(t.player.preview(samples())).resolves.toBe(false);
+    expect(t.context().sources).toHaveLength(0);
+  });
+});

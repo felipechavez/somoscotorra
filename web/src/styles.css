@@ -865,6 +865,28 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .sound-emoji:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .sound-emoji:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 1px; }
 
+/* Tramo que se añade: forma de onda, deslizadores y escucha. El margen lateral iguala el recorrido de los tiradores. */
+.clip-selector { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; margin: 0 0 0.9rem; padding: 0; border: 0; }
+.clip-selector legend { padding: 0; margin-bottom: 0.25rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.clip-wave { position: relative; height: 4rem; margin: 0 8px; border-radius: var(--r-sm); background: var(--surface-1); color: var(--muted); cursor: pointer; user-select: none; }
+.clip-wave canvas { display: block; width: 100%; height: 100%; }
+/* `pan-y`: con el dedo, en vertical se sigue desplazando el diálogo. */
+.clip-window { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: 6px; background: var(--accent-soft); cursor: grab; touch-action: pan-y; }
+/* Un tramo de 0,1 s mide un par de píxeles: la zona que se puede coger es más ancha. */
+.clip-window::after { content: ""; position: absolute; inset: 0 -10px; }
+.clip-window[data-fixed], .clip-wave[data-disabled], .clip-wave[data-disabled] .clip-window { cursor: default; }
+.clip-wave[data-disabled], .clip-listen[aria-disabled="true"], .clip-range input:disabled { opacity: 0.6; }
+.clip-summary { display: flex; flex-direction: column; margin: 0; font-family: var(--font-mono); font-size: 0.75rem; }
+.clip-range { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 0.8rem; color: var(--muted); }
+/* Sin separación por fuera, el borde de foco no tapa la etiqueta ni se corta a los lados. */
+.clip-range input[type="range"] { width: 100%; min-width: 0; min-height: 2rem; outline-offset: 0; accent-color: var(--accent); }
+.clip-listen { align-self: flex-start; }
+.clip-listen[aria-disabled="true"] { cursor: not-allowed; }
+.clip-note:empty { position: absolute; }
+@media (pointer: coarse) {
+  .clip-range input[type="range"] { min-height: 44px; }
+}
+
 /* Supresión de ruido: interruptor, sensibilidad y medidor (panel de voz y Configuración). */
 .noise-slider { display: flex; align-items: center; gap: 0.75rem; }
 .noise-slider input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }

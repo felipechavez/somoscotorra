@@ -4,24 +4,39 @@ import { Alert } from "../../components/Alert";
 import { Field } from "../../components/Field";
 import { SpeakerIcon } from "../../components/icons";
 import { Modal } from "../../components/Modal";
+import { formatTime, initialClip, totalSteps, type Clip } from "./clip";
+import { ClipSelector } from "./ClipSelector";
 import { MAX_NAME_LENGTH, nameFromFile, SOUND_EMOJIS } from "./names";
-import { prepareSound, SoundFileError, UNREADABLE_TEXT, type PreparedSound } from "./prepareSound";
+import { cutSound, MAX_SOURCE_SAMPLES, openSound, SoundFileError, UNREADABLE_TEXT, type OpenedSound } from "./prepareSound";
 import { UNKNOWN_RESULT_TEXT, unknownResult, UPLOADING_TEXT, type UploadSound } from "./upload";
 
-const seconds = (ms: number) => (ms / 1000).toLocaleString("es", { maximumFractionDigits: 1 });
+import { encodeWav, SAMPLE_RATE, toBase64 } from "./wav";
+
+export const LIMITED_TEXT = "Solo puedes elegir dentro de los 10 primeros minutos.";
+
+/** Lo que dura el archivo, a la décima de segundo. */
+const duration = (samples: number) => formatTime(Math.round((samples * 10) / SAMPLE_RATE) / 10);
+/** La copia del audio se vacía y no solo se deja de usar: así no queda retenida por un estado o un cierre anterior. */
+const release = (sound: OpenedSound | null) => {
+  if (sound) sound.samples = new Float32Array(0);
+};
 
 interface Props {
   upload: UploadSound;
+  deafened: boolean;
+  onPreview: (samples: Float32Array<ArrayBuffer>) => Promise<boolean>;
+  onStopPreview: () => void;
   onAdded: () => void;
   /** También mientras sube: la petición no se retira. */
   onClose: () => void;
 }
 
-/** Alta de un sonido: el archivo se prepara al elegirlo y solo se envía el WAV resultante. */
-export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
+/** Alta de un sonido: el archivo se abre al elegirlo y al enviar solo sale el WAV del tramo elegido. */
+export function AddSoundDialog({ upload, deafened, onPreview, onStopPreview, onAdded, onClose }: Props) {
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState<string | null>(null);
-  const [prepared, setPrepared] = useState<PreparedSound | null>(null);
+  const [audio, setAudio] = useState<{ sound: OpenedSound; clip: Clip } | null>(null);
+  const opened = useRef<OpenedSound | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,6 +56,7 @@ export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      release(opened.current);
     };
   }, []);
 
@@ -59,7 +75,10 @@ export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
   async function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     const current = ++choice.current;
-    setPrepared(null);
+    // Antes de decodificar el nuevo, para que no convivan las dos copias.
+    release(opened.current);
+    opened.current = null;
+    setAudio(null);
     setFileError(null);
     setError(null);
     setPreparing(!!file);
@@ -70,8 +89,11 @@ export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
     proposed.current = proposal;
     setName((typed) => (typed === "" || typed === previous ? proposal : typed));
     try {
-      const result = await prepareSound(file);
-      if (mounted.current && current === choice.current) setPrepared(result);
+      const sound = await openSound(file);
+      if (mounted.current && current === choice.current) {
+        opened.current = sound;
+        setAudio({ sound, clip: initialClip(totalSteps(sound.samples.length)) });
+      }
     } catch (failure) {
       if (mounted.current && current === choice.current) setFileError(failure instanceof SoundFileError ? failure.message : UNREADABLE_TEXT);
     }
@@ -80,14 +102,16 @@ export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending.current || !prepared) return;
+    if (sending.current || !audio) return;
     sending.current = true;
-    // El archivo y los iconos se desactivan: si uno tenía el foco (Enter), pasa al botón para no perderlo.
-    if ((document.activeElement as HTMLInputElement | null)?.type?.match(/^(file|radio)$/)) submitRef.current?.focus();
+    onStopPreview();
+    // El archivo, el tramo y los iconos se desactivan: si uno tenía el foco (Enter), pasa al botón para no perderlo.
+    if ((document.activeElement as HTMLInputElement | null)?.type?.match(/^(file|radio|range)$/)) submitRef.current?.focus();
     setBusy(true);
     setError(null);
     try {
-      await upload({ name, emoji, audio: prepared.audio }, () => mounted.current);
+      const wav = toBase64(encodeWav(cutSound(audio.sound, audio.clip)));
+      await upload({ name, emoji, audio: wav }, () => mounted.current);
       if (mounted.current) onAdded();
     } catch (failure) {
       if (!mounted.current) return;
@@ -105,7 +129,7 @@ export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
           label="Archivo de audio"
           type="file"
           accept="audio/*"
-          hint="Cualquier audio de hasta 10 MB. Se usan sus primeros 5 segundos."
+          hint="Cualquier audio de hasta 10 MB. Después eliges hasta 5 segundos."
           error={audioError}
           disabled={busy}
           aria-describedby={busy ? uploadingId : undefined}
@@ -117,10 +141,22 @@ export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
             ? UPLOADING_TEXT
             : preparing
             ? "Preparando el audio…"
-            : prepared
-              ? `Audio preparado: ${seconds(prepared.durationMs)} s${prepared.trimmed ? " (recortado)" : ""}.`
+            : audio
+              ? `Audio preparado: ${duration(audio.sound.length)}.${audio.sound.length > MAX_SOURCE_SAMPLES ? ` ${LIMITED_TEXT}` : ""}`
               : null}
         </p>
+        {audio && (
+          <ClipSelector
+            sound={audio.sound}
+            clip={audio.clip}
+            onChange={(clip) => setAudio({ sound: audio.sound, clip })}
+            busy={busy}
+            busyReasonId={uploadingId}
+            deafened={deafened}
+            onPreview={onPreview}
+            onStopPreview={onStopPreview}
+          />
+        )}
         <Field
           label="Nombre"
           type="text"
@@ -150,7 +186,7 @@ export function AddSoundDialog({ upload, onAdded, onClose }: Props) {
           {/* Con lo enviado ya no se puede «cancelar»: solo cerrar. */}
           <button type="button" className="secondary" onClick={onClose}>{busy ? "Cerrar" : "Cancelar"}</button>
           {/* `aria-disabled` y no `disabled`: el foco no se pierde mientras se sube. */}
-          <button ref={submitRef} type="submit" disabled={!prepared} aria-disabled={busy || undefined}>{busy ? "Subiendo…" : "Añadir"}</button>
+          <button ref={submitRef} type="submit" disabled={!audio} aria-disabled={busy || undefined}>{busy ? "Subiendo…" : "Añadir"}</button>
         </div>
       </form>
     </Modal>

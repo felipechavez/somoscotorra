@@ -92,12 +92,12 @@ const medida = (page: Page): Promise<Medida> =>
 const reiniciarPico = (page: Page) => page.evaluate(() => void ((window as unknown as { __audio: { pico: number } }).__audio.pico = 0));
 
 /** Espera a que suene por `vez`-ésima vez y comprueba que la señal es el tono de prueba al volumen indicado (0 a 1). */
-async function esperarTono(page: Page, vez: number, volumen = 0.5): Promise<void> {
+async function esperarTono(page: Page, vez: number, volumen = 0.5, tono = 1000): Promise<void> {
   await expect.poll(async () => (await medida(page)).arranques).toBe(vez);
   await expect.poll(async () => (await medida(page)).pico).toBeGreaterThan(AMPLITUD * volumen * 0.9);
   const { pico, hz } = await medida(page);
   expect(pico).toBeLessThan(AMPLITUD * volumen * 1.1);
-  expect(Math.abs(hz - 1000)).toBeLessThan(50);
+  expect(Math.abs(hz - tono)).toBeLessThan(50);
 }
 
 interface Escenario {
@@ -345,7 +345,15 @@ test("con default-src y connect-src impuestas suena sin violaciones, y un <audio
   expect(await violaciones()).toEqual([]);
 
   // Añadir (leer el archivo y decodificarlo) y quitar tampoco necesitan nada que la política no permita.
-  await anadirDesdeElPanel(a!.page, { name: "nuevo.wav", mimeType: "audio/wav", buffer: wavEstereo(1_000) });
+  // La escucha previa tampoco: suena con la política puesta.
+  await anadir(a!.page).click();
+  await elegir(a!.page, { name: "nuevo.wav", mimeType: "audio/wav", buffer: wavEstereo(1_000) });
+  await reiniciarPico(a!.page);
+  await dialogoAlta(a!.page).getByRole("button", { name: "Escuchar" }).click();
+  await expect.poll(async () => (await medida(a!.page)).arranques).toBe(2);
+  await expect.poll(async () => (await medida(a!.page)).pico).toBeGreaterThan(AMPLITUD * 0.5 * 0.9);
+  await enviar(dialogoAlta(a!.page)).click();
+  await expect(anadir(a!.page)).toBeFocused();
   await expect(sonido(a!.page, "nuevo")).toBeVisible();
   await quitarDesdeElPanel(a!.page, "nuevo");
   expect(await violaciones()).toEqual([]);
@@ -528,7 +536,7 @@ test("un administrador añade un archivo de más de 5 s, los demás lo ven sin r
   await expect(panel(a!.page)).toHaveCount(0);
   await elegir(a!.page, original);
   await expect(dialogoAlta(a!.page).getByLabel("Nombre")).toHaveValue("grabacion-original-ficticia");
-  await expect(dialogoAlta(a!.page)).toContainText("Audio preparado: 5 s (recortado).");
+  await expect(dialogoAlta(a!.page)).toContainText("Audio preparado: 7 s.");
   await dialogoAlta(a!.page).getByLabel("Nombre").fill("<b>Sirena</b>");
   await dialogoAlta(a!.page).getByRole("radio", { name: "Sirena" }).check();
   await enviar(dialogoAlta(a!.page)).click();
@@ -746,4 +754,199 @@ test("con la subida retenida se cierra el diálogo, se silencia y se vuelve a ha
   await expect(anadir(a!.page)).toBeEnabled();
   expect(altas).toBe(1);
   expect((await sonidosDe(request, dueno, servidor.id)).map((s) => s.name)).toEqual(["retenido"]);
+});
+
+/** WAV mono a 48 000 Hz hecho de tramos seguidos de distinto tono: `[milisegundos, hercios]`. */
+function wavPorTramos(...tramos: [number, number][]): Buffer {
+  const partes = tramos.map(([ms, hz]) => wavDeTono(ms, hz).subarray(44));
+  const datos = Buffer.concat(partes);
+  const wav = Buffer.concat([wavDeTono(1).subarray(0, 44), datos]);
+  wav.writeUInt32LE(36 + datos.length, 4);
+  wav.writeUInt32LE(datos.length, 40);
+  return wav;
+}
+
+/** Frecuencia del WAV por sus pasos por cero, sin contar los fundidos. */
+function tonoDe(wav: Buffer, desde = 480, hasta = (wav.length - 44) / 2 - 480): number {
+  let subidas = 0;
+  for (let i = desde + 1; i < hasta; i++) if (wav.readInt16LE(44 + (i - 1) * 2) < 0 && wav.readInt16LE(44 + i * 2) >= 0) subidas++;
+  return Math.round((subidas * 48_000) / (hasta - desde));
+}
+
+const deslizador = (page: Page, nombre: string) => dialogoAlta(page).getByRole("slider", { name: nombre, exact: true });
+const resumen = (page: Page) => dialogoAlta(page).locator(".clip-summary");
+const escuchar = (page: Page) => dialogoAlta(page).getByRole("button", { name: "Escuchar" });
+const detener = (page: Page) => dialogoAlta(page).getByRole("button", { name: "Detener" });
+const wavEnviado = (peticion: Request) => Buffer.from((peticion.postDataJSON() as { audio: string }).audio, "base64");
+
+/** Dos en la llamada: `a`, administrador, con el panel abierto; `b`, miembro. */
+async function altaEnLlamada(nuevaSesion: NuevaSesion, request: APIRequestContext): Promise<Escenario> {
+  const datos = await escenario(nuevaSesion, request, 2);
+  const { dueno, servidor, canales: [sala], miembros: [a, b] } = datos;
+  await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+  await entrar(a!, sala!.name);
+  await entrar(b!, sala!.name);
+  await abrirSonidos(a!.page);
+  return datos;
+}
+
+test("se elige con el teclado la parte de otro tono: eso es lo que se envía y lo que suena en los dos", async ({ nuevaSesion, request }) => {
+  const { dueno, servidor, miembros: [a, b] } = await altaEnLlamada(nuevaSesion, request);
+  await anadir(a!.page).click();
+  await elegir(a!.page, { name: "dos-tonos.wav", mimeType: "audio/wav", buffer: wavPorTramos([4_000, 1000], [3_000, 2000]) });
+  await expect(resumen(a!.page)).toHaveText("De 0 s a 5 s · duración: 5 s");
+
+  // «Fin» al final (arrastra «Inicio» hasta los 2 s) e «Inicio» a los 4 s, todo con flechas.
+  await deslizador(a!.page, "Fin").press("End");
+  await expect(deslizador(a!.page, "Fin")).toHaveAttribute("aria-valuetext", "7 segundos");
+  await expect(deslizador(a!.page, "Inicio")).toHaveAttribute("aria-valuetext", "2 segundos");
+  for (let i = 0; i < 40; i++) await deslizador(a!.page, "Inicio").press("ArrowRight");
+  await expect(deslizador(a!.page, "Inicio")).toHaveAttribute("aria-valuetext", "4 segundos");
+  await expect(resumen(a!.page)).toHaveText("De 4 s a 7 s · duración: 3 s");
+
+  const peticion = a!.page.waitForRequest(esAlta);
+  await enviar(dialogoAlta(a!.page)).click();
+  const wav = wavEnviado(await peticion);
+  expect(wav.length).toBe(44 + 3 * 96_000);
+  expect(wav.readInt16LE(44)).toBe(0); // fundido inicial
+  expect(Math.abs(tonoDe(wav) - 2000)).toBeLessThan(5);
+  await expect(anadir(a!.page)).toBeFocused();
+  expect(await sonidosDe(request, dueno, servidor.id)).toMatchObject([{ name: "dos-tonos", durationMs: 3000 }]);
+
+  await sonido(a!.page, "dos-tonos").click();
+  await esperarTono(a!.page, 1, 0.5, 2000);
+  await esperarTono(b!.page, 1, 0.5, 2000);
+});
+
+test("«Escuchar» suena solo en quien añade, sin peticiones, y «Detener», mover el tramo y cerrar lo cortan", async ({ nuevaSesion, request }) => {
+  const { miembros: [a, b] } = await altaEnLlamada(nuevaSesion, request);
+  await anadir(a!.page).click();
+  await elegir(a!.page, { name: "largo.wav", mimeType: "audio/wav", buffer: wavPorTramos([7_000, 1000]) });
+  await expect(escuchar(a!.page)).toBeVisible();
+  const peticiones: string[] = [];
+  a!.page.on("request", (r) => void (r.url().includes("/sounds") && peticiones.push(r.url())));
+  const sonando = async () => (await medida(a!.page)).ahora;
+  const callado = () => expect.poll(sonando, { timeout: 1_000, intervals: [50] }).toBeLessThan(0.01);
+
+  await escuchar(a!.page).click();
+  await expect(detener(a!.page)).toBeFocused();
+  await esperarTono(a!.page, 1);
+  await detener(a!.page).click();
+  await callado();
+  await expect(escuchar(a!.page)).toBeFocused();
+
+  await escuchar(a!.page).click();
+  await expect.poll(sonando).toBeGreaterThan(0.3);
+  await deslizador(a!.page, "Inicio").press("ArrowRight");
+  await callado();
+  await expect(escuchar(a!.page)).toBeVisible();
+
+  // Sin tocar nada, termina solo al acabar el tramo (0,1 s) y el botón vuelve a «Escuchar» con el foco.
+  await deslizador(a!.page, "Fin").press("Home");
+  await escuchar(a!.page).click();
+  await expect(escuchar(a!.page)).toBeFocused();
+  await callado();
+
+  await deslizador(a!.page, "Fin").press("End");
+  await escuchar(a!.page).click();
+  await expect.poll(sonando).toBeGreaterThan(0.3);
+  await a!.page.keyboard.press("Escape");
+  await expect(dialogoAlta(a!.page)).toHaveCount(0);
+  await callado();
+
+  expect(peticiones).toEqual([]);
+  expect(await medida(b!.page)).toMatchObject({ arranques: 0, pico: 0 });
+
+  // La escucha usa el contexto de la llamada: al salir se cierra y no queda otro.
+  await panelVoz(a!.page).getByRole("button", { name: "Desconectar" }).click();
+  await expect.poll(async () => (await medida(a!.page)).contextos).toEqual(["closed"]);
+});
+
+test("con un archivo de más de 15 s, «Zona del archivo» permite llegar al final", async ({ nuevaSesion, request }) => {
+  const { miembros: [a] } = await altaEnLlamada(nuevaSesion, request);
+  await anadir(a!.page).click();
+  await elegir(a!.page, { name: "final.wav", mimeType: "audio/wav", buffer: wavPorTramos([35_000, 1000], [5_520, 2000]) });
+  await expect(dialogoAlta(a!.page)).toContainText("Audio preparado: 40,5 s.");
+  await deslizador(a!.page, "Zona del archivo").press("End");
+  await expect(deslizador(a!.page, "Zona del archivo")).toHaveAttribute("aria-valuetext", "de 25,55 segundos a 40,52 segundos");
+  await deslizador(a!.page, "Fin").press("End");
+  // El último paso es parcial: 40,52 s es el final exacto y el tramo dura 4,97 s.
+  await expect(resumen(a!.page)).toHaveText("De 35,55 s a 40,52 s · duración: 4,97 s");
+  const peticion = a!.page.waitForRequest(esAlta);
+  await enviar(dialogoAlta(a!.page)).click();
+  const wav = wavEnviado(await peticion);
+  expect(wav.length).toBe(44 + (40_520 - 35_550) * 96);
+  expect(Math.abs(tonoDe(wav) - 2000)).toBeLessThan(5);
+  await expect(sonido(a!.page, "final")).toBeVisible();
+});
+
+test.describe("con pantalla táctil", () => {
+  test.use({ hasTouch: true });
+
+  test("a 360 px el selector cabe, el tramo se arrastra con el dedo y el diálogo se desplaza empezando en la forma de onda", async ({ nuevaSesion, request }) => {
+    const { dueno, servidor, canales: [sala], miembros: [a] } = await escenario(nuevaSesion, request, 1);
+    await cambiarRol(request, dueno, servidor.id, a!.id, "Admin");
+    await entrar(a!, sala!.name);
+    await a!.page.setViewportSize({ width: 360, height: 640 });
+    await abrirSonidos(a!.page);
+    await anadir(a!.page).click();
+    await elegir(a!.page, { name: "tactil.wav", mimeType: "audio/wav", buffer: wavPorTramos([20_000, 1000]) });
+
+    const formulario = dialogoAlta(a!.page).locator("form");
+    await expect(deslizador(a!.page, "Zona del archivo")).toBeAttached();
+    expect(await formulario.evaluate((f) => f.scrollWidth - f.clientWidth)).toBeLessThanOrEqual(0);
+    for (const nombre of ["Inicio", "Fin", "Zona del archivo"]) {
+      const caja = (await deslizador(a!.page, nombre).boundingBox())!;
+      expect(caja.height).toBeGreaterThanOrEqual(44);
+      expect(caja.x + caja.width).toBeLessThanOrEqual(360);
+    }
+
+    const forma = dialogoAlta(a!.page).locator(".clip-wave");
+    const tramo = dialogoAlta(a!.page).locator(".clip-window");
+    await forma.scrollIntoViewIfNeeded();
+    const ancho = (await forma.boundingBox())!.width;
+    const cdp = await a!.context.newCDPSession(a!.page);
+    const dedo = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+
+    // Arrastrar en horizontal mueve el tramo entero.
+    let caja = (await tramo.boundingBox())!;
+    const desde = { x: caja.x + caja.width / 2, y: caja.y + caja.height / 2 };
+    await dedo("touchStart", desde.x, desde.y);
+    for (let i = 1; i <= 8; i++) await dedo("touchMove", desde.x + (ancho / 3) * (i / 8), desde.y);
+    await dedo("touchEnd");
+    await expect(resumen(a!.page)).toHaveText(/duración: 5 s$/);
+    await expect.poll(async () => Number(await deslizador(a!.page, "Inicio").inputValue())).toBeGreaterThanOrEqual(90);
+    const trasArrastrar = await resumen(a!.page).textContent();
+
+    // Un toque fuera lo lleva allí.
+    const onda = (await forma.boundingBox())!;
+    // Chromium no genera el `click` del primer toque tras un arrastre inyectado por CDP (también en una página vacía):
+    // se gasta en un texto sin acciones.
+    await dialogoAlta(a!.page).locator(".clip-summary").tap();
+    await a!.page.touchscreen.tap(onda.x + onda.width - 4, onda.y + onda.height / 2);
+    await expect(deslizador(a!.page, "Fin")).toHaveValue("300");
+    expect(await resumen(a!.page).textContent()).not.toBe(trasArrastrar);
+    const trasTocar = await resumen(a!.page).textContent();
+
+    // Desplazar el diálogo empezando sobre la forma de onda (dentro y fuera del tramo) no mueve el tramo.
+    const posicion = () => formulario.evaluate((f) => f.scrollTop);
+    for (const sobre of [tramo, forma]) {
+      await formulario.evaluate((f) => (f.scrollTop = 0));
+      await forma.scrollIntoViewIfNeeded();
+      const antes = await posicion();
+      caja = (await sobre.boundingBox())!;
+      const x = sobre === tramo ? caja.x + caja.width / 2 : caja.x + 20;
+      const y = caja.y + caja.height / 2;
+      await dedo("touchStart", x, y);
+      for (let i = 1; i <= 10; i++) await dedo("touchMove", x, y - i * 12);
+      await dedo("touchEnd");
+      await expect.poll(posicion).toBeGreaterThan(antes + 40);
+      expect(await resumen(a!.page).textContent()).toBe(trasTocar);
+    }
+
+    await enviar(dialogoAlta(a!.page)).scrollIntoViewIfNeeded();
+    await expect(enviar(dialogoAlta(a!.page))).toBeInViewport();
+    await expect(dialogoAlta(a!.page).getByRole("button", { name: "Cancelar" })).toBeInViewport();
+  });
 });

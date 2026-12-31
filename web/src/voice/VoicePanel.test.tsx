@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { soundsApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import { ServersContext } from "../pages/ServersContext";
@@ -19,7 +19,9 @@ const session = {
 const defaults = { ...session };
 const noop = vi.fn();
 const resumeSounds = vi.hoisted(() => vi.fn());
-vi.mock("./soundboard/useSoundPlayback", () => ({ useSoundPlayback: () => ({ resume: resumeSounds }) }));
+vi.mock("./soundboard/useSoundPlayback", () => ({
+  useSoundPlayback: () => ({ resume: resumeSounds, preview: async () => true, stopPreview: () => undefined }),
+}));
 
 vi.mock("./VoiceContext", () => ({
   useVoice: () => ({
@@ -29,12 +31,16 @@ vi.mock("./VoiceContext", () => ({
 }));
 vi.mock("./soundboard/prepareSound", async (original) => ({
   ...(await original<typeof import("./soundboard/prepareSound")>()),
-  prepareSound: async () => ({ audio: "AAAA", durationMs: 1000, trimmed: false }),
+  openSound: async () => ({ samples: new Float32Array(48_000), length: 48_000 }),
 }));
 // Los sonidos del panel (botón y reproducción) tienen sus propias pruebas; aquí no hay conexión de tiempo real.
 vi.mock("../realtime/RealtimeContext", () => ({ useRealtimeEvent: () => undefined }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", displayName: "Usuario Ficticio" } }) }));
 
+beforeEach(() => {
+  // jsdom no dibuja: sin contexto 2D la forma de onda se queda en blanco.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+});
 afterEach(() => {
   cleanup();
   Object.assign(session, defaults);

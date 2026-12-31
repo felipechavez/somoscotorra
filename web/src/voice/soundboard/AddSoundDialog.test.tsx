@@ -3,22 +3,41 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { soundsApi } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { AddSoundDialog } from "./AddSoundDialog";
-import { prepareSound, SoundFileError, TOO_BIG_TEXT, UNREADABLE_TEXT, type PreparedSound } from "./prepareSound";
+import { AddSoundDialog, LIMITED_TEXT } from "./AddSoundDialog";
+import { initialClip, totalSteps } from "./clip";
+import { cutSound, MAX_SOURCE_SAMPLES, openSound, SoundFileError, TOO_BIG_TEXT, UNREADABLE_TEXT, type OpenedSound } from "./prepareSound";
 import { UNKNOWN_RESULT_TEXT, uploadFailureText, UPLOADING_TEXT, type UploadSound } from "./upload";
+import * as wav from "./wav";
 
-vi.mock("./prepareSound", async (original) => ({ ...(await original<typeof import("./prepareSound")>()), prepareSound: vi.fn() }));
+vi.mock("./prepareSound", async (original) => ({ ...(await original<typeof import("./prepareSound")>()), openSound: vi.fn() }));
+vi.mock("./wav", async (original) => {
+  const real = await original<typeof import("./wav")>();
+  return { ...real, encodeWav: vi.fn(real.encodeWav) };
+});
 
-const prepare = vi.mocked(prepareSound);
-const READY: PreparedSound = { audio: "AAAA", durationMs: 5000, trimmed: true };
+const open = vi.mocked(openSound);
+/** 7 s de un valor constante; uno nuevo cada vez, porque el diálogo lo vacía al soltarlo. */
+const opened = (seconds = 7, value = 0.5): OpenedSound => ({
+  samples: new Float32Array(seconds * 48_000).fill(value),
+  length: seconds * 48_000,
+});
+/** El cuerpo que sale sin tocar el tramo. */
+const initialAudio = (seconds = 7, value = 0.5) => {
+  const sound = opened(seconds, value);
+  return wav.toBase64(wav.encodeWav(cutSound(sound, initialClip(totalSteps(sound.length)))));
+};
+const onPreview = vi.fn(async () => true);
+const onStopPreview = vi.fn();
 const onAdded = vi.fn();
 const onClose = vi.fn();
 let create: ReturnType<typeof vi.fn<typeof soundsApi.create>>;
 
 beforeEach(() => {
+  // jsdom no dibuja: sin contexto 2D la forma de onda se queda en blanco.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   create = vi.spyOn(soundsApi, "create").mockResolvedValue({ id: "n", name: "x", emoji: null, durationMs: 5000 });
-  prepare.mockReset().mockResolvedValue(READY);
-  for (const mock of [onAdded, onClose]) mock.mockClear();
+  open.mockReset().mockImplementation(async () => opened());
+  for (const mock of [onAdded, onClose, onPreview, onStopPreview]) mock.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -31,12 +50,12 @@ const upload: UploadSound = async (sound, watched) => {
   await soundsApi.create("s1", sound);
 };
 
-const view = () =>
-  render(
-    <StrictMode>
-      <AddSoundDialog upload={upload} onAdded={onAdded} onClose={onClose} />
-    </StrictMode>,
-  );
+const dialogElement = (deafened = false) => (
+  <StrictMode>
+    <AddSoundDialog upload={upload} deafened={deafened} onPreview={onPreview} onStopPreview={onStopPreview} onAdded={onAdded} onClose={onClose} />
+  </StrictMode>
+);
+const view = () => render(dialogElement());
 const fileInput = () => screen.getByLabelText("Archivo de audio") as HTMLInputElement;
 const nameInput = () => screen.getByLabelText("Nombre") as HTMLInputElement;
 const submitButton = () => screen.getByRole("button", { name: /^(Añadir|Subiendo…)$/ }) as HTMLButtonElement;
@@ -70,9 +89,9 @@ describe("diálogo de alta", () => {
     view();
     await choose("bocina ficticia.mp3");
     expect(nameInput().value).toBe("bocina ficticia");
-    expect(screen.getByText("Audio preparado: 5 s (recortado).").getAttribute("role")).toBe("status");
+    expect(screen.getByText("Audio preparado: 7 s.").getAttribute("role")).toBe("status");
     await submit();
-    expect(create).toHaveBeenCalledExactlyOnceWith("s1", { name: "bocina ficticia", emoji: null, audio: "AAAA" });
+    expect(create).toHaveBeenCalledExactlyOnceWith("s1", { name: "bocina ficticia", emoji: null, audio: initialAudio() });
     expect(onAdded).toHaveBeenCalledTimes(1);
   });
 
@@ -86,11 +105,11 @@ describe("diálogo de alta", () => {
     expect(nameInput().value).toBe("Mi nombre");
     fireEvent.click(screen.getByRole("radio", { name: "Trompeta" }));
     await submit();
-    expect(create.mock.calls[0]![1]).toEqual({ name: "Mi nombre", emoji: "🎺", audio: "AAAA" });
+    expect(create.mock.calls[0]![1]).toEqual({ name: "Mi nombre", emoji: "🎺", audio: initialAudio() });
   });
 
   it.each([TOO_BIG_TEXT, UNREADABLE_TEXT])("un archivo que no sirve lo explica y no pide nada: %s", async (text) => {
-    prepare.mockRejectedValueOnce(new SoundFileError(text));
+    open.mockRejectedValueOnce(new SoundFileError(text));
     view();
     await choose();
     expect(screen.getByRole("alert").textContent).toBe(text);
@@ -101,29 +120,29 @@ describe("diálogo de alta", () => {
   });
 
   it("mientras prepara no se puede enviar y solo cuenta el último archivo elegido", async () => {
-    const first = deferred<PreparedSound>();
-    const second = deferred<PreparedSound>();
-    prepare.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const first = deferred<OpenedSound>();
+    const second = deferred<OpenedSound>();
+    open.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     view();
     await choose("uno.wav");
     expect(screen.getByText("Preparando el audio…")).toBeTruthy();
     await submit();
     await choose("dos.wav");
-    await act(async () => second.resolve({ ...READY, audio: "DOS" }));
-    await act(async () => first.resolve({ ...READY, audio: "UNO" }));
+    await act(async () => second.resolve(opened(2, 0.25)));
+    await act(async () => first.resolve(opened(3, 0.75)));
     await submit();
-    expect(create).toHaveBeenCalledExactlyOnceWith("s1", expect.objectContaining({ audio: "DOS" }));
+    expect(create).toHaveBeenCalledExactlyOnceWith("s1", expect.objectContaining({ audio: initialAudio(2, 0.25) }));
   });
 
   it("cancelar mientras prepara no envía nada, aunque termine después", async () => {
-    const pending = deferred<PreparedSound>();
-    prepare.mockReturnValueOnce(pending.promise);
+    const pending = deferred<OpenedSound>();
+    open.mockReturnValueOnce(pending.promise);
     const rendered = view();
     await choose();
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(onClose).toHaveBeenCalledTimes(1);
     rendered.unmount();
-    await act(async () => pending.resolve(READY));
+    await act(async () => pending.resolve(opened()));
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -252,12 +271,110 @@ describe("diálogo de alta", () => {
 
   it("no escribe nada en la consola, tampoco al fallar", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
-    prepare.mockRejectedValueOnce(new SoundFileError(UNREADABLE_TEXT));
+    open.mockRejectedValueOnce(new SoundFileError(UNREADABLE_TEXT));
     create.mockRejectedValueOnce(new ApiError(500, "Error", "Error del servidor."));
     view();
     await choose();
     await choose();
     await submit();
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("diálogo de alta: tramo", () => {
+  const move = (name: string, value: number) => fireEvent.change(screen.getByRole("slider", { name }), { target: { value: String(value) } });
+  const listenButton = () => screen.getByRole("button", { name: /^(Escuchar|Detener)$/ });
+  const sent = () => create.mock.calls[0]![1].audio;
+  const played = () => wav.toBase64(wav.encodeWav((onPreview.mock.calls[0] as unknown as [Float32Array])[0]));
+
+  it("mover el tramo no codifica ni cambia la línea de estado; se envía lo que se escucha", async () => {
+    view();
+    await choose();
+    const encode = vi.mocked(wav.encodeWav);
+    encode.mockClear();
+    const status = () => document.querySelector(".add-sound-status")!.textContent;
+    const before = status();
+    move("Inicio", 20);
+    move("Fin", 60);
+    expect(encode).not.toHaveBeenCalled();
+    expect(status()).toBe(before);
+    await act(async () => void fireEvent.click(listenButton()));
+    await submit();
+    expect(sent()).toBe(played());
+    expect(Buffer.from(sent(), "base64")).toHaveLength(44 + 96_000 * 2);
+  });
+
+  it("enviar corta la escucha y el foco del tramo pasa al botón", async () => {
+    create.mockReturnValueOnce(deferred<never>().promise);
+    view();
+    await choose();
+    screen.getByRole("slider", { name: "Inicio" }).focus();
+    onStopPreview.mockClear();
+    await submit();
+    expect(onStopPreview).toHaveBeenCalled();
+    expect(document.activeElement).toBe(submitButton());
+  });
+
+  it("elegir otro archivo corta la escucha, suelta la copia anterior antes de abrirlo y vuelve al tramo inicial", async () => {
+    const first = opened();
+    const second = deferred<OpenedSound>();
+    open.mockResolvedValueOnce(first).mockReturnValueOnce(second.promise);
+    view();
+    await choose("uno.wav");
+    move("Inicio", 20);
+    await act(async () => void fireEvent.click(listenButton()));
+    onStopPreview.mockClear();
+    await choose("dos.wav");
+    expect(onStopPreview).toHaveBeenCalled();
+    expect(first.samples).toHaveLength(0);
+    expect(screen.queryByRole("slider")).toBeNull();
+    await act(async () => second.resolve(opened(8)));
+    expect((screen.getByRole("slider", { name: "Inicio" }) as HTMLInputElement).value).toBe("0");
+  });
+
+  it("al cerrar el diálogo suelta la copia y corta la escucha", async () => {
+    const sound = opened();
+    open.mockResolvedValueOnce(sound);
+    const rendered = view();
+    await choose();
+    onStopPreview.mockClear();
+    rendered.unmount();
+    expect(onStopPreview).toHaveBeenCalled();
+    expect(sound.samples).toHaveLength(0);
+  });
+
+  it("tras un error de la API se conserva el tramo y se envía el mismo", async () => {
+    create.mockRejectedValueOnce(new ApiError(400, "Error", "No válido", { name: ["Nombre no válido."] }));
+    view();
+    await choose();
+    move("Inicio", 20);
+    await submit();
+    expect((screen.getByRole("slider", { name: "Inicio" }) as HTMLInputElement).value).toBe("20");
+    await submit();
+    expect(create.mock.calls[1]![1].audio).toBe(sent());
+  });
+
+  it("mientras sube, «Escuchar» se describe con el aviso de la subida", async () => {
+    create.mockReturnValueOnce(deferred<never>().promise);
+    view();
+    await choose();
+    expect(listenButton().getAttribute("aria-describedby")).toBeNull();
+    await submit();
+    expect(document.getElementById(listenButton().getAttribute("aria-describedby")!)!.textContent).toBe(UPLOADING_TEXT);
+  });
+
+  it("ensordecerse con el diálogo abierto desactiva «Escuchar»", async () => {
+    const rendered = view();
+    await choose();
+    rendered.rerender(dialogElement(true));
+    expect(listenButton().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("de un archivo de más de 10 minutos lo dice", async () => {
+    open.mockResolvedValueOnce({ samples: new Float32Array(MAX_SOURCE_SAMPLES), length: 725 * 48_000 });
+    view();
+    await choose();
+    expect(screen.getByText(`Audio preparado: 12 min 5 s. ${LIMITED_TEXT}`)).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Zona del archivo" })).toBeTruthy();
   });
 });

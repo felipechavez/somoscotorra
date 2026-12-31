@@ -137,7 +137,15 @@ export function VoicePanel() {
                 <span className="visually-hidden">{shareLabel}</span>
               </button>
             )}
-            <Soundboard key={session.channelId} session={session} serverMuted={micBlocked} onPress={sounds.resume} uploads={uploads} />
+            <Soundboard
+              key={session.channelId}
+              session={session}
+              serverMuted={micBlocked}
+              onPress={sounds.resume}
+              onPreview={sounds.preview}
+              onStopPreview={sounds.stopPreview}
+              uploads={uploads}
+            />
             {expandButton}
             <button type="button" className="dock-btn dock-leave ghost" aria-label="Desconectar" title="Desconectar" onClick={leave}>
               <HangUpIcon />
