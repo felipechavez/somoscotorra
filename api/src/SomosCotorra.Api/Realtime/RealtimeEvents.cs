@@ -36,8 +36,9 @@ namespace SomosCotorra.Api.Realtime;
 /// ninguno, solo a sus propias conexiones. No lleva el correo.</item>
 /// <item>SoundsChanged: <see cref="SoundsChangedEvent"/> {serverId}. Se ha añadido o borrado un sonido del servidor: el cliente
 /// vuelve a pedir la lista.</item>
-/// <item>SoundPlayed: <see cref="SoundPlayedEvent"/> {serverId, channelId, soundId}. Alguien ha pulsado un sonido: llega solo a las
-/// conexiones de los participantes de ese canal de voz que siguen siendo miembros, incluido quien pulsa. No dice quién ha sido.</item>
+/// <item>SoundPlayed: <see cref="SoundPlayedEvent"/> {serverId, channelId, soundId, userId}. Alguien ha pulsado un sonido: llega solo a las
+/// conexiones de los participantes de ese canal de voz que siguen siendo miembros, incluido quien pulsa. <c>userId</c> es quien
+/// pulsa, tomado de la sesión.</item>
 /// </list>
 /// Métodos del cliente (invocables): <c>Typing(serverId, channelId)</c>.
 /// </summary>
@@ -64,7 +65,7 @@ public static class ChatEvents
 
 public sealed record UserUpdatedEvent(Guid UserId, string DisplayName, Guid? AvatarId);
 public sealed record SoundsChangedEvent(Guid ServerId);
-public sealed record SoundPlayedEvent(Guid ServerId, Guid ChannelId, Guid SoundId);
+public sealed record SoundPlayedEvent(Guid ServerId, Guid ChannelId, Guid SoundId, Guid UserId);
 public sealed record ReadyEvent(IReadOnlyList<Guid> ServerIds);
 public sealed record UserRef(Guid Id, string DisplayName);
 public sealed record MessageEvent(Guid ServerId, MessageDto Message);

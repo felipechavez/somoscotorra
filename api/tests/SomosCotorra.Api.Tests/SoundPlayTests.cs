@@ -108,13 +108,17 @@ public class SoundPlayTests(ApiFactory factory)
         await using var second = await HubProbe.ConnectAsync(factory, w.Member);
         await using var admin = await HubProbe.ConnectAsync(factory, w.Admin);
         await using var owner = await HubProbe.ConnectAsync(factory, w.Owner);
-        var payload = new SoundPlayedEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var payload = new SoundPlayedEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
 
         await factory.Services.GetRequiredService<RealtimeNotifier>()
             .PublishToUsersAsync([w.Member.UserId, w.Admin.UserId], ChatEvents.SoundPlayed, payload);
 
         foreach (var probe in new[] { first, second, admin })
-            await Assert.That((await probe.WaitForAsync(ChatEvents.SoundPlayed)).GetProperty("soundId").GetGuid()).IsEqualTo(payload.SoundId);
+        {
+            var received = await probe.WaitForAsync(ChatEvents.SoundPlayed);
+            await Assert.That(received.GetProperty("soundId").GetGuid()).IsEqualTo(payload.SoundId);
+            await Assert.That(received.GetProperty("userId").GetGuid()).IsEqualTo(payload.UserId);
+        }
         await Assert.That(await SoundsReceivedAsync(factory, owner, w.Owner.UserId)).IsEqualTo(0);
     }
 
@@ -208,7 +212,7 @@ public class SoundPlayTests(ApiFactory factory)
     // ---- Reproducir ----
 
     [Test]
-    public async Task Los_del_canal_lo_reciben_incluido_quien_pulsa_y_el_evento_no_dice_quien()
+    public async Task Los_del_canal_lo_reciben_incluido_quien_pulsa_y_el_evento_dice_quien()
     {
         var r = await RoomAsync(factory, Who.Member, Who.Admin);
         var w = r.World;
@@ -222,7 +226,8 @@ public class SoundPlayTests(ApiFactory factory)
         foreach (var probe in new[] { member, secondTab, admin })
         {
             var payload = await probe.WaitForAsync(ChatEvents.SoundPlayed);
-            await Assert.That(payload.EnumerateObject().Select(p => p.Name)).IsEquivalentTo(new[] { "serverId", "channelId", "soundId" });
+            await Assert.That(payload.EnumerateObject().Select(p => p.Name)).IsEquivalentTo(new[] { "serverId", "channelId", "soundId", "userId" });
+            await Assert.That(payload.GetProperty("userId").GetGuid()).IsEqualTo(w.Member.UserId);
             await Assert.That(payload.GetProperty("serverId").GetGuid()).IsEqualTo(w.ServerId);
             await Assert.That(payload.GetProperty("channelId").GetGuid()).IsEqualTo(r.ChannelId);
             await Assert.That(payload.GetProperty("soundId").GetGuid()).IsEqualTo(r.SoundId);
@@ -246,7 +251,44 @@ public class SoundPlayTests(ApiFactory factory)
 
         var payload = await member.WaitForAsync(ChatEvents.SoundPlayed);
         await Assert.That(payload.GetProperty("channelId").GetGuid()).IsEqualTo(encrypted);
+        await Assert.That(payload.GetProperty("userId").GetGuid()).IsEqualTo(w.Member.UserId);
         await Assert.That(await SoundsReceivedAsync(factory, admin, w.Admin.UserId)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Cada_pulsacion_dice_su_autor_y_quien_pulsa_con_dos_pestanas_lo_recibe_en_las_dos()
+    {
+        var r = await RoomAsync(factory, Who.Member, Who.Admin);
+        var w = r.World;
+        await using var member = await HubProbe.ConnectAsync(factory, w.Member);
+        await using var secondTab = await HubProbe.ConnectAsync(factory, w.Member);
+        await using var admin = await HubProbe.ConnectAsync(factory, w.Admin);
+
+        foreach (var who in new[] { w.Member, w.Admin })
+        {
+            await Expect(Play(r, who), HttpStatusCode.NoContent);
+            foreach (var probe in new[] { member, secondTab, admin })
+                await probe.WaitForAsync(ChatEvents.SoundPlayed, p => p.GetProperty("userId").GetGuid() == who.UserId);
+        }
+
+        foreach (var (probe, userId) in new[] { (member, w.Member.UserId), (secondTab, w.Member.UserId), (admin, w.Admin.UserId) })
+            await Assert.That(await SoundsReceivedAsync(factory, probe, userId)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task El_autor_sale_de_la_sesion_aunque_el_cliente_mande_otro_y_fuera_del_canal_no_llega()
+    {
+        var r = await RoomAsync(factory, Who.Member, Who.Admin);
+        var w = r.World;
+        await using var admin = await HubProbe.ConnectAsync(factory, w.Admin);
+        await using var owner = await HubProbe.ConnectAsync(factory, w.Owner); // miembro, fuera de la llamada
+
+        await Expect(w.Member.Post($"{PlayUrl(w, r.SoundId)}?userId={w.Owner.UserId}", new { userId = w.Owner.UserId }), HttpStatusCode.NoContent);
+
+        var payload = await admin.WaitForAsync(ChatEvents.SoundPlayed);
+        await Assert.That(payload.GetProperty("userId").GetGuid()).IsEqualTo(w.Member.UserId);
+        await Assert.That(await SoundsReceivedAsync(factory, owner, w.Owner.UserId)).IsEqualTo(0);
+        await Assert.That(factory.Logs).DoesNotContain(l => l.Contains(w.Member.Email));
     }
 
     [Test]

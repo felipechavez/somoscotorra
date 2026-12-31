@@ -207,7 +207,7 @@ public static class SoundEndpoints
         var inChannel = participants.Select(p => p.UserId).ToList();
         var recipients = await db.Members.AsNoTracking().Where(m => m.ServerId == serverId && inChannel.Contains(m.UserId))
             .Select(m => m.UserId).ToListAsync(ct);
-        await notifier.PublishToUsersAsync(recipients, ChatEvents.SoundPlayed, new SoundPlayedEvent(serverId, channelId, soundId));
+        await notifier.PublishToUsersAsync(recipients, ChatEvents.SoundPlayed, new SoundPlayedEvent(serverId, channelId, soundId, userId));
         return Results.NoContent();
     }
 
