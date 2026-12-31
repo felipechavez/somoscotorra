@@ -90,7 +90,11 @@ class FakeRoom extends EventEmitter {
     setScreenShareEnabled: async (on: boolean, capture?: unknown, publish?: unknown) => {
       this.screenCalls.push([on, capture, publish]);
       if (on) {
-        if (this.screenError) throw this.screenError;
+        if (this.screenError) {
+          // Como el SDK: avisa del fallo de captura antes de rechazar; la pantalla no tiene `kind`.
+          this.emit(RoomEvent.MediaDevicesError, this.screenError, undefined);
+          throw this.screenError;
+        }
         const make = (source: Track.Source, kind: Track.Kind): FakePublication => ({
           source, kind, trackSid: `local-${source}`, isDesired: true, setSubscribed: vi.fn(),
           track: { mediaStreamTrack: new FakeMediaTrack(), attach: vi.fn(), detach: vi.fn(), kind, sid: `local-${source}` },
@@ -124,7 +128,10 @@ class FakeRoom extends EventEmitter {
       if (!on && this.micDisableSilent) return;
       if (this.micGate && !on) await this.micGate.promise;
       if (!on && this.micDisableFails) throw new Error("no se pudo cortar");
-      if (on && this.micEnableError) throw this.micEnableError;
+      if (on && this.micEnableError) {
+        this.emit(RoomEvent.MediaDevicesError, this.micEnableError, "audioinput");
+        throw this.micEnableError;
+      }
       this.micEnabled = on;
       if (on) this.micTrack = new FakeMediaTrack();
     },
@@ -524,6 +531,14 @@ describe("VoiceController: pantalla compartida", () => {
     });
     await controller.toggleScreenShare();
     expect(controller.getSnapshot()).toMatchObject({ screenSharing: false, screenPending: false, screenNotice: null, error: null, status: "connected" });
+    // Tampoco es un fallo del micrófono, que sigue abierto.
+    expect(controller.getSnapshot()).toMatchObject({ notice: null, listenOnly: false, muted: false });
+  });
+
+  it("un error del micrófono con la sala conectada deja el aviso de micrófono", async () => {
+    const { controller, room } = await connected();
+    room.emit(RoomEvent.MediaDevicesError, Object.assign(new Error("x"), { name: "NotAllowedError" }), "audioinput");
+    expect(controller.getSnapshot()?.notice).toMatch(/permiso para usar el micrófono/);
   });
 
   it("un fallo real al iniciar deja un aviso discreto y se puede reintentar", async () => {
@@ -533,6 +548,7 @@ describe("VoiceController: pantalla compartida", () => {
     await controller.toggleScreenShare();
     expect(controller.getSnapshot()?.screenNotice).toMatch(/No se pudo compartir/);
     expect(controller.getSnapshot()?.error).toBeNull();
+    expect(controller.getSnapshot()?.notice).toBeNull();
 
     room.screenError = null;
     await controller.toggleScreenShare();

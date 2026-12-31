@@ -17,6 +17,13 @@ services:
       Auth__CookieSecure: ${AUTH_COOKIE_SECURE:?definelo-en-infra-env-false-solo-en-desarrollo-http}
       Database__MigrateOnStartup: "true"
       RateLimiting__Enabled: ${RATE_LIMITING_ENABLED:-true}
+      # Sonidos por servidor (plan 021). Opcionales: sin definirlas, o vacías, valen 24 sonidos, 5 pulsaciones por persona y
+      # 10 por canal cada 10 s. Un valor que no sea un entero positivo impide que la API arranque.
+      Sounds__MaxPerServer: ${SOUNDS_MAX_PER_SERVER:-24}
+      RateLimiting__SoundPlayPermitLimit: ${RATE_LIMITING_SOUND_PLAY_PERMIT_LIMIT:-5}
+      RateLimiting__SoundPlayWindowSeconds: ${RATE_LIMITING_SOUND_PLAY_WINDOW_SECONDS:-10}
+      Sounds__ChannelPlayPermitLimit: ${SOUNDS_CHANNEL_PLAY_PERMIT_LIMIT:-10}
+      Sounds__ChannelPlayWindowSeconds: ${SOUNDS_CHANNEL_PLAY_WINDOW_SECONDS:-10}
       Redis__ConnectionString: "redis:6379,password=${REDIS_PASSWORD:?definelo-en-infra-env}"
       S3__Endpoint: http://minio:9000
       # Host que ve el navegador: las URL prefirmadas se firman para él.

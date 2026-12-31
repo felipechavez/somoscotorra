@@ -52,6 +52,11 @@ Keycloak (opcional, perfil `idp`): las variables `KEYCLOAK_*`, `OIDC_CLIENT_SECR
 `COMPOSE_PROFILES` de `infra/env.prod.example` se dejan vacías o comentadas hasta el corte; ver «Keycloak» y «Transición a Keycloak y vuelta
 atrás». Un `infra/.env` anterior a Keycloak sigue valiendo tal cual.
 
+Opcionales: los límites de los sonidos por servidor, `SOUNDS_MAX_PER_SERVER` (24), `RATE_LIMITING_SOUND_PLAY_PERMIT_LIMIT`
+y `RATE_LIMITING_SOUND_PLAY_WINDOW_SECONDS` (5 pulsaciones por persona cada 10 s) y `SOUNDS_CHANNEL_PLAY_PERMIT_LIMIT` y
+`SOUNDS_CHANNEL_PLAY_WINDOW_SECONDS` (10 por canal de voz cada 10 s). Sin definirlas o vacías valen esos valores; uno que no sea
+un entero positivo impide que la API arranque. Ver [docs/referencia.md](../docs/referencia.md) («Sonidos (API)»).
+
 Opcional: `COTORRA_DESKTOP_DIR` (ruta absoluta en el host) es el directorio de las releases de la app de escritorio; ver
 «Cliente de escritorio: releases del auto-update». Por defecto, `infra/desktop-releases/` (ignorado por git; Docker lo crea vacío
 si no existe).
@@ -1130,7 +1135,7 @@ frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
   panel muestra «No se pudo activar la supresión de ruido: se usa la del navegador.».
 - `connect-src`: API y SignalR (mismo origen; `wss://APP_DOMAIN` por los navegadores que no cubren `wss` con `'self'`),
   la señalización de LiveKit (`wss`, y `https` porque `livekit-client` consulta `/rtc/v1/validate` por HTTPS al fallar o
-  reintentar la conexión) y MinIO (PUT de las subidas prefirmadas). Los medios viajan por WebRTC (UDP/TCP/TURN), que la
+  reintentar la conexión) y MinIO (PUT de las subidas prefirmadas y GET con `fetch` del audio de los sonidos por servidor). Los medios viajan por WebRTC (UDP/TCP/TURN), que la
   CSP no controla.
 - `img-src`: las imágenes adjuntas se muestran desde MinIO por URL prefirmada. No hacen falta `blob:` ni `data:`.
 - Audio y vídeo de la sala se pintan con `MediaStream` (`srcObject`), que no pasa por `media-src`.

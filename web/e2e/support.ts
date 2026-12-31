@@ -234,6 +234,42 @@ export async function cambiarSilencioDeServidor(request: APIRequestContext, mode
   await comprobar(silenciar ? await request.put(url, { headers }) : await request.delete(url, { headers }), "No se pudo cambiar el silencio de servidor");
 }
 
+/** WAV como el que exige la API (PCM de 16 bits, mono, 48 000 Hz, cabecera de 44 bytes) con un tono ficticio. */
+export function wavDeTono(ms: number, hz = 1000, amplitud = 0.8): Buffer {
+  const muestras = 48 * ms;
+  const wav = Buffer.alloc(44 + muestras * 2);
+  wav.write("RIFF", 0, "ascii");
+  wav.writeUInt32LE(36 + muestras * 2, 4);
+  wav.write("WAVEfmt ", 8, "ascii");
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); // PCM
+  wav.writeUInt16LE(1, 22); // mono
+  wav.writeUInt32LE(48_000, 24);
+  wav.writeUInt32LE(96_000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36, "ascii");
+  wav.writeUInt32LE(muestras * 2, 40);
+  for (let i = 0; i < muestras; i++) wav.writeInt16LE(Math.round(Math.sin((2 * Math.PI * hz * i) / 48_000) * amplitud * 32_767), 44 + i * 2);
+  return wav;
+}
+
+/** Añade un sonido al panel del servidor por la API (solo Admin o propietario). */
+export async function crearSonido(
+  request: APIRequestContext,
+  usuario: Usuario,
+  serverId: string,
+  nombre: string,
+  { emoji = null, ms = 1500 }: { emoji?: string | null; ms?: number } = {},
+): Promise<{ id: string; name: string }> {
+  const respuesta = await request.post(`/api/servers/${serverId}/sounds`, {
+    headers: autorizacion(usuario.token),
+    data: { name: nombre, emoji, audio: wavDeTono(ms).toString("base64") },
+  });
+  await comprobar(respuesta, "No se pudo crear el sonido de prueba");
+  return (await respuesta.json()) as { id: string; name: string };
+}
+
 /** Estado HTTP de aceptar una invitación (para comprobar que una invitación revocada ya no sirve). */
 export async function aceptarInvitacion(request: APIRequestContext, usuario: Usuario, codigo: string): Promise<number> {
   return (await request.post(`/api/invites/${encodeURIComponent(codigo)}/accept`, { headers: autorizacion(usuario.token) })).status();

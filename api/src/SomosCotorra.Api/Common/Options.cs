@@ -127,6 +127,10 @@ public sealed class RateLimitingOptions
     public int VoiceStatePermitLimit { get; set; } = 120;
     public int VoiceStateWindowSeconds { get; set; } = 60;
 
+    /// <summary>Reproducir sonidos (plan 021): máximo por usuario y ventana. El del canal está en <see cref="SoundOptions"/>.</summary>
+    public int SoundPlayPermitLimit { get; set; } = 5;
+    public int SoundPlayWindowSeconds { get; set; } = 10;
+
     /// <summary>Contraseña, correo, cierre de sesiones, borrado de cuenta y avatar: máximo por usuario y ventana.</summary>
     public int AccountPermitLimit { get; set; } = 10;
     public int AccountWindowSeconds { get; set; } = 60;
@@ -255,6 +259,19 @@ public sealed class AvatarOptions
     /// <summary>Tamaño máximo del cuerpo de PUT /api/me/avatar. El cliente recorta a 256 px, así que 512 KB sobra.</summary>
     public long MaxSizeBytes { get; set; } = 512L * 1024;
     public int DownloadUrlMinutes { get; set; } = 60;
+}
+
+public sealed class SoundOptions
+{
+    public const string Section = "Sounds";
+
+    /// <summary>Máximo de sonidos por servidor.</summary>
+    public int MaxPerServer { get; set; } = 24;
+    public int DownloadUrlMinutes { get; set; } = 5;
+
+    /// <summary>Reproducciones por canal y ventana, contadas entre todas las instancias.</summary>
+    public int ChannelPlayPermitLimit { get; set; } = 10;
+    public int ChannelPlayWindowSeconds { get; set; } = 10;
 }
 
 public sealed class LiveKitOptions

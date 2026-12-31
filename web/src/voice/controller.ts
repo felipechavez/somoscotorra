@@ -971,8 +971,9 @@ export class VoiceController {
       .on(RoomEvent.MediaDevicesChanged, () => {
         if (live()) void this.refreshDevices(room, this.generation);
       })
-      .on(RoomEvent.MediaDevicesError, (error: Error) => {
-        if (live()) this.patch({ notice: micErrorText(error) });
+      .on(RoomEvent.MediaDevicesError, (error: Error, kind?: MediaDeviceKind) => {
+        // El SDK también lo emite al fallar o cancelarse la captura de pantalla (sin `kind`).
+        if (live() && kind === "audioinput") this.patch({ notice: micErrorText(error) });
       });
   }
 

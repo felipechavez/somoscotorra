@@ -756,6 +756,9 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .app-main > .voice-panel { margin: 0 12px 12px; max-width: 22rem; }
 .voice-panel p { margin: 0; }
 .voice-controls { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* Con el botón de sonidos son seis: en la barra de 272 px solo caben con 28 px de mínimo y 2 px de separación. */
+.voice-controls:has(.dock-sounds) { gap: 2px; }
+.voice-controls:has(.dock-sounds) .dock-btn { flex-basis: 28px; min-width: 28px; }
 /* Panel expandido: si no cabe, se desplaza esta parte y la fila de botones sigue a la vista. */
 .voice-panel:has(.voice-details) { max-height: 60vh; }
 .voice-details { flex: 0 1 auto; min-height: 3rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem; margin: -4px; padding: 4px; /* hueco para el contorno de foco, que el desplazamiento recortaría */ }
@@ -815,6 +818,96 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
 .dock-text { align-self: flex-start; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-family: var(--font-mono); font-size: 11px; font-weight: 400; text-decoration: underline; }
 .dock-text:hover:not(:disabled) { background: transparent; opacity: 0.8; }
 
+/* Panel de sonidos: portal en `body`, colocado por useAnchoredPosition. Por debajo de los diálogos (z-index 10). */
+.soundboard {
+  position: fixed; z-index: 9; overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
+  box-shadow: 0 12px 32px var(--shadow); font-size: 0.875rem;
+}
+.soundboard > * { flex: none; margin: 0; }
+.soundboard-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.soundboard h2 { margin: 0; font-size: 15px; font-weight: 800; }
+.soundboard-switch, .soundboard-volume { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.soundboard-volume input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.soundboard-value { min-width: 3rem; text-align: right; font-family: var(--font-mono); font-size: 0.8rem; }
+.soundboard-note { font-size: 12px; color: var(--muted); }
+/* Vacía sale del flujo (ni alto ni hueco), pero sin `display: none`: la región `status` debe seguir en el árbol de accesibilidad. */
+.soundboard-note:empty { position: absolute; }
+.soundboard .alert { font-size: 12px; padding: 0.4rem 0.6rem; }
+.soundboard-grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 6px; }
+.soundboard-grid button {
+  position: relative; width: 100%; height: 100%; min-height: 4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 6px 4px; border: 0; border-radius: var(--r-md); background: var(--surface-3); color: var(--text); font-weight: 600;
+}
+.soundboard-grid button:hover:not(:disabled) { background: var(--surface-4); }
+.soundboard-emoji { display: grid; place-items: center; min-height: 1.5rem; font-size: 1.25rem; line-height: 1; }
+.soundboard-name { max-width: 100%; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.soundboard-grid button.soundboard-remove { box-shadow: inset 0 0 0 1px var(--danger); }
+.soundboard-trash { position: absolute; top: 4px; right: 4px; color: var(--danger); }
+/* Mientras suena: el borde se rellena en el sentido del reloj desde arriba en el centro. La máscara deja solo 2 px del canto
+   interior. El estado base es el borde completo y la animación solo dice de dónde parte: con movimiento reducido, que anula
+   las animaciones, se ve entero y fijo. */
+@property --sound-progress { syntax: "<angle>"; inherits: false; initial-value: 360deg; }
+.soundboard-progress {
+  position: absolute; inset: 0; padding: 2px; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(var(--accent) var(--sound-progress), transparent 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: sound-progress linear both;
+}
+@keyframes sound-progress { from { --sound-progress: 0deg; } }
+.soundboard-manage { display: flex; gap: 6px; }
+.soundboard-manage > button { flex: 1 1 0; }
+.soundboard-manage > button[aria-pressed="true"], .soundboard-manage > button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-contrast); }
+.soundboard-manage > button[aria-disabled="true"], .add-sound .actions button[aria-disabled="true"], .add-sound input[type="file"]:disabled, .sound-emoji:has(input:disabled), .sound-emoji input:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Alta de un sonido. Se desplaza por dentro en ventanas bajas. */
+.add-sound { max-height: calc(100dvh - 8rem); overflow-y: auto; padding: 3px; }
+/* El selector de archivos tiene un ancho propio que, sin esto, ensancha el diálogo en ventanas estrechas. */
+.add-sound input[type="file"] { width: 100%; min-width: 0; }
+.add-sound-status { margin-bottom: 0.9rem; }
+.add-sound-status:empty { position: absolute; }
+.add-sound .alert { margin-bottom: 0; }
+.sound-emojis { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sound-emojis legend { padding: 0; margin-bottom: 0.25rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.sound-emojis > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr)); gap: 4px; }
+.sound-emoji { position: relative; display: grid; place-items: center; height: 2.25rem; border: 2px solid transparent; border-radius: var(--r-md); background: var(--surface-3); font-size: 1.15rem; line-height: 1; cursor: pointer; }
+/* El botón de opción cubre la casilla sin verse: conserva el teclado y el nombre accesible. */
+.sound-emoji input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sound-emoji:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.sound-emoji:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* Tramo que se añade: forma de onda, deslizadores y escucha. El margen lateral iguala el recorrido de los tiradores. */
+.clip-selector { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; margin: 0 0 0.9rem; padding: 0; border: 0; }
+.clip-selector legend { padding: 0; margin-bottom: 0.25rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.clip-wave { --clip-hit: 24px; position: relative; height: 4rem; margin: 0 8px; border-radius: var(--r-sm); background: var(--surface-1); color: var(--muted); cursor: pointer; user-select: none; }
+.clip-wave canvas { display: block; width: 100%; height: 100%; }
+/* El tramo que se ve: 4 px como mínimo, centrado en su sitio (5 s de un archivo de 10 minutos serían 2 px). */
+.clip-window {
+  --width: max(var(--clip-size), 4px); position: absolute; top: 0; bottom: 0; left: calc(var(--clip-center) - var(--width) / 2); width: var(--width);
+  border: 2px solid var(--accent); border-radius: 6px; background: var(--accent-soft); pointer-events: none;
+}
+/* La franja para agarrarlo: junto a un borde se mete hacia dentro sin perder ancho. `pan-y`: con el dedo, en vertical se
+   sigue desplazando el diálogo. */
+.clip-grab {
+  --width: min(100%, max(var(--clip-size), var(--clip-hit))); position: absolute; top: 0; bottom: 0; width: var(--width);
+  left: clamp(0px, var(--clip-center) - var(--width) / 2, 100% - var(--width)); cursor: grab; touch-action: pan-y;
+}
+.clip-wave[data-fixed], .clip-wave[data-fixed] .clip-grab, .clip-wave[data-disabled], .clip-wave[data-disabled] .clip-grab { cursor: default; }
+.clip-wave[data-disabled], .clip-listen[aria-disabled="true"], .clip-nudges button[aria-disabled="true"], .clip-range input:disabled { opacity: 0.6; }
+.clip-summary { display: flex; flex-direction: column; margin: 0; font-family: var(--font-mono); font-size: 0.75rem; }
+.clip-range { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 0.8rem; color: var(--muted); }
+/* Sin separación por fuera, el borde de foco no tapa la etiqueta ni se corta a los lados. */
+.clip-range input[type="range"] { width: 100%; min-width: 0; min-height: 2rem; outline-offset: 0; accent-color: var(--accent); }
+.clip-nudges { display: flex; gap: 4px; }
+.clip-nudges button { flex: 1 1 0; min-width: 0; min-height: 2rem; padding: 0 0.25rem; font-family: var(--font-mono); font-size: 0.75rem; }
+.clip-listen { align-self: flex-start; }
+.clip-listen[aria-disabled="true"], .clip-nudges button[aria-disabled="true"] { cursor: not-allowed; }
+.clip-note:empty { position: absolute; }
+@media (pointer: coarse) {
+  .clip-range input[type="range"], .clip-nudges button { min-height: 44px; }
+  .clip-wave { --clip-hit: 44px; }
+}
+
 /* Supresión de ruido: interruptor, sensibilidad y medidor (panel de voz y Configuración). */
 .noise-slider { display: flex; align-items: center; gap: 0.75rem; }
 .noise-slider input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
@@ -837,7 +930,8 @@ button.notify { width: 100%; margin-top: 1rem; font-size: 0.8rem; }
   .voice-dock-slot { padding: 0 6px 8px; }
   .voice-dock-slot .voice-panel { padding: 6px; }
   .voice-dock-slot .voice-controls { gap: 2px; }
-  .voice-dock-slot .dock-btn { flex-basis: 24px; min-width: 24px; }
+  .voice-dock-slot .voice-controls .dock-btn { flex-basis: 24px; min-width: 24px; }
+  .voice-dock-slot .voice-state-icon { width: 24px; }
   /* El cajón se superpone al chat en vez de quitarle ancho. */
   .members-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; max-width: 100%; box-shadow: -12px 0 40px var(--shadow); }
 }

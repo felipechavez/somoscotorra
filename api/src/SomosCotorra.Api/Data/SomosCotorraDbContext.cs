@@ -7,6 +7,7 @@ using SomosCotorra.Api.Invites;
 using SomosCotorra.Api.Messages;
 using SomosCotorra.Api.Moderation;
 using SomosCotorra.Api.Servers;
+using SomosCotorra.Api.Sounds;
 using SomosCotorra.Api.Voice;
 
 namespace SomosCotorra.Api.Data;
@@ -30,6 +31,7 @@ public class SomosCotorraDbContext(DbContextOptions<SomosCotorraDbContext> optio
     public DbSet<VoiceMute> VoiceMutes => Set<VoiceMute>();
     public DbSet<ModerationAction> ModerationActions => Set<ModerationAction>();
     public DbSet<IdpUserDeletion> IdpUserDeletions => Set<IdpUserDeletion>();
+    public DbSet<ServerSound> ServerSounds => Set<ServerSound>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -156,6 +158,15 @@ public class SomosCotorraDbContext(DbContextOptions<SomosCotorraDbContext> optio
             e.HasOne<User>().WithMany().HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(a => a.TargetUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(a => new { a.ServerId, a.Id }); // el Id es un UUID v7: el orden por Id es el cronológico
+        });
+
+        builder.Entity<ServerSound>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(32).IsRequired();
+            e.Property(s => s.Emoji).HasMaxLength(32);
+            e.HasOne<Server>().WithMany().HasForeignKey(s => s.ServerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(s => s.CreatedById).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(s => s.ServerId);
         });
 
         builder.Entity<RefreshToken>(e =>

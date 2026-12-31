@@ -45,6 +45,24 @@ public sealed class RealtimeNotifier(
         }
     }
 
+    /// <summary>
+    /// Envía el evento solo a las conexiones de esos usuarios, sin pasar por los grupos: quien llama responde de que cada
+    /// uno tiene derecho a recibirlo.
+    /// </summary>
+    public async Task PublishToUsersAsync(IReadOnlyCollection<Guid> userIds, string eventName, object payload)
+    {
+        try
+        {
+            var connections = (await Task.WhenAll(userIds.Select(state.GetConnectionsAsync))).SelectMany(c => c).ToList();
+            if (connections.Count > 0)
+                await BoundedAsync(hub.Clients.Clients(connections).SendAsync(eventName, payload));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo enviar {Event} a los usuarios {UserIds}.", eventName, string.Join(",", userIds));
+        }
+    }
+
     public async Task AddConnectionAsync(string connectionId, Guid serverId, CancellationToken ct = default)
     {
         // Se anota ANTES de añadir: así nunca hay una pertenencia sin rastro. Si el alta falla, se desanota.

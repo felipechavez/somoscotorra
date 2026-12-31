@@ -4,6 +4,7 @@ using SomosCotorra.Api.Common;
 using SomosCotorra.Api.Attachments;
 using SomosCotorra.Api.Data;
 using SomosCotorra.Api.Realtime;
+using SomosCotorra.Api.Sounds;
 using SomosCotorra.Api.Voice;
 
 namespace SomosCotorra.Api.Servers;
@@ -24,6 +25,10 @@ public static class ServerEndpoints
     }
 
     internal static ServerResponse ToResponse(Server s, ServerRole role) => new(s.Id, s.Name, s.CreatedAt, role);
+
+    /// <summary>Bloquea la fila del servidor hasta el final de la transacción en curso.</summary>
+    internal static Task LockServerAsync(SomosCotorraDbContext db, Guid serverId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"SELECT \"Id\" FROM \"Servers\" WHERE \"Id\" = {serverId} FOR UPDATE", ct);
 
     private static async Task<IResult> Create(
         ServerRequest request, SomosCotorraDbContext db, System.Security.Claims.ClaimsPrincipal principal,
@@ -96,6 +101,8 @@ public static class ServerEndpoints
         var cleanups = voiceChannels.Select(id => VoiceCleanup.DeleteRoom(serverId, id, time)).ToList();
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
+            // Antes de encolar: una subida de sonido en curso confirma antes (y se encola) o ve el servidor ya borrado.
+            await LockServerAsync(db, serverId, ct);
             db.MembershipRevocations.AddRange(memberIds.Select(id => MemberEndpoints.Revocation(id, serverId, time)));
             db.VoiceCleanups.AddRange(cleanups); // las salas de LiveKit se borran después (y se reintenta si falla)
             await db.SaveChangesAsync(ct);
@@ -103,6 +110,8 @@ public static class ServerEndpoints
             await ObjectDeletionQueue.EnqueueAsync(db,
                 db.Attachments.Where(a => db.Channels.Any(c => c.Id == a.ChannelId && c.ServerId == serverId)).Select(a => a.ObjectKey),
                 time.GetUtcNow(), ct);
+            var soundIds = await db.ServerSounds.Where(s => s.ServerId == serverId).Select(s => s.Id).ToListAsync(ct);
+            await ObjectDeletionQueue.EnqueueAsync(db, soundIds.Select(id => ServerSound.Key(serverId, id)), time.GetUtcNow(), ct);
             await db.Servers.Where(s => s.Id == serverId).ExecuteDeleteAsync(ct);
             await tx.CommitAsync(ct);
         }

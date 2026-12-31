@@ -2,7 +2,7 @@ import { ApiError } from "./errors";
 import { request } from "./http";
 import { setAccessToken } from "./session";
 import type {
-  AuthMode, AuthResponse, AvatarUrl, Ban, Channel, ChannelType, DownloadTarget, Invite, Member, Message, MfaMethod, MessagePage, ModerationPage, Role, Server, UnreadCount, UploadTarget, User, VoiceChannelSnapshot, VoiceGrant,
+  AuthMode, AuthResponse, AvatarUrl, Ban, Channel, ChannelType, DownloadTarget, Invite, Member, Message, MfaMethod, MessagePage, ModerationPage, Role, Server, Sound, SoundList, UnreadCount, UploadTarget, User, VoiceChannelSnapshot, VoiceGrant,
 } from "./types";
 
 function startSession(auth: AuthResponse): AuthResponse {
@@ -142,6 +142,18 @@ export const moderationApi = {
   unmute: (serverId: string, userId: string) => request<void>(`/api/servers/${serverId}/voice/mutes/${userId}`, { method: "DELETE" }),
   disconnect: (serverId: string, userId: string) => request<void>(`/api/servers/${serverId}/voice/${userId}/disconnect`, { method: "POST" }),
   stopScreen: (serverId: string, userId: string) => request<void>(`/api/servers/${serverId}/voice/${userId}/stop-screen`, { method: "POST" }),
+};
+
+export const soundsApi = {
+  list: (serverId: string) => request<SoundList>(`/api/servers/${serverId}/sounds`),
+  /** URL prefirmada del audio; caduca a los pocos minutos. */
+  audio: (serverId: string, soundId: string) => request<DownloadTarget>(`/api/servers/${serverId}/sounds/${soundId}/audio`),
+  /** Lo oyen todos los del canal de voz en el que la API sabe que estás, incluido tú. */
+  play: (serverId: string, soundId: string) => request<void>(`/api/servers/${serverId}/sounds/${soundId}/play`, { method: "POST" }),
+  /** Solo Admin o propietario. `audio` es el WAV en base64; con más margen que el resto, porque pesa hasta 640 KB. */
+  create: (serverId: string, sound: { name: string; emoji: string | null; audio: string }) =>
+    request<Sound>(`/api/servers/${serverId}/sounds`, { method: "POST", body: sound, timeoutMs: 60_000 }),
+  remove: (serverId: string, soundId: string) => request<void>(`/api/servers/${serverId}/sounds/${soundId}`, { method: "DELETE" }),
 };
 
 export const invitesApi = {
